@@ -576,8 +576,11 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
       assert.strictEqual(app.state.activeTab, 'home');
     });
 
-    await t.test('Web-to-native bridge attempts redirect when mobile browser receives OAuth callback', async () => {
+    await t.test('Mobile Safari and iPhone PWA complete OAuth on HTTPS without bouncing to native deep link', async () => {
       let redirectedUrl = null;
+      let replaceStateCalled = false;
+      let setSessionCalled = false;
+
       global.window = {
         location: {
           origin: 'https://taskly-todo-app-4z1c.vercel.app',
@@ -585,29 +588,95 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
           hostname: 'taskly-todo-app-4z1c.vercel.app',
           pathname: '/',
           search: '',
-          hash: '#access_token=token_web_bridge&refresh_token=refresh_web_bridge',
+          hash: '#access_token=token_iphone_pwa&refresh_token=refresh_iphone_pwa',
           set href(val) { redirectedUrl = val; },
-          get href() { return 'https://taskly-todo-app-4z1c.vercel.app/#access_token=token_web_bridge&refresh_token=refresh_web_bridge'; }
+          get href() { return 'https://taskly-todo-app-4z1c.vercel.app/#access_token=token_iphone_pwa&refresh_token=refresh_iphone_pwa'; }
         },
-        history: { replaceState: () => {} }
+        history: {
+          replaceState: (state, title, url) => {
+            replaceStateCalled = true;
+          }
+        }
       };
+
+      // iPhone Mobile Safari User Agent
       Object.defineProperty(global.navigator, 'userAgent', {
-        value: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36',
+        value: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1',
         configurable: true
       });
 
       app.setSupabaseClient({
         auth: {
-          setSession: async () => ({
-            data: { session: { access_token: 'token_web_bridge', user: { id: 'bridge-1' } } },
-            error: null
-          })
+          setSession: async ({ access_token }) => {
+            setSessionCalled = true;
+            return {
+              data: { session: { access_token, user: { id: 'usr-iphone-pwa' } } },
+              error: null
+            };
+          }
         }
       });
 
       await app.handleAuthDeepLink(global.window.location.href);
 
-      assert.ok(redirectedUrl && redirectedUrl.startsWith('com.taskly.app://auth/callback'), 'Mobile browser must bounce to native custom scheme');
+      // Verify no redirect to native scheme occurred
+      assert.strictEqual(redirectedUrl, null, 'Mobile Safari / iPhone PWA must NOT redirect to com.taskly.app://');
+      assert.strictEqual(setSessionCalled, true, 'setSession must be called on HTTPS origin');
+      assert.strictEqual(replaceStateCalled, true, 'history.replaceState must clean tokens from URL');
+      assert.strictEqual(app.state.user.id, 'usr-iphone-pwa');
+      assert.strictEqual(app.state.activeTab, 'home');
+    });
+
+    await t.test('PKCE code exchange completes on HTTPS origin without bouncing', async () => {
+      let redirectedUrl = null;
+      let exchangeCodeCalled = false;
+      const testCode = 'pkce_auth_code_789';
+
+      global.window = {
+        location: {
+          origin: 'https://taskly-todo-app-4z1c.vercel.app',
+          protocol: 'https:',
+          hostname: 'taskly-todo-app-4z1c.vercel.app',
+          pathname: '/',
+          search: `?code=${testCode}`,
+          hash: '',
+          set href(val) { redirectedUrl = val; },
+          get href() { return `https://taskly-todo-app-4z1c.vercel.app/?code=${testCode}`; }
+        },
+        history: { replaceState: () => {} }
+      };
+
+      app.setSupabaseClient({
+        auth: {
+          exchangeCodeForSession: async (code) => {
+            exchangeCodeCalled = true;
+            assert.strictEqual(code, testCode);
+            return {
+              data: { session: { access_token: 'token_pkce', user: { id: 'usr-pkce' } } },
+              error: null
+            };
+          }
+        }
+      });
+
+      await app.handleAuthDeepLink(global.window.location.href);
+
+      assert.strictEqual(redirectedUrl, null, 'Must not bounce to native custom scheme');
+      assert.strictEqual(exchangeCodeCalled, true, 'PKCE exchange must execute on HTTPS origin');
+      assert.strictEqual(app.state.user.id, 'usr-pkce');
+
+      // Duplicate callback prevention
+      let duplicateCallCount = 0;
+      app.setSupabaseClient({
+        auth: {
+          exchangeCodeForSession: async () => {
+            duplicateCallCount++;
+            return { data: null, error: null };
+          }
+        }
+      });
+      await app.handleAuthDeepLink(global.window.location.href);
+      assert.strictEqual(duplicateCallCount, 0, 'Duplicate authorization code must be skipped');
     });
   });
 

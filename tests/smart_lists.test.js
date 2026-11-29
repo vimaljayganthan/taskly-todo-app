@@ -985,27 +985,32 @@ describe('Part 10: Build 10 Current Version History & What\'s New Integration Su
     assert.strictEqual(history.length, 18);
   });
 
-  test('14. Update check safety: isUpdateAvailable(160, 160) returns false and app reports up to date', () => {
-    const hasUpdate = updateMgr.isUpdateAvailable(160, 160);
-    assert.strictEqual(hasUpdate, false, 'No update available since installed 160 == remote 160');
+  test('14. Update check safety: isUpdateAvailable(160, 160) returns false and app reports up to date', async () => {
+    const prevPlatform = global.__TEST_FORCE_PLATFORM__;
+    global.__TEST_FORCE_PLATFORM__ = 'android_native';
+    try {
+      const hasUpdate = updateMgr.isUpdateAvailable(160, 160);
+      assert.strictEqual(hasUpdate, false, 'No update available since installed 160 == remote 160');
 
-    updateMgr.state.installedVersionCode = 160;
-    updateMgr.state.latestVersionCode = 160;
-    updateMgr.setCachedManifest(PROD_MANIFEST);
+      updateMgr.state.installedVersionCode = 160;
+      updateMgr.state.latestVersionCode = 160;
+      updateMgr.setCachedManifest(PROD_MANIFEST);
 
-    // Mock fetch for local update check
-    global.fetch = async () => ({
-      ok: true,
-      json: async () => PROD_MANIFEST
-    });
+      // Mock fetch for local update check
+      global.fetch = async () => ({
+        ok: true,
+        json: async () => PROD_MANIFEST
+      });
 
-    return updateMgr.checkForUpdates(false).then(() => {
+      await updateMgr.checkForUpdates(false);
       assert.strictEqual(updateMgr.state.updateStatus, 'up_to_date');
       const statusText = getMockElement('version-status-text');
       assert.strictEqual(statusText.textContent, "You're up to date");
       const btnUpdate = getMockElement('btn-update-now');
       assert.strictEqual(btnUpdate.style.display, 'none');
-    });
+    } finally {
+      global.__TEST_FORCE_PLATFORM__ = prevPlatform;
+    }
   });
 
   test('15. public/styles.css includes .badge-current-installed and .history-item-current-installed across themes', () => {

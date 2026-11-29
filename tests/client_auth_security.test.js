@@ -37,8 +37,9 @@ function createMockElement(id = '') {
       const fns = this.listeners[event.type || event] || [];
       fns.forEach(fn => fn(event));
     },
-    setAttribute() {},
-    getAttribute() { return null; }
+    setAttribute(name, value) { this.dataset[name] = String(value); },
+    getAttribute(name) { return this.dataset[name] || null; },
+    removeAttribute(name) { delete this.dataset[name]; }
   };
 }
 
@@ -128,6 +129,7 @@ global.window = {
     isNativePlatform: () => isNativePlatformActive,
     getPlatform: () => capacitorPlatformName
   },
+  history: mockHistory,
   addEventListener() {},
   removeEventListener() {}
 };
@@ -1031,6 +1033,204 @@ describe('Client-Side Authentication Security Test Suite', () => {
       await form.dispatchEvent({ type: 'submit', preventDefault() {} });
 
       assert.strictEqual(signInCalled, true, 'Sign In should delegate credential verification directly to Supabase');
+    });
+  });
+
+  describe('12. Supabase PKCE Lifecycle, Error Resilience & URL Cleansing', () => {
+    beforeEach(() => {
+      clientApp.syncAuthSignOut();
+      historyLog.length = 0;
+      currentSearch = '';
+      currentHash = '';
+      const authErrorMsg = getMockElement('auth-error-msg');
+      authErrorMsg.textContent = '';
+      authErrorMsg.style.display = 'none';
+      const btnGoogle = getMockElement('btn-google-signin');
+      btnGoogle.disabled = false;
+    });
+
+    test('PKCE missing verifier: handles AuthPKCECodeVerifierMissingError, cleans URL and normalizes error message', async () => {
+      let codeExchanged = null;
+      clientApp.setSupabaseClient({
+        auth: {
+          exchangeCodeForSession: async (code) => {
+            codeExchanged = code;
+            const err = new Error('PKCE code verifier not found in storage. This can happen if the auth flow was initiated in a different browser or device, or if the storage was cleared. For SSR frameworks (Next.js, SvelteKit, etc.), use @supabase/ssr on both the server and client to store the code verifier in cookies.');
+            err.name = 'AuthPKCECodeVerifierMissingError';
+            err.code = 'pkce_code_verifier_not_found';
+            return { data: { user: null, session: null }, error: err };
+          }
+        }
+      });
+
+      const callbackUrl = 'https://taskly-todo-app-4z1c.vercel.app/?code=stale-missing-verifier-code-123';
+      currentSearch = '?code=stale-missing-verifier-code-123';
+      currentPathname = '/';
+
+      await clientApp.handleAuthDeepLink(callbackUrl);
+
+      assert.strictEqual(codeExchanged, 'stale-missing-verifier-code-123');
+
+      // 1. Error message must be user-friendly and actionable
+      const authErrorMsg = getMockElement('auth-error-msg');
+      assert.strictEqual(authErrorMsg.style.display, 'flex');
+      assert.strictEqual(authErrorMsg.textContent, 'Sign-in session expired or was opened in a different browser. Please click "Continue with Google" to sign in.');
+      assert.strictEqual(authErrorMsg.textContent.includes('@supabase/ssr'), false, 'Internal SSR framework text must not leak');
+      assert.strictEqual(authErrorMsg.textContent.includes('code verifier'), false, 'Cryptic verifier jargon must not leak');
+
+      // 2. URL must be sanitized via replaceState so page reload does not re-trigger error
+      const replaceCalls = historyLog.filter(h => h.action === 'replaceState');
+      assert.ok(replaceCalls.length >= 1, 'replaceState must be called to cleanse URL');
+      assert.strictEqual(replaceCalls[0].url, '/', 'Stale code must be stripped from browser address bar');
+
+      // 3. Sign-in button must be reset to enabled state
+      const btnGoogle = getMockElement('btn-google-signin');
+      assert.strictEqual(btnGoogle.disabled, false, 'Google button must be re-enabled for immediate retry');
+    });
+
+    test('PKCE expired code: cleans URL, resets button and displays expiration guidance', async () => {
+      clientApp.setSupabaseClient({
+        auth: {
+          exchangeCodeForSession: async () => {
+            return { data: { user: null, session: null }, error: new Error('Authorization code has expired') };
+          }
+        }
+      });
+
+      const callbackUrl = 'https://taskly-todo-app-4z1c.vercel.app/?code=expired-auth-code-456';
+      currentSearch = '?code=expired-auth-code-456';
+
+      await clientApp.handleAuthDeepLink(callbackUrl);
+
+      const authErrorMsg = getMockElement('auth-error-msg');
+      assert.strictEqual(authErrorMsg.style.display, 'flex');
+      assert.strictEqual(authErrorMsg.textContent, 'Authorization code is invalid or has expired. Please sign in again.');
+
+      const replaceCalls = historyLog.filter(h => h.action === 'replaceState');
+      assert.ok(replaceCalls.length >= 1);
+      assert.strictEqual(replaceCalls[0].url, '/');
+
+      const btnGoogle = getMockElement('btn-google-signin');
+      assert.strictEqual(btnGoogle.disabled, false);
+    });
+
+    test('Duplicate callback: skips second exchange, cleans URL and avoids crash', async () => {
+      let exchangeCount = 0;
+      const testCode = 'unique-pkce-dedupe-code-789';
+
+      clientApp.setSupabaseClient({
+        auth: {
+          exchangeCodeForSession: async () => {
+            exchangeCount++;
+            return {
+              data: {
+                session: {
+                  access_token: 'valid-dedupe-token',
+                  user: { id: 'usr-dedupe', email: 'user@example.com', email_confirmed_at: '2026-11-20T00:00:00Z' }
+                }
+              },
+              error: null
+            };
+          }
+        }
+      });
+
+      const callbackUrl = `https://taskly-todo-app-4z1c.vercel.app/?code=${testCode}`;
+      await clientApp.handleAuthDeepLink(callbackUrl);
+      assert.strictEqual(exchangeCount, 1);
+      assert.strictEqual(clientApp.isAuthenticated(), true);
+
+      // Second invocation with identical authorization code
+      await clientApp.handleAuthDeepLink(callbackUrl);
+      assert.strictEqual(exchangeCount, 1, 'Duplicate authorization code must NOT invoke exchangeCodeForSession again');
+      assert.strictEqual(clientApp.isAuthenticated(), true, 'Active session must remain intact');
+    });
+
+    test('Interrupted OAuth / user cancellation: cleans URL and enables retry', async () => {
+      const cancelUrl = 'https://taskly-todo-app-4z1c.vercel.app/?error=access_denied&error_description=User+cancelled+sign-in';
+      currentSearch = '?error=access_denied&error_description=User+cancelled+sign-in';
+
+      await clientApp.handleAuthDeepLink(cancelUrl);
+
+      const authErrorMsg = getMockElement('auth-error-msg');
+      assert.strictEqual(authErrorMsg.style.display, 'flex');
+      assert.strictEqual(authErrorMsg.textContent, 'Google Sign-In was cancelled.');
+
+      const replaceCalls = historyLog.filter(h => h.action === 'replaceState');
+      assert.ok(replaceCalls.length >= 1);
+      assert.strictEqual(replaceCalls[0].url, '/');
+
+      const btnGoogle = getMockElement('btn-google-signin');
+      assert.strictEqual(btnGoogle.disabled, false);
+    });
+
+    test('Successful retry: clears error message and establishes session', async () => {
+      // 1. Simulate prior error in UI
+      const authErrorMsg = getMockElement('auth-error-msg');
+      authErrorMsg.textContent = 'Sign-in session expired or was opened in a different browser. Please click "Continue with Google" to sign in.';
+      authErrorMsg.style.display = 'flex';
+
+      // 2. User initiates retry via handleGoogleSignIn
+      let signInOAuthCalled = false;
+      clientApp.setSupabaseClient({
+        auth: {
+          signInWithOAuth: async () => {
+            signInOAuthCalled = true;
+            return { data: { url: 'https://accounts.google.com/o/oauth2/v2/auth' }, error: null };
+          },
+          exchangeCodeForSession: async (code) => {
+            return {
+              data: {
+                session: {
+                  access_token: 'fresh-pkce-jwt',
+                  user: { id: 'usr-retry-success', email: 'retry@example.com', email_confirmed_at: '2026-11-29T00:00:00Z' }
+                }
+              },
+              error: null
+            };
+          }
+        }
+      });
+
+      await clientApp.handleGoogleSignIn();
+      assert.strictEqual(signInOAuthCalled, true);
+      assert.strictEqual(authErrorMsg.style.display, 'none', 'Error message must be hidden immediately upon retry click');
+      assert.strictEqual(authErrorMsg.textContent, '', 'Error text must be cleared');
+
+      // 3. User returns with fresh code
+      const freshCallbackUrl = 'https://taskly-todo-app-4z1c.vercel.app/?code=fresh-successful-code-999';
+      await clientApp.handleAuthDeepLink(freshCallbackUrl);
+
+      assert.strictEqual(clientApp.isAuthenticated(), true);
+      assert.strictEqual(clientApp.state.user.id, 'usr-retry-success');
+      assert.strictEqual(clientApp.state.activeTab, 'home');
+      assert.strictEqual(authErrorMsg.style.display, 'none');
+    });
+
+    test('Active session preservation: does not log out active user on stale code callback', async () => {
+      // User is already logged in
+      clientApp.state.userToken = 'existing-valid-session-jwt';
+      clientApp.state.user.id = 'usr-active-user';
+      clientApp.state.user.isEmailVerified = true;
+      clientApp.state.flow = 'main';
+      clientApp.state.activeTab = 'home';
+
+      clientApp.setSupabaseClient({
+        auth: {
+          exchangeCodeForSession: async () => {
+            const err = new Error('PKCE code verifier not found in storage.');
+            err.name = 'AuthPKCECodeVerifierMissingError';
+            return { data: { user: null, session: null }, error: err };
+          }
+        }
+      });
+
+      const staleUrl = 'https://taskly-todo-app-4z1c.vercel.app/?code=stale-leftover-code-111';
+      await clientApp.handleAuthDeepLink(staleUrl);
+
+      assert.strictEqual(clientApp.isAuthenticated(), true, 'Active user must NOT be logged out');
+      assert.strictEqual(clientApp.state.user.id, 'usr-active-user');
+      assert.strictEqual(clientApp.state.activeTab, 'home');
     });
   });
 });

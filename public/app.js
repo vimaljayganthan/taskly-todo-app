@@ -479,8 +479,10 @@ function applyPlatformUpdateUI() {
   const menuVersion = document.getElementById('menu-version');
   if (menuVersion) {
     menuVersion.style.display = '';
-    menuVersion.removeAttribute('hidden');
-    menuVersion.removeAttribute('aria-hidden');
+    if (typeof menuVersion.removeAttribute === 'function') {
+      menuVersion.removeAttribute('hidden');
+      menuVersion.removeAttribute('aria-hidden');
+    }
   }
 
   // Dismiss / close APK update announcement reminder modal on non-Android platforms
@@ -492,6 +494,8 @@ function applyPlatformUpdateUI() {
     }
   }
 }
+
+const CANONICAL_PRODUCTION_URL = 'https://taskly-todo-app-4z1c.vercel.app';
 
 function getOAuthRedirectUrl() {
   // 1. Native Android / iOS: Use deep-link callback intercepted by AndroidManifest intent filter
@@ -506,8 +510,13 @@ function getOAuthRedirectUrl() {
     if (isLocal) {
       return origin;
     }
+    // Prefer canonical appUrl from server config if present
     if (state.config && typeof state.config.appUrl === 'string' && state.config.appUrl.trim()) {
       return state.config.appUrl.trim().replace(/\/+$/, '');
+    }
+    // Recognized canonical production host (Desktop Web & iPhone PWA)
+    if (origin.includes('taskly-todo-app-4z1c.vercel.app')) {
+      return CANONICAL_PRODUCTION_URL;
     }
     if (!origin.startsWith('null') && !origin.startsWith('file:') && origin.startsWith('https://')) {
       return origin.replace(/\/+$/, '');
@@ -548,7 +557,10 @@ async function handleGoogleSignIn() {
   const authSubmitBtn = (typeof document !== 'undefined') ? document.getElementById('btn-auth-submit') : null;
   const authErrorMsg = (typeof document !== 'undefined') ? document.getElementById('auth-error-msg') : null;
 
-  if (authErrorMsg) authErrorMsg.style.display = 'none';
+  if (authErrorMsg) {
+    authErrorMsg.style.display = 'none';
+    authErrorMsg.textContent = '';
+  }
 
   isGoogleAuthInProgress = true;
   if (btnGoogle) {
@@ -742,22 +754,25 @@ function setupCapacitorAuthListeners() {
 async function handleAuthDeepLink(rawUrl) {
   if (!rawUrl || typeof rawUrl !== 'string') return;
 
-  // Immediately close Capacitor Browser if open
+  // Helper to reliably strip authorization query/hash parameters from browser address bar
+  const cleanUrlFromBrowser = () => {
+    const hist = (typeof window !== 'undefined' && window.history?.replaceState)
+      ? window.history
+      : ((typeof history !== 'undefined' && history.replaceState) ? history : null);
+    if (hist && typeof hist.replaceState === 'function') {
+      try {
+        const rawHash = (typeof window !== 'undefined' && window.location?.hash) || '';
+        const safeHash = (rawHash.includes('access_token=') || rawHash.includes('code=')) ? '' : rawHash;
+        const pathname = (typeof window !== 'undefined' && window.location?.pathname) ? window.location.pathname : '/';
+        hist.replaceState(null, '', pathname + safeHash);
+      } catch (_) {}
+    }
+  };
+
+  // Immediately close Capacitor Browser if open in native environment
   if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.Browser?.close) {
     try {
       await window.Capacitor.Plugins.Browser.close();
-    } catch (_) {}
-  }
-
-  // Web-to-Native Bridge: If auth callback arrives in an external mobile browser, bounce to native app
-  const isMobileBrowser = typeof navigator !== 'undefined' && /Android|iPhone|iPad/i.test(navigator.userAgent || '');
-  if (!isNativeApp() && isMobileBrowser && (rawUrl.includes('access_token=') || rawUrl.includes('code='))) {
-    try {
-      const search = (typeof window !== 'undefined' && window.location?.search) || '';
-      const hash = (typeof window !== 'undefined' && window.location?.hash) || '';
-      const appDeepLink = `com.taskly.app://auth/callback${search}${hash}`;
-      console.log('[Web Auth Bridge]: Mobile browser OAuth redirect detected. Bouncing to native Taskly app:', appDeepLink);
-      window.location.href = appDeepLink;
     } catch (_) {}
   }
 
@@ -796,6 +811,7 @@ async function handleAuthDeepLink(rawUrl) {
   // Handle expired and invalid confirmation links gracefully
   if (errorCode || errorMsg) {
     console.warn('[Auth Deep Link Error]:', errorCode, errorMsg);
+    cleanUrlFromBrowser();
     if (typeof document !== 'undefined') {
       const authErrorMsg = document.getElementById('auth-error-msg');
       if (authErrorMsg) {
@@ -819,10 +835,18 @@ async function handleAuthDeepLink(rawUrl) {
   // Avoid duplicate callback processing
   if (code && processedAuthCodes.has(code)) {
     console.log('[Auth Deep Link]: Skipping duplicate authorization code processing');
+    cleanUrlFromBrowser();
+    if (isAuthenticated()) {
+      showMainFlow('home');
+    }
     return;
   }
   if (accessToken && processedAuthCodes.has(accessToken)) {
     console.log('[Auth Deep Link]: Skipping duplicate token processing');
+    cleanUrlFromBrowser();
+    if (isAuthenticated()) {
+      showMainFlow('home');
+    }
     return;
   }
 
@@ -845,17 +869,26 @@ async function handleAuthDeepLink(rawUrl) {
     try {
       if (typeof supabaseClient.auth?.exchangeCodeForSession === 'function') {
         const { data, error } = await supabaseClient.auth.exchangeCodeForSession(code);
+        cleanUrlFromBrowser();
+
         if (data && data.session && !error) {
           syncAuthSession(data.session);
           setOnboardingCompleted(true, true);
           if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
-          if (typeof window !== 'undefined' && window.history?.replaceState) {
-            try { window.history.replaceState(null, '', window.location.pathname || '/'); } catch (_) {}
-          }
           showMainFlow('home');
           return;
         } else if (error) {
           console.warn('[Supabase PKCE Auth Exchange Error]:', error.message);
+          if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
+
+          // Active session guard: If the client already has a valid authenticated session,
+          // do NOT kick the user out to login screen merely because a stale/duplicate URL was visited.
+          if (isAuthenticated()) {
+            console.log('[Auth]: Active authenticated session intact. Retaining session despite PKCE callback error.');
+            showMainFlow('home');
+            return;
+          }
+
           if (typeof document !== 'undefined') {
             const authErrorMsg = document.getElementById('auth-error-msg');
             if (authErrorMsg) {
@@ -863,7 +896,20 @@ async function handleAuthDeepLink(rawUrl) {
               authErrorMsg.style.borderColor = '#fecaca';
               authErrorMsg.style.background = '#fef2f2';
               authErrorMsg.style.color = '#dc2626';
-              authErrorMsg.textContent = error.message || 'Confirmation link is invalid or expired. Please sign in.';
+
+              const isVerifierMissing = (
+                error.name === 'AuthPKCECodeVerifierMissingError' ||
+                error.code === 'pkce_code_verifier_not_found' ||
+                (typeof error.message === 'string' && error.message.toLowerCase().includes('verifier'))
+              );
+
+              if (isVerifierMissing) {
+                authErrorMsg.textContent = 'Sign-in session expired or was opened in a different browser. Please click "Continue with Google" to sign in.';
+              } else if (typeof error.message === 'string' && (error.message.toLowerCase().includes('expired') || error.message.toLowerCase().includes('invalid'))) {
+                authErrorMsg.textContent = 'Authorization code is invalid or has expired. Please sign in again.';
+              } else {
+                authErrorMsg.textContent = error.message || 'Confirmation link is invalid or expired. Please sign in.';
+              }
             }
             showOnboardingStep('profile-setup', false);
           }
@@ -871,6 +917,36 @@ async function handleAuthDeepLink(rawUrl) {
       }
     } catch (err) {
       console.warn('[Supabase PKCE Exchange Exception]:', err.message);
+      cleanUrlFromBrowser();
+      if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
+
+      if (isAuthenticated()) {
+        showMainFlow('home');
+        return;
+      }
+
+      if (typeof document !== 'undefined') {
+        const authErrorMsg = document.getElementById('auth-error-msg');
+        if (authErrorMsg) {
+          authErrorMsg.style.display = 'flex';
+          authErrorMsg.style.borderColor = '#fecaca';
+          authErrorMsg.style.background = '#fef2f2';
+          authErrorMsg.style.color = '#dc2626';
+
+          const isVerifierMissing = (
+            err.name === 'AuthPKCECodeVerifierMissingError' ||
+            err.code === 'pkce_code_verifier_not_found' ||
+            (typeof err.message === 'string' && err.message.toLowerCase().includes('verifier'))
+          );
+
+          if (isVerifierMissing) {
+            authErrorMsg.textContent = 'Sign-in session expired or was opened in a different browser. Please click "Continue with Google" to sign in.';
+          } else {
+            authErrorMsg.textContent = err.message || 'Confirmation link is invalid or expired. Please sign in.';
+          }
+        }
+        showOnboardingStep('profile-setup', false);
+      }
     }
   }
 
@@ -883,19 +959,18 @@ async function handleAuthDeepLink(rawUrl) {
           access_token: accessToken,
           refresh_token: refreshToken || ''
         });
+        cleanUrlFromBrowser();
         if (data && data.session && !error) {
           syncAuthSession(data.session);
           setOnboardingCompleted(true, true);
           if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
-          if (typeof window !== 'undefined' && window.history?.replaceState) {
-            try { window.history.replaceState(null, '', window.location.pathname || '/'); } catch (_) {}
-          }
           showMainFlow('home');
           return;
         }
       }
     } catch (err) {
       console.warn('[Supabase SetSession Exception]:', err.message);
+      cleanUrlFromBrowser();
     }
   }
 }
@@ -1014,6 +1089,15 @@ function syncAuthSession(session) {
   }
   if (meta.age) {
     state.user.age = meta.age;
+  }
+
+  // Clear any residual auth error messages upon session synchronization
+  if (typeof document !== 'undefined') {
+    const authErrorMsg = document.getElementById('auth-error-msg');
+    if (authErrorMsg) {
+      authErrorMsg.style.display = 'none';
+      authErrorMsg.textContent = '';
+    }
   }
 
   // Restore or sync durable onboarding completion
@@ -1388,6 +1472,19 @@ function restoreActiveRoute() {
   // Check for successful email confirmation / auth callback (both implicit hash tokens & PKCE query code)
   const isAuthCallback = rawHash.includes('access_token=') || rawHash.includes('type=signup') || rawHash.includes('type=email_change') || params.has('code');
   if (isAuthCallback) {
+    const codeParam = params.get('code');
+    if (codeParam && processedAuthCodes.has(codeParam)) {
+      try {
+        if (typeof history !== 'undefined') {
+          history.replaceState(null, '', window.location.pathname || '/');
+        }
+      } catch (_) {}
+      if (isAuthenticated()) {
+        showMainFlow('home');
+      }
+      return;
+    }
+
     if (isAuthenticated()) {
       console.log('[Auth]: Email confirmation successful. Navigating to welcome screen.');
       // Remove authentication tokens from the URL without losing the session
@@ -4358,6 +4455,15 @@ function showOnboardingStep(stepId, pushHistory = true) {
     if (el) el.classList.toggle('active', id === `screen-${stepId}`);
   });
 
+  // Clear residual auth errors when navigating away from profile-setup
+  if (stepId !== 'profile-setup' && typeof document !== 'undefined') {
+    const authErrorMsg = document.getElementById('auth-error-msg');
+    if (authErrorMsg) {
+      authErrorMsg.style.display = 'none';
+      authErrorMsg.textContent = '';
+    }
+  }
+
   if (stepId === 'carousel') {
     updateCarouselSlide(state.carouselIndex);
   } else if (stepId === 'launch') {
@@ -4384,6 +4490,11 @@ function showMainFlow(tabName = 'home', pushHistory = true) {
   state.flow = 'main';
   state.activeTab = tabName;
   if (typeof document !== 'undefined') {
+    const authErrorMsg = document.getElementById('auth-error-msg');
+    if (authErrorMsg) {
+      authErrorMsg.style.display = 'none';
+      authErrorMsg.textContent = '';
+    }
     document.documentElement.setAttribute('data-active-tab', tabName);
     if (document.body) {
       document.body.classList.remove('onboarding-active');
@@ -9151,7 +9262,9 @@ const TasklyUpdateManager = {
     const btnUpdate = document.getElementById('btn-update-now');
     const btnCheck = document.getElementById('btn-check-updates');
     const labelCheck = document.getElementById('label-check-updates');
-    const actionsBar = document.querySelector('.version-actions-bar');
+    const actionsBar = (typeof document !== 'undefined' && typeof document.querySelector === 'function')
+      ? document.querySelector('.version-actions-bar')
+      : null;
     const isAndroid = this.isApkUpdaterEnabled();
 
     if (labelCheck) {

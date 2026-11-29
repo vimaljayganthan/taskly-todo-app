@@ -360,15 +360,21 @@ describe('Taskly v2.0.0 Build 11 — Productivity Analytics & Version History Su
     });
 
     test('dismissUpdateAnnouncement records dismissal in localStorage and closes modal', () => {
-      const updateMgr = clientApp.TasklyUpdateManager;
-      const candidateRelease = { versionName: '2.0.0', versionCode: 11, features: ['Test'] };
+      const prevPlatform = global.__TEST_FORCE_PLATFORM__;
+      global.__TEST_FORCE_PLATFORM__ = 'android_native';
+      try {
+        const updateMgr = clientApp.TasklyUpdateManager;
+        const candidateRelease = { versionName: '2.0.0', versionCode: 11, features: ['Test'] };
 
-      updateMgr.showUpdateAnnouncement(candidateRelease, false);
-      updateMgr.dismissUpdateAnnouncement();
+        updateMgr.showUpdateAnnouncement(candidateRelease, false);
+        updateMgr.dismissUpdateAnnouncement();
 
-      const modal = domMock.elements['modal-update-announcement'];
-      assert.strictEqual(modal.classList.contains('active'), false);
-      assert.strictEqual(global.localStorage.getItem('taskly_dismissed_update_announcement'), '11');
+        const modal = domMock.elements['modal-update-announcement'];
+        assert.strictEqual(modal.classList.contains('active'), false);
+        assert.strictEqual(global.localStorage.getItem('taskly_dismissed_update_announcement'), '11');
+      } finally {
+        global.__TEST_FORCE_PLATFORM__ = prevPlatform;
+      }
     });
 
     test('checkUpdateAnnouncementOnStartup respects dismissed state and prevents duplicate popup', () => {
