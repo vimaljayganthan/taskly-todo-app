@@ -31,14 +31,14 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
   // =========================================================================
   // PART 1: UI Requirements & Visual Styling Reference Verification
   // =========================================================================
-  await t.test('1. UI Requirements & Visual Structure', (t) => {
-    t.test('Subtle divider with "or continue with" exists inside auth form', () => {
+  await t.test('1. UI Requirements & Visual Structure', async (t) => {
+    await t.test('Subtle divider with "or continue with" exists inside auth form', () => {
       assert.ok(indexHtml.includes('id="auth-divider"'), 'auth-divider ID must be present in index.html');
       assert.ok(indexHtml.includes('class="auth-divider"'), 'auth-divider class must be present');
       assert.ok(indexHtml.includes('or continue with'), 'Divider must contain exact text "or continue with"');
     });
 
-    t.test('Full-width "Continue with Google" button exists with correct attributes', () => {
+    await t.test('Full-width "Continue with Google" button exists with correct attributes', () => {
       assert.ok(indexHtml.includes('id="btn-google-signin"'), 'Button must have id="btn-google-signin"');
       assert.ok(indexHtml.includes('class="btn-google-auth"'), 'Button must have class="btn-google-auth"');
       assert.ok(indexHtml.includes('type="button"'), 'Button must have type="button" to prevent form submission');
@@ -46,7 +46,7 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
       assert.ok(indexHtml.includes('Continue with Google'), 'Button text must be "Continue with Google"');
     });
 
-    t.test('Google logo SVG is present with official brand colors', () => {
+    await t.test('Google logo SVG is present with official brand colors', () => {
       assert.ok(indexHtml.includes('class="google-icon"'), 'Google icon SVG must be present');
       assert.ok(indexHtml.includes('#4285F4'), 'Google Blue (#4285F4) must be in SVG');
       assert.ok(indexHtml.includes('#34A853'), 'Google Green (#34A853) must be in SVG');
@@ -54,27 +54,27 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
       assert.ok(indexHtml.includes('#EA4335'), 'Google Red (#EA4335) must be in SVG');
     });
 
-    t.test('styles.css defines .auth-divider with horizontal divider lines', () => {
+    await t.test('styles.css defines .auth-divider with horizontal divider lines', () => {
       assert.ok(stylesCss.includes('.auth-divider'), 'styles.css must style .auth-divider');
       assert.ok(stylesCss.includes('.auth-divider::before'), 'Divider must use ::before pseudo-element');
       assert.ok(stylesCss.includes('.auth-divider::after'), 'Divider must use ::after pseudo-element');
     });
 
-    t.test('styles.css defines .btn-google-auth with 14px rounded corners and subtle border', () => {
+    await t.test('styles.css defines .btn-google-auth with 14px rounded corners and subtle border', () => {
       assert.ok(stylesCss.includes('.btn-google-auth'), 'styles.css must style .btn-google-auth');
       assert.ok(stylesCss.includes('border-radius: 14px'), 'Button must have 14px border-radius');
       assert.ok(stylesCss.includes('width: 100%'), 'Button must be full-width');
       assert.ok(stylesCss.includes('min-height: 48px'), 'Button must meet accessible 48px touch target');
     });
 
-    t.test('styles.css defines dark theme overrides matching reference screenshot', () => {
+    await t.test('styles.css defines dark theme overrides matching reference screenshot', () => {
       assert.ok(stylesCss.includes('[data-theme="dark"] .auth-divider'), 'Dark theme divider style must be defined');
       assert.ok(stylesCss.includes('[data-theme="dark"] .btn-google-auth'), 'Dark theme button style must be defined');
       assert.ok(stylesCss.includes('rgba(255, 255, 255, 0.04)') || stylesCss.includes('rgba(255, 255, 255, 0.05)'), 'Dark theme button must use subtle background');
       assert.ok(stylesCss.includes('rgba(255, 255, 255, 0.15)'), 'Dark theme button must use subtle 0.15 opacity border');
     });
 
-    t.test('Auth mode switch prompt matches reference screenshot ("Don\'t have an account? Sign Up")', () => {
+    await t.test('Auth mode switch prompt matches reference screenshot ("Don\'t have an account? Sign Up")', () => {
       assert.ok(indexHtml.includes('id="auth-switch-prompt-text"'), 'Prompt text element must exist');
       assert.ok(indexHtml.includes("Don't have an account?"), 'Prompt text must say "Don\'t have an account?"');
       assert.ok(indexHtml.includes('id="btn-switch-auth"'), 'Switch auth button must exist');
@@ -86,12 +86,12 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
   // =========================================================================
   // PART 2: Environment-Aware Redirect URL Resolution
   // =========================================================================
-  await t.test('2. Environment-Aware Redirect URL Resolution', (t) => {
+  await t.test('2. Environment-Aware Redirect URL Resolution', async (t) => {
     // Setup isolated test DOM & global mocks
     const domMocks = setupMockEnvironment();
     const app = require(appJsPath);
 
-    t.test('Local Web environment returns localhost root/origin URL', () => {
+    await t.test('Local Web environment returns localhost root/origin URL', () => {
       global.window = {
         location: {
           origin: 'http://localhost:3000',
@@ -106,7 +106,7 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
       assert.strictEqual(url, 'http://localhost:3000');
     });
 
-    t.test('Deployed Web environment returns production canonical URL', () => {
+    await t.test('Deployed Web environment returns production canonical URL', () => {
       global.window = {
         location: {
           origin: 'https://taskly-todo-app-4z1c.vercel.app',
@@ -121,7 +121,7 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
       assert.strictEqual(url, 'https://taskly-todo-app-4z1c.vercel.app');
     });
 
-    t.test('Capacitor Android native app returns custom scheme com.taskly.app://auth/callback', () => {
+    await t.test('Capacitor Android native app returns custom scheme com.taskly.app://auth/callback', () => {
       global.window = {
         location: {
           origin: 'https://localhost',
@@ -141,7 +141,7 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
       assert.strictEqual(url, 'com.taskly.app://auth/callback');
     });
 
-    t.test('Capacitor iOS native app returns custom scheme com.taskly.app://auth/callback', () => {
+    await t.test('Capacitor iOS native app returns custom scheme com.taskly.app://auth/callback', () => {
       global.window = {
         location: {
           origin: 'capacitor://localhost',
@@ -493,8 +493,8 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
   // =========================================================================
   // PART 8: Existing Email/Password Login & Signup Preservation
   // =========================================================================
-  await t.test('8. Existing Email/Password Form Preservation', (t) => {
-    t.test('Form profile setup retains all original email, password, name, and age fields', () => {
+  await t.test('8. Existing Email/Password Form Preservation', async (t) => {
+    await t.test('Form profile setup retains all original email, password, name, and age fields', () => {
       assert.ok(indexHtml.includes('id="setup-email"'), 'Email input must remain intact');
       assert.ok(indexHtml.includes('id="setup-password"'), 'Password input must remain intact');
       assert.ok(indexHtml.includes('id="setup-name"'), 'Name input must remain intact');
@@ -504,7 +504,7 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
       assert.ok(indexHtml.includes('id="btn-toggle-signup"'), 'Create Account toggle button must remain intact');
     });
 
-    t.test('setAuthMode toggles smoothly between login and signup without affecting Google button', () => {
+    await t.test('setAuthMode toggles smoothly between login and signup without affecting Google button', () => {
       const domMocks = setupMockEnvironment();
       const app = require(appJsPath);
 
@@ -683,7 +683,7 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
   // =========================================================================
   // PART 10: iOS Native Application Configuration & OAuth Verification
   // =========================================================================
-  await t.test('10. iOS Native Platform Configuration & Deep Link Integrity', (t) => {
+  await t.test('10. iOS Native Platform Configuration & Deep Link Integrity', async (t) => {
     const infoPlistPath = path.join(__dirname, '../ios/App/App/Info.plist');
     const projectPbxprojPath = path.join(__dirname, '../ios/App/App.xcodeproj/project.pbxproj');
     const packageSwiftPath = path.join(__dirname, '../ios/App/CapApp-SPM/Package.swift');
@@ -694,22 +694,22 @@ test('Taskly Google Sign-In Verification Suite', async (t) => {
     const packageSwift = fs.readFileSync(packageSwiftPath, 'utf8');
     const appDelegate = fs.readFileSync(appDelegatePath, 'utf8');
 
-    t.test('Info.plist registers CFBundleURLTypes with custom scheme com.taskly.app', () => {
+    await t.test('Info.plist registers CFBundleURLTypes with custom scheme com.taskly.app', () => {
       assert.ok(infoPlist.includes('<key>CFBundleURLTypes</key>'), 'Info.plist must declare CFBundleURLTypes');
       assert.ok(infoPlist.includes('<string>com.taskly.app</string>'), 'Info.plist must register com.taskly.app scheme');
     });
 
-    t.test('project.pbxproj defines com.taskly.app, version 2.4.0, and build 160', () => {
+    await t.test('project.pbxproj defines com.taskly.app, version 2.4.0, and build 160', () => {
       assert.ok(projectPbxproj.includes('PRODUCT_BUNDLE_IDENTIFIER = com.taskly.app;'), 'Bundle ID must be com.taskly.app');
       assert.ok(projectPbxproj.includes('MARKETING_VERSION = 2.4.0;'), 'Marketing version must be 2.4.0');
       assert.ok(projectPbxproj.includes('CURRENT_PROJECT_VERSION = 160;'), 'Build version must be 160');
     });
 
-    t.test('Package.swift includes CapacitorBrowser plugin for iOS OAuth support', () => {
+    await t.test('Package.swift includes CapacitorBrowser plugin for iOS OAuth support', () => {
       assert.ok(packageSwift.includes('CapacitorBrowser'), 'Package.swift must declare CapacitorBrowser');
     });
 
-    t.test('AppDelegate.swift forwards URL open and Universal Link events via ApplicationDelegateProxy', () => {
+    await t.test('AppDelegate.swift forwards URL open and Universal Link events via ApplicationDelegateProxy', () => {
       assert.ok(appDelegate.includes('ApplicationDelegateProxy.shared.application(app, open: url, options: options)'), 'AppDelegate must forward open url');
       assert.ok(appDelegate.includes('ApplicationDelegateProxy.shared.application(application, continue: userActivity, restorationHandler: restorationHandler)'), 'AppDelegate must forward continue userActivity');
     });
