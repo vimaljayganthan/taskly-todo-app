@@ -383,16 +383,117 @@ let isGoogleAuthInProgress = false;
 let pendingAuthDeepLinkUrl = null;
 let capacitorAuthListenersRegistered = false;
 
-function isNativeApp() {
-  if (typeof window === 'undefined') return false;
-  return Boolean(
+// ==========================================================================
+// Platform Detection Architecture
+// Distinguishes: Android Native Capacitor, iOS Native Capacitor, iPhone PWA, Web Browser
+// ==========================================================================
+function getAppPlatform() {
+  if (typeof window === 'undefined') {
+    if (typeof global !== 'undefined' && global.__TEST_FORCE_PLATFORM__) {
+      return global.__TEST_FORCE_PLATFORM__;
+    }
+    return 'web_browser';
+  }
+
+  if (window.__TASKLY_FORCE_PLATFORM__) return window.__TASKLY_FORCE_PLATFORM__;
+  if (typeof global !== 'undefined' && global.__TEST_FORCE_PLATFORM__) return global.__TEST_FORCE_PLATFORM__;
+
+  // 1. Check Native Capacitor (Android or iOS)
+  const isCapNative = Boolean(
     (typeof window.Capacitor?.isNativePlatform === 'function' && window.Capacitor.isNativePlatform()) ||
-    (typeof window.Capacitor?.getPlatform === 'function' && window.Capacitor.getPlatform() === 'android') ||
-    (typeof window.Capacitor?.getPlatform === 'function' && window.Capacitor.getPlatform() === 'ios') ||
     window.location?.protocol === 'capacitor:' ||
     window.location?.protocol === 'ionic:' ||
     (window.location?.hostname === 'localhost' && window.location?.port === '' && !window.location?.origin?.includes(':3000'))
   );
+
+  const capPlatform = typeof window.Capacitor?.getPlatform === 'function' ? window.Capacitor.getPlatform() : null;
+
+  if (isCapNative || capPlatform === 'android' || capPlatform === 'ios') {
+    const isIos = capPlatform === 'ios' || (typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent || ''));
+    return isIos ? 'ios_native' : 'android_native';
+  }
+
+  // 2. Check iPhone PWA (iOS device in standalone display mode)
+  const isIosDevice = typeof navigator !== 'undefined' && Boolean(
+    /iPad|iPhone|iPod/.test(navigator.userAgent || '') ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+  );
+
+  const isStandalone = Boolean(
+    (typeof window.navigator !== 'undefined' && window.navigator.standalone === true) ||
+    (typeof window.matchMedia === 'function' && window.matchMedia('(display-mode: standalone)').matches)
+  );
+
+  if (isIosDevice && isStandalone) {
+    return 'iphone_pwa';
+  }
+
+  // 3. Fallback: Browser website (desktop or mobile browser)
+  return 'web_browser';
+}
+
+function isAndroidNative() {
+  return getAppPlatform() === 'android_native';
+}
+
+function isIosNative() {
+  return getAppPlatform() === 'ios_native';
+}
+
+function isIPhonePWA() {
+  return getAppPlatform() === 'iphone_pwa';
+}
+
+function isWebBrowser() {
+  return getAppPlatform() === 'web_browser';
+}
+
+function isNativeApp() {
+  const p = getAppPlatform();
+  return p === 'android_native' || p === 'ios_native';
+}
+
+function applyPlatformUpdateUI() {
+  if (typeof document === 'undefined') return;
+  const platform = getAppPlatform();
+  const isAndroid = (platform === 'android_native');
+
+  // Update body class for platform CSS styling
+  if (document.body) {
+    if (isAndroid) {
+      document.body.classList.add('platform-android-native');
+      document.body.classList.remove('platform-web', 'platform-iphone-pwa', 'platform-ios-native');
+    } else {
+      document.body.classList.remove('platform-android-native');
+      if (platform === 'iphone_pwa') {
+        document.body.classList.add('platform-iphone-pwa');
+      } else if (platform === 'ios_native') {
+        document.body.classList.add('platform-ios-native');
+      } else {
+        document.body.classList.add('platform-web');
+      }
+    }
+  }
+
+  // Version & Updates menu item in Profile screen: strictly visible on Android Native ONLY
+  const menuVersion = document.getElementById('menu-version');
+  if (menuVersion) {
+    if (isAndroid) {
+      menuVersion.style.display = '';
+      menuVersion.removeAttribute('hidden');
+      menuVersion.removeAttribute('aria-hidden');
+    } else {
+      menuVersion.style.display = 'none';
+      menuVersion.setAttribute('hidden', 'true');
+      menuVersion.setAttribute('aria-hidden', 'true');
+    }
+  }
+
+  // Dismiss / close APK update modal if open on non-Android platform
+  if (!isAndroid) {
+    const modalVersion = document.getElementById('modal-version');
+    if (modalVersion) modalVersion.classList.remove('active');
+  }
 }
 
 function getOAuthRedirectUrl() {
@@ -1052,13 +1153,97 @@ function registerServiceWorker() {
   // Strictly avoid registering service worker in native Capacitor (Android/iOS) apps
   if (isNativeApp()) return;
 
+  // Guarded one-time reload on controllerchange when new service worker takes control
+  let refreshing = false;
+  if (typeof navigator.serviceWorker.addEventListener === 'function') {
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (refreshing) return;
+      const now = Date.now();
+      const lastReload = (typeof sessionStorage !== 'undefined') ? sessionStorage.getItem('taskly_sw_reload_ts') : null;
+      if (lastReload && (now - parseInt(lastReload, 10)) < 10000) {
+        // Prevent reload loops if already reloaded in past 10 seconds
+        return;
+      }
+      refreshing = true;
+      if (typeof sessionStorage !== 'undefined') {
+        try { sessionStorage.setItem('taskly_sw_reload_ts', String(now)); } catch (_) {}
+      }
+      console.log('[Taskly PWA]: New ServiceWorker took control. Reloading application once to serve fresh assets.');
+      if (typeof window.location?.reload === 'function') {
+        window.location.reload();
+      }
+    });
+  }
+
   const initSW = () => {
     navigator.serviceWorker.register('/sw.js', { scope: '/' })
       .then((registration) => {
+        if (!registration) return;
         console.log('[Taskly PWA]: ServiceWorker registered successfully with scope:', registration.scope);
-        // Actively check for service worker updates to prevent stale JavaScript
+
+        // Immediate check for update
         if (typeof registration.update === 'function') {
           registration.update().catch(() => {});
+        }
+
+        // Automatic service-worker update detection:
+        // A. Listen for new service worker installation and signal skipWaiting
+        if (typeof registration.addEventListener === 'function') {
+          registration.addEventListener('updatefound', () => {
+            const newWorker = registration.installing;
+            if (!newWorker) return;
+            if (typeof newWorker.addEventListener === 'function') {
+              newWorker.addEventListener('statechange', () => {
+                if (newWorker.state === 'installed' && navigator.serviceWorker.controller) {
+                  console.log('[Taskly PWA]: New ServiceWorker installed, signaling SKIP_WAITING...');
+                  if (typeof newWorker.postMessage === 'function') {
+                    newWorker.postMessage({ type: 'SKIP_WAITING' });
+                  }
+                }
+              });
+            }
+          });
+        }
+
+        // B. If a service worker is already waiting, tell it to skipWaiting
+        if (registration.waiting && typeof registration.waiting.postMessage === 'function') {
+          console.log('[Taskly PWA]: ServiceWorker already waiting, signaling SKIP_WAITING...');
+          registration.waiting.postMessage({ type: 'SKIP_WAITING' });
+        }
+
+        // C. Automatic update detection on lifecycle triggers:
+        // Check when user returns to tab / app becomes visible
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible' && typeof registration.update === 'function') {
+              registration.update().catch(() => {});
+            }
+          });
+        }
+
+        // Check on window focus and device coming online
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+          window.addEventListener('focus', () => {
+            if (typeof registration.update === 'function') {
+              registration.update().catch(() => {});
+            }
+          });
+
+          window.addEventListener('online', () => {
+            if (typeof registration.update === 'function') {
+              registration.update().catch(() => {});
+            }
+          });
+        }
+
+        // D. Periodic background check every 60 minutes
+        const updateTimer = setInterval(() => {
+          if (typeof registration.update === 'function') {
+            registration.update().catch(() => {});
+          }
+        }, 60 * 60 * 1000);
+        if (typeof updateTimer.unref === 'function') {
+          updateTimer.unref();
         }
       })
       .catch((err) => {
@@ -1068,7 +1253,7 @@ function registerServiceWorker() {
 
   if (typeof document !== 'undefined' && document.readyState === 'complete') {
     initSW();
-  } else if (typeof window !== 'undefined') {
+  } else if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('load', initSW);
   }
 }
@@ -6865,6 +7050,7 @@ function renderAnalytics() {
 
 // 4. Profile Render
 function renderProfile() {
+  applyPlatformUpdateUI();
   const nameEl = document.getElementById('profile-display-name');
   const ageEl = document.getElementById('profile-display-age');
   const emailEl = document.getElementById('profile-display-email');
@@ -7111,6 +7297,10 @@ if (typeof window !== 'undefined') {
 // ==========================================================================
 
 const TasklyUpdateManager = {
+  isApkUpdaterEnabled() {
+    return isAndroidNative();
+  },
+
   config: {
     primaryManifestUrl: 'https://raw.githubusercontent.com/vimaljayganthan/taskly-todo-app/main/releases/version-manifest.json',
     localFallbackUrl: '/version-manifest.json',
@@ -7742,12 +7932,16 @@ const TasklyUpdateManager = {
   },
 
   async init() {
+    applyPlatformUpdateUI();
     await this.loadInitialManifest();
     await this.detectInstalledVersion();
     this.updateProfileBadge();
     this.setupNativeListeners();
     this.checkPostUpgradeWhatsNew();
-    this.checkUpdateAnnouncementOnStartup();
+    if (this.isApkUpdaterEnabled()) {
+      this.checkUpdateAnnouncementOnStartup();
+    }
+    applyPlatformUpdateUI();
 
     // Restore cached lastChecked timestamp
     if (typeof localStorage !== 'undefined') {
@@ -7887,8 +8081,12 @@ const TasklyUpdateManager = {
     this.renderUI();
   },
 
-  async openModal() {
+  async openModal(force = false) {
     if (typeof document === 'undefined') return;
+    if (!force && !this.isApkUpdaterEnabled()) {
+      console.warn('[TasklyUpdateManager] APK update modal is disabled on web/non-Android platforms.');
+      return;
+    }
     const modal = document.getElementById('modal-version');
     if (modal) modal.classList.add('active');
 
@@ -8479,6 +8677,10 @@ const TasklyUpdateManager = {
   },
 
   async checkForUpdates(forceManual = false) {
+    if (!this.isApkUpdaterEnabled()) {
+      return;
+    }
+
     this.state.updateStatus = 'checking';
     this.state.errorMessage = null;
     this.renderUI();
@@ -9184,6 +9386,7 @@ const TasklyUpdateManager = {
   },
 
   checkUpdateAnnouncementOnStartup() {
+    if (!this.isApkUpdaterEnabled()) return;
     try {
       const latestApproved = this.getLatestApprovedRelease();
       const installedCode = parseInt(this.state.installedVersionCode, 10) || 0;
@@ -14231,8 +14434,22 @@ function setupEventListeners() {
   const btnCancelDownload = document.getElementById('btn-cancel-download');
   const btnToggleVersionHistory = document.getElementById('btn-toggle-version-history');
 
-  if (menuVersion) menuVersion.addEventListener('click', () => TasklyUpdateManager.openModal());
-  if (btnOpenVersion) btnOpenVersion.addEventListener('click', () => TasklyUpdateManager.openModal());
+  if (menuVersion) {
+    menuVersion.addEventListener('click', () => {
+      if (TasklyUpdateManager.isApkUpdaterEnabled()) {
+        TasklyUpdateManager.openModal();
+      } else {
+        console.log('[Taskly]: Version & Updates is available only on Android native devices.');
+      }
+    });
+  }
+  if (btnOpenVersion) {
+    btnOpenVersion.addEventListener('click', () => {
+      if (TasklyUpdateManager.isApkUpdaterEnabled()) {
+        TasklyUpdateManager.openModal();
+      }
+    });
+  }
   if (btnCloseVersion) btnCloseVersion.addEventListener('click', () => TasklyUpdateManager.closeModal());
   if (btnCloseVersionOk) btnCloseVersionOk.addEventListener('click', () => TasklyUpdateManager.closeModal());
   if (btnCheckUpdates) btnCheckUpdates.addEventListener('click', () => TasklyUpdateManager.checkForUpdates(true));
@@ -15036,7 +15253,13 @@ if (typeof module !== 'undefined' && module.exports) {
     ThemeManager,
     renderTaskItemHtml,
     navigateToTask: (id) => TasklyNotifications.navigateToTask(id),
+    getAppPlatform,
+    isAndroidNative,
+    isIosNative,
+    isIPhonePWA,
+    isWebBrowser,
     isNativeApp,
+    applyPlatformUpdateUI,
     getOAuthRedirectUrl,
     handleGoogleSignIn,
     resetGoogleSignInButton,

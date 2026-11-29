@@ -15,7 +15,12 @@ const { test, describe, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 const { EventEmitter } = require('events');
+
+const TEST_TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'taskly-smart-lists-carry-'));
+const TEST_SMART_LISTS_FILE = path.join(TEST_TMP_DIR, 'smart_lists.json');
+process.env.SMART_LISTS_DATA_FILE = TEST_SMART_LISTS_FILE;
 
 const app = require('../server');
 const SmartListStore = require('../storage/smartListStore');
@@ -91,6 +96,12 @@ describe('Taskly v2.0.0 Build 11 — Carry-Forward, Next-Day & Streak Reset Veri
         fs.rmSync(testDataDir, { recursive: true, force: true });
       }
     } catch (e) {}
+    try {
+      if (fs.existsSync(TEST_TMP_DIR)) {
+        fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true });
+      }
+    } catch (e) {}
+    delete process.env.SMART_LISTS_DATA_FILE;
   });
 
   // ==========================================================================

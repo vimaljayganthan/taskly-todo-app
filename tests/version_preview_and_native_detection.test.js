@@ -56,8 +56,10 @@ function setupMockDOM() {
       appendChild(child) { this.children.push(child); return child; },
       addEventListener: () => {},
       removeEventListener: () => {},
-      setAttribute: () => {},
-      getAttribute: () => null
+      attributes: {},
+      setAttribute(name, val) { this.attributes[name] = String(val); },
+      getAttribute(name) { return this.attributes[name] !== undefined ? this.attributes[name] : null; },
+      removeAttribute(name) { delete this.attributes[name]; }
     };
     elements.set(id, el);
     return el;
@@ -93,7 +95,8 @@ function setupMockDOM() {
     'history-toggle-chevron',
     'version-history-list',
     'profile-version-badge',
-    'modal-version'
+    'modal-version',
+    'menu-version'
   ].forEach(id => createMockElement(id));
 
   global.document = {
@@ -193,78 +196,114 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
     TasklyUpdateManager.state.updateStatus = 'idle';
     delete global.__TEST_FORCE_ENV__;
     delete global.window.__TASKLY_FORCE_ENV__;
+    delete global.window.__TASKLY_FORCE_PLATFORM__;
+    delete global.__TEST_FORCE_PLATFORM__;
   });
 
   // --------------------------------------------------------------------------
-  // Scenario 1: Vercel Preview Browser Detection & Manifest Selection
+  // Scenario 1: Vercel Preview Browser Detection & Update Protection
   // --------------------------------------------------------------------------
-  test('1. Vercel Preview browser: detects vercel_preview, selects /preview-manifest.json, displays Preview Build v2.2.0 (Build 14)', async () => {
+  test('1. Vercel Preview browser: detects vercel_preview, blocks APK update checks, displays Preview Build v2.2.0 (Build 14)', async () => {
     global.window.location.hostname = 'taskly-todo-app-git-release-taskly-v220-b14.vercel.app';
     global.window.Capacitor = undefined;
 
     const env = TasklyUpdateManager.detectDeploymentEnvironment();
     assert.strictEqual(env, 'vercel_preview', 'Environment must be vercel_preview');
 
-    // Mock fetch for preview-manifest.json
+    // Web browser environment: APK updater must be disabled
+    assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false, 'APK updater must be disabled in web preview');
+
+    // Mock fetch to verify no manifest fetch is attempted
+    let fetchCalled = false;
     global.fetch = async (url) => {
-      if (url.includes('/preview-manifest.json')) {
-        return { ok: true, json: async () => PREVIEW_MANIFEST };
-      }
-      throw new Error(`Unexpected fetch URL: ${url}`);
+      fetchCalled = true;
+      throw new Error(`CRITICAL: Fetch must NOT be called for APK updates on web preview! URL: ${url}`);
     };
 
+    TasklyUpdateManager.state.updateStatus = 'idle';
     await TasklyUpdateManager.checkForUpdates();
+
+    // Verify: No APK manifest fetch occurs and state is not mutated
+    assert.strictEqual(fetchCalled, false, 'checkForUpdates must not fetch manifests in web preview');
+    assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Update status must remain idle');
+    assert.strictEqual(TasklyUpdateManager.state.manifest, null, 'Manifest must remain null');
+
     await TasklyUpdateManager.detectInstalledVersion();
     TasklyUpdateManager.renderUI();
 
     const labelInstalled = global.document.getElementById('label-installed-version');
     const valInstalled = global.document.getElementById('val-installed-version');
-    const valLatest = global.document.getElementById('val-latest-version');
     const platformLabel = global.document.getElementById('version-platform-label');
     const statusText = global.document.getElementById('version-status-text');
 
     assert.strictEqual(platformLabel.textContent, 'Web Browser Preview');
     assert.strictEqual(labelInstalled.textContent, 'Preview Build');
     assert.strictEqual(valInstalled.textContent, 'v2.2.0 (Build 14)');
-    assert.strictEqual(valLatest.textContent, 'v2.1.1 (Build 12.1)');
     assert.strictEqual(statusText.textContent, 'Previewing v2.2.0 (Build 14)');
 
     // Ensure installed Android version is NOT falsely set in browser preview
     assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null);
     assert.strictEqual(TasklyUpdateManager.state.installedVersionCode, null);
+
+    // Verify platform update UI hides Version & Updates menu on web preview
+    app.applyPlatformUpdateUI();
+    const menuVersion = global.document.getElementById('menu-version');
+    if (menuVersion) {
+      assert.strictEqual(menuVersion.style.display, 'none', 'Version menu must be hidden on web preview');
+      assert.strictEqual(menuVersion.getAttribute('hidden'), 'true');
+    }
   });
 
   // --------------------------------------------------------------------------
-  // Scenario 2: Production Web Browser Detection & Manifest Selection
+  // Scenario 2: Production Web Browser Detection & Update Protection
   // --------------------------------------------------------------------------
-  test('2. Production web browser: detects production_web on taskly-todo-app-4z1c.vercel.app, selects /version-manifest.json, displays v2.4.0 (Build 16)', async () => {
+  test('2. Production web browser: detects production_web on taskly-todo-app-4z1c.vercel.app, blocks APK update checks, displays v2.4.0 (Build 16)', async () => {
     global.window.location.hostname = 'taskly-todo-app-4z1c.vercel.app';
     global.window.Capacitor = undefined;
 
     const env = TasklyUpdateManager.detectDeploymentEnvironment();
     assert.strictEqual(env, 'production_web', 'Environment must be production_web');
 
-    // Mock fetch for version-manifest.json
+    // Web browser environment: APK updater must be disabled
+    assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false, 'APK updater must be disabled on production web');
+
+    // Mock fetch to verify no APK manifest fetch is triggered
+    let fetchCalled = false;
     global.fetch = async (url) => {
-      if (url.includes('/version-manifest.json')) {
-        return { ok: true, json: async () => PUBLIC_MANIFEST };
-      }
-      throw new Error(`Unexpected fetch URL: ${url}`);
+      fetchCalled = true;
+      throw new Error(`CRITICAL: Fetch must NOT be called for APK updates on production web! URL: ${url}`);
     };
 
+    TasklyUpdateManager.state.updateStatus = 'idle';
     await TasklyUpdateManager.checkForUpdates();
+
+    // Verify: No APK manifest fetch occurs and state is not mutated
+    assert.strictEqual(fetchCalled, false, 'checkForUpdates must not fetch manifests on production web');
+    assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Update status must remain idle');
+    assert.strictEqual(TasklyUpdateManager.state.manifest, null, 'Manifest must remain null');
+
     await TasklyUpdateManager.detectInstalledVersion();
     TasklyUpdateManager.renderUI();
 
     const labelInstalled = global.document.getElementById('label-installed-version');
     const valInstalled = global.document.getElementById('val-installed-version');
-    const valLatest = global.document.getElementById('val-latest-version');
     const platformLabel = global.document.getElementById('version-platform-label');
 
     assert.strictEqual(platformLabel.textContent, 'Web Application');
     assert.strictEqual(labelInstalled.textContent, 'Web Version');
     assert.strictEqual(valInstalled.textContent, 'v2.4.0 (Build 16)');
-    assert.strictEqual(valLatest.textContent, 'v2.4.0 (Build 16)');
+
+    // Ensure installed Android version is NOT falsely set on web
+    assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null);
+    assert.strictEqual(TasklyUpdateManager.state.installedVersionCode, null);
+
+    // Verify platform update UI hides Version & Updates menu on production web
+    app.applyPlatformUpdateUI();
+    const menuVersion = global.document.getElementById('menu-version');
+    if (menuVersion) {
+      assert.strictEqual(menuVersion.style.display, 'none', 'Version menu must be hidden on production web');
+      assert.strictEqual(menuVersion.getAttribute('hidden'), 'true');
+    }
   });
 
   // --------------------------------------------------------------------------
@@ -380,10 +419,12 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
     assert.strictEqual(TasklyUpdateManager.state.webVersionName, null, 'webVersionName must be null on untrusted_web');
     assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null, 'installedVersionName must be null on untrusted_web');
 
-    // Trigger checkForUpdates on untrusted domain
+    // Trigger checkForUpdates on untrusted domain: APK updater must be disabled on web
+    assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false, 'APK updater must be disabled on untrusted web domain');
+    TasklyUpdateManager.state.updateStatus = 'idle';
     await TasklyUpdateManager.checkForUpdates();
     assert.strictEqual(fetchCalled, false, 'checkForUpdates must NOT trigger fetch on untrusted_web');
-    assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'error');
+    assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Update status must not be mutated on untrusted web domain');
 
     // 5.3 UI rendering in untrusted environment
     TasklyUpdateManager.renderUI();
@@ -451,37 +492,74 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
   });
 
   // --------------------------------------------------------------------------
-  // Scenario 7: Manifest Routing Verification Across All Three Environments
+  // Scenario 7: Manifest Routing & Platform Protection Verification
   // --------------------------------------------------------------------------
-  test('7. Manifest routing: verifies strict per-environment routing across Canonical Production, Vercel Preview, and Untrusted Web', async () => {
+  test('7. Manifest routing: verifies APK checks are blocked on Web/Preview/PWA/Untrusted and active on Android Native', async () => {
     const fetchedUrls = [];
     global.fetch = async (url) => {
       fetchedUrls.push(url);
       if (url.includes('/preview-manifest.json')) return { ok: true, json: async () => PREVIEW_MANIFEST };
-      if (url.includes('/version-manifest.json')) return { ok: true, json: async () => PUBLIC_MANIFEST };
+      if (url.includes('version-manifest.json')) return { ok: true, json: async () => PUBLIC_MANIFEST };
       throw new Error(`Unexpected URL: ${url}`);
     };
 
-    // 1. Canonical Production Web: MUST query /version-manifest.json
+    // 1. Canonical Production Web: MUST NOT query APK manifests; state must not be mutated
     fetchedUrls.length = 0;
     global.window.location.hostname = 'taskly-todo-app-4z1c.vercel.app';
     global.window.Capacitor = undefined;
+    delete global.window.__TASKLY_FORCE_PLATFORM__;
+    TasklyUpdateManager.state.updateStatus = 'idle';
     await TasklyUpdateManager.checkForUpdates();
-    assert.ok(fetchedUrls.some(u => u.includes('/version-manifest.json')), 'Production Web must query /version-manifest.json');
-    assert.strictEqual(fetchedUrls.some(u => u.includes('/preview-manifest.json')), false, 'Production Web must NOT query /preview-manifest.json');
+    assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false);
+    assert.strictEqual(fetchedUrls.length, 0, 'Production Web must NOT query APK manifests');
+    assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Production Web update status must remain idle');
 
-    // 2. Vercel Preview: MUST query /preview-manifest.json
+    // 2. Vercel Preview: MUST NOT query APK manifests; state must not be mutated
     fetchedUrls.length = 0;
     global.window.location.hostname = 'taskly-todo-app-preview-b14.vercel.app';
+    global.window.Capacitor = undefined;
+    delete global.window.__TASKLY_FORCE_PLATFORM__;
+    TasklyUpdateManager.state.updateStatus = 'idle';
     await TasklyUpdateManager.checkForUpdates();
-    assert.ok(fetchedUrls.some(u => u.includes('/preview-manifest.json')), 'Vercel Preview must query /preview-manifest.json');
-    assert.strictEqual(fetchedUrls.some(u => u.includes('/version-manifest.json')), false, 'Vercel Preview must NOT query /version-manifest.json');
+    assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false);
+    assert.strictEqual(fetchedUrls.length, 0, 'Vercel Preview must NOT query APK manifests');
+    assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Vercel Preview update status must remain idle');
 
-    // 3. Untrusted Domain: MUST NOT query ANY manifest
+    // 3. iPhone PWA: MUST NOT query APK manifests; state must not be mutated
+    fetchedUrls.length = 0;
+    global.window.__TASKLY_FORCE_PLATFORM__ = 'iphone_pwa';
+    TasklyUpdateManager.state.updateStatus = 'idle';
+    await TasklyUpdateManager.checkForUpdates();
+    assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false);
+    assert.strictEqual(fetchedUrls.length, 0, 'iPhone PWA must NOT query APK manifests');
+    assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'iPhone PWA update status must remain idle');
+    delete global.window.__TASKLY_FORCE_PLATFORM__;
+
+    // 4. Untrusted Domain: MUST NOT query ANY manifest; state must not be mutated
     fetchedUrls.length = 0;
     global.window.location.hostname = 'random-custom-domain.xyz';
+    TasklyUpdateManager.state.updateStatus = 'idle';
     await TasklyUpdateManager.checkForUpdates();
+    assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false);
     assert.strictEqual(fetchedUrls.length, 0, 'Untrusted Domain must query ZERO manifests');
+    assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Untrusted Domain update status must remain idle');
+
+    // 5. Android Native: MUST query version-manifest.json and mutate update state
+    fetchedUrls.length = 0;
+    global.window.Capacitor = {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      Plugins: {
+        App: {
+          getInfo: async () => ({ version: '2.1.1', build: 121 })
+        }
+      }
+    };
+    await TasklyUpdateManager.detectInstalledVersion();
+    assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), true, 'Android Native must have APK updater enabled');
+    await TasklyUpdateManager.checkForUpdates();
+    assert.ok(fetchedUrls.some(u => u.includes('version-manifest.json')), 'Android Native must query version-manifest.json');
+    assert.notStrictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Android Native update status must be mutated');
   });
 
   // --------------------------------------------------------------------------

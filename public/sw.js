@@ -1,18 +1,24 @@
 /**
  * Taskly Customer App — Progressive Web App Service Worker
  *
- * Conservative Caching Strategy:
- * - Caches static assets only (HTML, CSS, JS, fonts, static icons/images/sounds).
+ * Conservative Caching & Automatic Update Strategy:
+ * - Core Application Files (index.html, app.js, styles.css):
+ *   Network-First with Offline Cache Fallback to ensure users always receive
+ *   the fresh production deployment when online, without stale-cache delay.
+ * - Static Assets (icons, images, sounds, fonts):
+ *   Stale-While-Revalidate with search fallback for instant loading.
  * - Strictly NEVER caches:
  *   1. Authenticated API responses (/api/*)
  *   2. Supabase auth and database requests (*.supabase.co, /auth/v1/*, /rest/v1/*)
  *   3. OAuth callbacks and URLs containing code=, access_token=, refresh_token=, error=
  *   4. Personal user data, session tokens, or sensitive state
- * - Provides offline fallback for the static application shell.
+ *   5. Release manifests and downloadable APK binaries (/releases/*, *-manifest.json)
+ * - Immediate activation via self.skipWaiting() and self.clients.claim().
  * - Actively purges obsolete cache versions on activate.
+ * - Provides reliable offline fallback for the application shell.
  */
 
-const CACHE_NAME = 'taskly-pwa-v2.4.0';
+const CACHE_NAME = 'taskly-pwa-v2.4.1';
 
 const PRECACHE_STATIC_ASSETS = [
   '/',
@@ -34,7 +40,7 @@ const PRECACHE_STATIC_ASSETS = [
 ];
 
 // ============================================================================
-// Service Worker Lifecycle: Install
+// Service Worker Lifecycle: Install (Precache & Immediate skipWaiting)
 // ============================================================================
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -52,7 +58,7 @@ self.addEventListener('install', (event) => {
 });
 
 // ============================================================================
-// Service Worker Lifecycle: Activate (Clean Up Obsolete Caches)
+// Service Worker Lifecycle: Activate (Clean Up Obsolete Caches & Claim Clients)
 // ============================================================================
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -73,13 +79,13 @@ self.addEventListener('activate', (event) => {
 // Direct Message Listener: Support explicit SKIP_WAITING
 // ============================================================================
 self.addEventListener('message', (event) => {
-  if (event.data && event.data.type === 'SKIP_WAITING') {
+  if (event.data && (event.data.type === 'SKIP_WAITING' || event.data === 'skipWaiting')) {
     self.skipWaiting();
   }
 });
 
 // ============================================================================
-// Fetch Interception: Strict Exclusion Filtering & Conservative Caching
+// Fetch Interception: Strict Exclusion Filtering & Fresh Code Delivery
 // ============================================================================
 self.addEventListener('fetch', (event) => {
   const request = event.request;
@@ -128,8 +134,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 6. Navigation Requests (HTML shell): Network-First with Offline Cache Fallback
-  if (request.mode === 'navigate') {
+  // 6. Core Application Files (HTML, JS, CSS): Network-First with Offline Cache Fallback
+  // Ensures index.html, app.js and styles.css are always served fresh when online,
+  // while maintaining instant offline fallback if the network is disconnected.
+  const isCoreAsset = (
+    request.mode === 'navigate' ||
+    url.pathname === '/' ||
+    url.pathname === '/index.html' ||
+    url.pathname === '/app.js' ||
+    url.pathname === '/styles.css'
+  );
+
+  if (isCoreAsset) {
     event.respondWith(
       fetch(request)
         .then((networkResponse) => {
@@ -142,8 +158,12 @@ self.addEventListener('fetch', (event) => {
         .catch(async () => {
           const cached = await caches.match(request);
           if (cached) return cached;
-          const cachedIndex = await caches.match('/index.html');
-          if (cachedIndex) return cachedIndex;
+          const cachedIgnoreSearch = await caches.match(request, { ignoreSearch: true });
+          if (cachedIgnoreSearch) return cachedIgnoreSearch;
+          if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+            const cachedIndex = await caches.match('/index.html');
+            if (cachedIndex) return cachedIndex;
+          }
           return new Response('Offline — Taskly requires an internet connection.', {
             status: 503,
             headers: { 'Content-Type': 'text/plain' }
@@ -153,7 +173,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 7. Static Assets: Stale-While-Revalidate with search fallback to prevent stale assets
+  // 7. Static Assets (Icons, Images, Sounds): Stale-While-Revalidate with search fallback
   event.respondWith(
     caches.match(request).then(async (cachedResponse) => {
       const existingMatch = cachedResponse || (await caches.match(request, { ignoreSearch: true }));

@@ -11,10 +11,15 @@
  * 7. Atomic Storage Persistence Safeguards in smartListStore (Domain H, L)
  */
 
-const { test, describe, beforeEach } = require('node:test');
+const { test, describe, beforeEach, after } = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+
+const TEST_TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'taskly-bug-elim-'));
+const TEST_SMART_LISTS_FILE = path.join(TEST_TMP_DIR, 'smart_lists.json');
+process.env.SMART_LISTS_DATA_FILE = TEST_SMART_LISTS_FILE;
 
 // Mock localStorage and basic DOM
 const mockStorage = new Map();
@@ -193,13 +198,14 @@ describe('Taskly Build 16 Bug Elimination Regression Tests', () => {
   });
 
   test('6. Atomic Persistence: smart_lists.json writes atomically via temp file', async () => {
-    const dataFile = path.join(__dirname, '..', 'data', 'smart_lists.json');
-    assert.ok(fs.existsSync(dataFile), 'data/smart_lists.json exists');
+    const dataFile = process.env.SMART_LISTS_DATA_FILE;
+    assert.ok(dataFile, 'Isolated test data file is configured');
 
     // Trigger persist and verify data integrity
     const testUser = 'user-atomic-test-' + Date.now();
     await SmartListStore.addRoutine(testUser, { title: 'Atomic Write Test' });
 
+    assert.ok(fs.existsSync(dataFile), 'Isolated test data file exists after persist');
     const raw = fs.readFileSync(dataFile, 'utf8');
     const parsed = JSON.parse(raw);
     assert.ok(Array.isArray(parsed.routines), 'Routines array intact');
@@ -226,6 +232,15 @@ describe('Taskly Build 16 Bug Elimination Regression Tests', () => {
     state.todos = rollbackTodos;
     assert.strictEqual(state.todos.length, 1, 'State rolled back on failure');
     assert.strictEqual(state.todos[0].title, 'Critical Task', 'Original task preserved intact');
+  });
+
+  after(() => {
+    try {
+      if (fs.existsSync(TEST_TMP_DIR)) {
+        fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true });
+      }
+    } catch (_) {}
+    delete process.env.SMART_LISTS_DATA_FILE;
   });
 
 });

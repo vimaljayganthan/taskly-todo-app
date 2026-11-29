@@ -8,10 +8,15 @@
  * 4. Application-wide Performance Optimizations & Latency Benchmarks (Optimistic UI, < 16ms responses).
  */
 
-const { test, describe, beforeEach } = require('node:test');
+const { test, describe, beforeEach, after } = require('node:test');
 const assert = require('node:assert');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
+
+const TEST_TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'taskly-perf-'));
+const TEST_SMART_LISTS_FILE = path.join(TEST_TMP_DIR, 'smart_lists.json');
+process.env.SMART_LISTS_DATA_FILE = TEST_SMART_LISTS_FILE;
 
 const SmartListStore = require('../storage/smartListStore');
 const HabitStreakService = require('../services/habitStreakService');
@@ -377,5 +382,14 @@ describe('Part 4: Performance Optimization Latency Benchmarks', () => {
 
     assert.strictEqual(retained.length, 10);
     assert.ok(duration < 16, `Retention enforcement took ${duration.toFixed(2)}ms (target < 16ms)`);
+  });
+
+  after(() => {
+    try {
+      if (fs.existsSync(TEST_TMP_DIR)) {
+        fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true });
+      }
+    } catch (_) {}
+    delete process.env.SMART_LISTS_DATA_FILE;
   });
 });

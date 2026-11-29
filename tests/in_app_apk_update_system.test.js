@@ -48,6 +48,7 @@ function createMockElement(id = '', tag = 'div') {
     innerHTML: '',
     setAttribute(name, value) { attributes[name] = String(value); },
     getAttribute(name) { return attributes[name] || null; },
+    removeAttribute(name) { delete attributes[name]; },
     appendChild(child) { children.push(child); return child; },
     addEventListener(event, fn) {
       if (!listeners[event]) listeners[event] = [];
@@ -67,6 +68,7 @@ function createMockElement(id = '', tag = 'div') {
 
 const mockElements = new Map();
 global.document = {
+  body: createMockElement('body', 'body'),
   getElementById(id) {
     if (!mockElements.has(id)) {
       mockElements.set(id, createMockElement(id));
@@ -96,7 +98,15 @@ describe('Taskly In-App APK Update System Suite', () => {
   beforeEach(() => {
     mockStorage.clear();
     mockElements.clear();
-    global.window.Capacitor = undefined;
+    global.window.Capacitor = {
+      isNativePlatform: () => true,
+      getPlatform: () => 'android',
+      Plugins: {
+        App: {
+          getInfo: async () => ({ version: '1.5.0', build: 6 })
+        }
+      }
+    };
     TasklyUpdateManager.state.installedVersionName = '1.5.0';
     TasklyUpdateManager.state.installedVersionCode = 6;
     TasklyUpdateManager.state.latestVersionName = null;
@@ -489,6 +499,133 @@ describe('Taskly In-App APK Update System Suite', () => {
       assert.throws(() => {
         releaseManager.publishRelease({});
       }, /Explicit owner authorization required/);
+    });
+  });
+
+  describe('11. Platform-Specific Update Architecture & Execution Guards', () => {
+    test('android_native: APK update checks proceed and mutate state', async () => {
+      global.window.Capacitor = {
+        isNativePlatform: () => true,
+        getPlatform: () => 'android'
+      };
+      delete global.window.__TASKLY_FORCE_PLATFORM__;
+      let fetchCalled = false;
+      const origFetch = global.fetch;
+      global.fetch = async () => {
+        fetchCalled = true;
+        return {
+          ok: true,
+          json: async () => ({ version: '2.4.0', versionCode: 160 })
+        };
+      };
+      try {
+        TasklyUpdateManager.state.updateStatus = 'idle';
+        await TasklyUpdateManager.checkForUpdates(true);
+        assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), true);
+        assert.strictEqual(fetchCalled, true, 'Manifest fetch must be initiated on android_native');
+        assert.notStrictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Update status must mutate away from idle');
+      } finally {
+        global.fetch = origFetch;
+      }
+    });
+
+    test('ios_native: APK update checks are blocked and do not fetch manifest or mutate state', async () => {
+      global.window.Capacitor = {
+        isNativePlatform: () => true,
+        getPlatform: () => 'ios'
+      };
+      delete global.window.__TASKLY_FORCE_PLATFORM__;
+      let fetchCalled = false;
+      const origFetch = global.fetch;
+      global.fetch = async () => {
+        fetchCalled = true;
+        return { ok: true, json: async () => ({}) };
+      };
+      try {
+        TasklyUpdateManager.state.updateStatus = 'idle';
+        await TasklyUpdateManager.checkForUpdates(true);
+        assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false);
+        assert.strictEqual(fetchCalled, false, 'Manifest fetch must NOT be called on ios_native');
+        assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Update status must remain idle');
+      } finally {
+        global.fetch = origFetch;
+      }
+    });
+
+    test('iphone_pwa: APK update checks are blocked and do not fetch manifest or mutate state', async () => {
+      delete global.window.Capacitor;
+      global.window.__TASKLY_FORCE_PLATFORM__ = 'iphone_pwa';
+      let fetchCalled = false;
+      const origFetch = global.fetch;
+      global.fetch = async () => {
+        fetchCalled = true;
+        return { ok: true, json: async () => ({}) };
+      };
+      try {
+        TasklyUpdateManager.state.updateStatus = 'idle';
+        await TasklyUpdateManager.checkForUpdates(true);
+        assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false);
+        assert.strictEqual(fetchCalled, false, 'Manifest fetch must NOT be called on iphone_pwa');
+        assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Update status must remain idle');
+      } finally {
+        delete global.window.__TASKLY_FORCE_PLATFORM__;
+        global.fetch = origFetch;
+      }
+    });
+
+    test('web_browser: APK update checks are blocked and do not fetch manifest or mutate state', async () => {
+      delete global.window.Capacitor;
+      global.window.__TASKLY_FORCE_PLATFORM__ = 'web_browser';
+      let fetchCalled = false;
+      const origFetch = global.fetch;
+      global.fetch = async () => {
+        fetchCalled = true;
+        return { ok: true, json: async () => ({}) };
+      };
+      try {
+        TasklyUpdateManager.state.updateStatus = 'idle';
+        await TasklyUpdateManager.checkForUpdates(true);
+        assert.strictEqual(TasklyUpdateManager.isApkUpdaterEnabled(), false);
+        assert.strictEqual(fetchCalled, false, 'Manifest fetch must NOT be called on web_browser');
+        assert.strictEqual(TasklyUpdateManager.state.updateStatus, 'idle', 'Update status must remain idle');
+      } finally {
+        delete global.window.__TASKLY_FORCE_PLATFORM__;
+        global.fetch = origFetch;
+      }
+    });
+
+    test('applyPlatformUpdateUI shows Version & Updates menu on Android and hides on web and iPhone PWA', () => {
+      const menuEl = global.document.getElementById('menu-version');
+
+      // 1. Android Native
+      global.window.Capacitor = {
+        isNativePlatform: () => true,
+        getPlatform: () => 'android'
+      };
+      delete global.window.__TASKLY_FORCE_PLATFORM__;
+      app.applyPlatformUpdateUI();
+      assert.strictEqual(menuEl.style.display, '', 'menu-version display must not be none on Android');
+      assert.strictEqual(menuEl.getAttribute('hidden'), null, 'hidden attribute must be removed on Android');
+      assert.strictEqual(global.document.body.classList.contains('platform-android-native'), true);
+
+      // 2. Web Browser
+      delete global.window.Capacitor;
+      global.window.__TASKLY_FORCE_PLATFORM__ = 'web_browser';
+      app.applyPlatformUpdateUI();
+      assert.strictEqual(menuEl.style.display, 'none', 'menu-version must be hidden on web');
+      assert.strictEqual(menuEl.getAttribute('hidden'), 'true', 'hidden attribute must be set on web');
+      assert.strictEqual(global.document.body.classList.contains('platform-web'), true);
+      assert.strictEqual(global.document.body.classList.contains('platform-android-native'), false);
+
+      // 3. iPhone PWA
+      global.window.__TASKLY_FORCE_PLATFORM__ = 'iphone_pwa';
+      app.applyPlatformUpdateUI();
+      assert.strictEqual(menuEl.style.display, 'none', 'menu-version must be hidden on iPhone PWA');
+      assert.strictEqual(menuEl.getAttribute('hidden'), 'true', 'hidden attribute must be set on iPhone PWA');
+      assert.strictEqual(global.document.body.classList.contains('platform-iphone-pwa'), true);
+      assert.strictEqual(global.document.body.classList.contains('platform-android-native'), false);
+
+      delete global.window.__TASKLY_FORCE_PLATFORM__;
     });
   });
 });

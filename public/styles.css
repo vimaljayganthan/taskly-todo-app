@@ -15066,6 +15066,14 @@ html {
   margin-top: 6px;
 }
 
+/* ==========================================================================
+   Platform-Specific Update Architecture
+   Only Android Native exposes the Version & Updates menu in Profile
+   ========================================================================== */
+body:not(.platform-android-native) #menu-version {
+  display: none !important;
+}
+
 
 
 

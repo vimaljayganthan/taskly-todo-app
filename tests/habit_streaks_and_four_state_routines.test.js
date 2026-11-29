@@ -17,9 +17,17 @@
  */
 
 process.env.NODE_ENV = 'development';
-const { test, describe, beforeEach } = require('node:test');
+const { test, describe, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
 const { EventEmitter } = require('events');
+
+const TEST_TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'taskly-habit-streaks-'));
+const TEST_SMART_LISTS_FILE = path.join(TEST_TMP_DIR, 'smart_lists.json');
+process.env.SMART_LISTS_DATA_FILE = TEST_SMART_LISTS_FILE;
+
 const app = require('../server');
 const SmartListStore = require('../storage/smartListStore');
 const HabitStreakService = require('../services/habitStreakService');
@@ -638,6 +646,15 @@ describe('Taskly v2.0.0 Build 11 - Phase 2: Habit Streaks & 4-State Routines Sui
       assert.strictEqual(res.body.routines[0].completedCount, 1);
     });
 
+  });
+
+  after(() => {
+    try {
+      if (fs.existsSync(TEST_TMP_DIR)) {
+        fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true });
+      }
+    } catch (_) {}
+    delete process.env.SMART_LISTS_DATA_FILE;
   });
 
 });

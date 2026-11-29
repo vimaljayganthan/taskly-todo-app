@@ -12,9 +12,30 @@ const {
   getLocalTimeInTimezone
 } = HabitStreakService;
 
+function isTestExecution() {
+  if (process.env.NODE_ENV === 'test') return true;
+  if (process.env.NODE_TEST_CONTEXT !== undefined) return true;
+  if (Array.isArray(process.execArgv) && process.execArgv.some(arg => typeof arg === 'string' && arg.includes('--test'))) {
+    return true;
+  }
+  if (Array.isArray(process.argv) && process.argv.some(arg => typeof arg === 'string' && (arg.includes('--test') || arg.endsWith('.test.js') || arg.includes('/tests/')))) {
+    return true;
+  }
+  return false;
+}
+
 const DATA_DIR = path.join(__dirname, '..', 'data');
 function getDataFile() {
-  return process.env.SMART_LISTS_DATA_FILE || path.join(DATA_DIR, 'smart_lists.json');
+  if (process.env.SMART_LISTS_DATA_FILE) {
+    return process.env.SMART_LISTS_DATA_FILE;
+  }
+  if (isTestExecution()) {
+    throw new Error(
+      '[SmartListStore] Test mode detected but process.env.SMART_LISTS_DATA_FILE is not configured. ' +
+      'Refusing to fallback to production data/smart_lists.json. Provide an isolated test file path.'
+    );
+  }
+  return path.join(DATA_DIR, 'smart_lists.json');
 }
 
 let inMemoryData = null;

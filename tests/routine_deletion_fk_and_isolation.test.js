@@ -15,40 +15,39 @@
  * 10. Routine completion and streak consistency.
  */
 
-const { test, describe, beforeEach, afterEach } = require('node:test');
+const { test, describe, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
+const os = require('os');
+
+const TEST_TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'taskly-routine-fk-'));
+const TEST_SMART_LISTS_FILE = path.join(TEST_TMP_DIR, 'smart_lists.json');
+process.env.SMART_LISTS_DATA_FILE = TEST_SMART_LISTS_FILE;
 
 const SmartListStore = require('../storage/smartListStore');
 const HabitStreakService = require('../services/habitStreakService');
-
-const TEST_FILE_PATH = path.join(__dirname, '../data/smart_lists.json');
-let originalData = null;
-
-// Backup and restore data
-function backupData() {
-  if (fs.existsSync(TEST_FILE_PATH)) {
-    originalData = fs.readFileSync(TEST_FILE_PATH, 'utf8');
-  }
-}
-
-function restoreData() {
-  if (originalData !== null) {
-    fs.writeFileSync(TEST_FILE_PATH, originalData, 'utf8');
-  }
-}
 
 describe('Taskly v2.1.1 Build 12.1 - Routine Deletion & Foreign Key Safety Suite', () => {
   const userA = 'user-fk-audit-a';
   const userB = 'user-fk-audit-b';
 
   beforeEach(() => {
-    backupData();
+    SmartListStore.__resetForTests();
+    try {
+      if (fs.existsSync(TEST_SMART_LISTS_FILE)) {
+        fs.unlinkSync(TEST_SMART_LISTS_FILE);
+      }
+    } catch (_) {}
   });
 
-  afterEach(() => {
-    restoreData();
+  after(() => {
+    try {
+      if (fs.existsSync(TEST_TMP_DIR)) {
+        fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true });
+      }
+    } catch (_) {}
+    delete process.env.SMART_LISTS_DATA_FILE;
   });
 
   // 1. Deleting today's routine when a tomorrow completion exists

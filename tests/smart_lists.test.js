@@ -12,10 +12,15 @@
  * Part 8: Navigation, Profile Screen Placement & Multi-Theme Styling
  */
 
-const { test, describe, beforeEach, afterEach } = require('node:test');
+const { test, describe, beforeEach, afterEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+
+const TEST_TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'taskly-smart-lists-'));
+const TEST_SMART_LISTS_FILE = path.join(TEST_TMP_DIR, 'smart_lists.json');
+process.env.SMART_LISTS_DATA_FILE = TEST_SMART_LISTS_FILE;
 
 const ROOT_DIR = path.resolve(__dirname, '..');
 const INDEX_HTML = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
@@ -1287,4 +1292,13 @@ describe('Part 12: Final UI Polish: Profile Badge & Delete Confirmation Modal', 
       global.fetch = origFetch;
     }
   });
+});
+
+after(() => {
+  try {
+    if (fs.existsSync(TEST_TMP_DIR)) {
+      fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true });
+    }
+  } catch (_) {}
+  delete process.env.SMART_LISTS_DATA_FILE;
 });

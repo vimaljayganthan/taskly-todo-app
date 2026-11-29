@@ -18,10 +18,15 @@
  * 14. Existing report preservation (no overwrite)
  */
 
-const { test, describe, beforeEach } = require('node:test');
+const { test, describe, beforeEach, after } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
+
+const TEST_TMP_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'taskly-summary-hist-'));
+const TEST_SMART_LISTS_FILE = path.join(TEST_TMP_DIR, 'smart_lists.json');
+process.env.SMART_LISTS_DATA_FILE = TEST_SMART_LISTS_FILE;
 
 const SmartListStore = require('../storage/smartListStore');
 const DailyReportScheduler = require('../services/dailyReportScheduler');
@@ -456,5 +461,14 @@ describe('Part 2: 14 Core Summary History Scenarios', () => {
     assert.equal(rep.closingStatement, 'Custom note written by user!', 'Custom closing statement must be preserved');
     assert.equal(rep.carryForwardDecision, 'yes', 'Carry forward decision must be preserved');
     assert.equal(rep.completionRate, 67, 'Original completion rate must be preserved');
+  });
+
+  after(() => {
+    try {
+      if (fs.existsSync(TEST_TMP_DIR)) {
+        fs.rmSync(TEST_TMP_DIR, { recursive: true, force: true });
+      }
+    } catch (_) {}
+    delete process.env.SMART_LISTS_DATA_FILE;
   });
 });
