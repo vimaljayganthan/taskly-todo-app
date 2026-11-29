@@ -7857,22 +7857,52 @@ html {
    ========================================================================== */
 
 .modal-card-version {
+  width: 100% !important;
   max-width: 520px !important;
-  max-height: 85vh !important;
+  max-height: min(85vh, calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))) !important;
   display: flex !important;
   flex-direction: column !important;
   background: var(--surface) !important;
   border: 1.5px solid var(--border) !important;
   border-radius: 24px !important;
   box-shadow: var(--shadow-float) !important;
+  overflow: hidden !important;
+  padding: 0 !important;
+  margin: 0 auto !important;
+}
+
+.modal-card-version .modal-head {
+  padding: 16px 20px 14px !important;
+  margin: 0 !important;
+  border-bottom: 1px solid var(--border-subtle, var(--border)) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-shrink: 0 !important;
+  background: var(--surface) !important;
 }
 
 .version-scroll-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
   overflow-y: auto !important;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 16px 18px !important;
   display: flex !important;
   flex-direction: column !important;
   gap: 14px !important;
+}
+
+.modal-card-version .modal-actions {
+  flex-shrink: 0 !important;
+  margin: 0 !important;
+  padding: 12px 20px max(12px, env(safe-area-inset-bottom, 0px)) !important;
+  border-top: 1px solid var(--border-subtle, var(--border)) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  background: var(--surface) !important;
 }
 
 .version-hero-card {
@@ -8670,14 +8700,31 @@ html {
    ========================================================================== */
 
 .modal-card-whats-new {
+  width: 100% !important;
   max-width: 560px !important;
-  max-height: 85vh !important;
+  max-height: min(85vh, calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))) !important;
+  height: auto !important;
   display: flex !important;
   flex-direction: column !important;
   background: var(--surface) !important;
-  border-radius: 16px !important;
+  border-radius: 20px !important;
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.18) !important;
   overflow: hidden !important;
+  padding: 0 !important;
+  margin: 0 auto !important;
+  position: relative !important;
+}
+
+.modal-card-whats-new .modal-head {
+  padding: 16px 20px 14px !important;
+  margin: 0 !important;
+  border-bottom: 1px solid var(--border-subtle, var(--border)) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  flex-shrink: 0 !important;
+  background: var(--surface) !important;
+  z-index: 2;
 }
 
 .whats-new-head-title-wrap {
@@ -8700,25 +8747,38 @@ html {
 }
 
 .whats-new-scroll-body {
+  flex: 1 1 auto !important;
+  min-height: 0 !important;
   overflow-y: auto !important;
-  flex: 1 !important;
-  padding: 16px 20px !important;
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
+  overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
+  padding: 16px 20px !important;
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 12px !important;
+}
+
+.whats-new-scroll-body::-webkit-scrollbar {
+  width: 6px;
+}
+
+.whats-new-scroll-body::-webkit-scrollbar-thumb {
+  background: var(--border, #E2E8F0);
+  border-radius: 3px;
 }
 
 .whats-new-version-picker-wrap {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  background: var(--surface-card, #F8FAFC);
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  display: flex !important;
+  flex-wrap: wrap !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  gap: 8px 12px !important;
+  padding: 8px 12px !important;
+  background: var(--surface-card, #F8FAFC) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 10px !important;
+  flex-shrink: 0 !important;
+  margin: 0 !important;
 }
 
 .whats-new-picker-label {
@@ -8753,13 +8813,15 @@ html {
 
 /* Diff Banner */
 .whats-new-diff-banner {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 14px;
-  border-radius: 10px;
-  font-size: 12.5px;
-  line-height: 1.45;
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 10px !important;
+  padding: 8px 12px !important;
+  border-radius: 10px !important;
+  font-size: 12.5px !important;
+  line-height: 1.4 !important;
+  flex-shrink: 0 !important;
+  margin: 0 !important;
 }
 
 .whats-new-diff-banner .diff-banner-icon {
@@ -8788,10 +8850,12 @@ html {
 
 /* Hero Card */
 .whats-new-hero-card {
-  padding: 14px 16px;
-  border-radius: 12px;
-  background: var(--surface-card, #F8FAFC);
-  border: 1px solid var(--border);
+  padding: 12px 14px !important;
+  border-radius: 12px !important;
+  background: var(--surface-card, #F8FAFC) !important;
+  border: 1px solid var(--border) !important;
+  flex-shrink: 0 !important;
+  margin: 0 !important;
 }
 
 .whats-new-hero-top-row {
@@ -8971,13 +9035,18 @@ html {
   font-weight: 500;
 }
 
+.modal-card-whats-new .whats-new-modal-actions,
 .whats-new-modal-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  padding: 12px 20px;
-  border-top: 1px solid var(--border);
+  flex-shrink: 0 !important;
+  margin: 0 !important;
+  padding: 12px 20px max(12px, env(safe-area-inset-bottom, 0px)) !important;
+  border-top: 1px solid var(--border-subtle, var(--border)) !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: flex-end !important;
+  gap: 10px !important;
+  background: var(--surface) !important;
+  z-index: 2;
 }
 
 /* ==========================================================================
@@ -9362,6 +9431,16 @@ html {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60) !important;
 }
 
+[data-theme="dark"] .modal-card-whats-new .modal-head,
+[data-theme="dark"] .modal-card-whats-new .whats-new-modal-actions {
+  background: #1C2733 !important;
+  border-color: #3B4B5C !important;
+}
+
+[data-theme="dark"] .whats-new-scroll-body::-webkit-scrollbar-thumb {
+  background: #3B4B5C;
+}
+
 [data-theme="dark"] .version-whats-new-banner {
   background: rgba(96, 165, 250, 0.08) !important;
   border-color: #3B4B5C !important;
@@ -9428,6 +9507,12 @@ html {
   border: 1.5px solid #F8DFC8 !important;
 }
 
+[data-theme="pet"] .modal-card-whats-new .modal-head,
+[data-theme="pet"] .modal-card-whats-new .whats-new-modal-actions {
+  background: #FFFDF9 !important;
+  border-color: #F8DFC8 !important;
+}
+
 [data-theme="pet"] .version-whats-new-banner {
   background: linear-gradient(135deg, rgba(248, 132, 56, 0.10) 0%, rgba(254, 215, 170, 0.20) 100%) !important;
   border: 1.5px solid #F8DFC8 !important;
@@ -9473,6 +9558,12 @@ html {
   border: 1.5px solid #DDD6FE !important;
 }
 
+[data-theme="pastel"] .modal-card-whats-new .modal-head,
+[data-theme="pastel"] .modal-card-whats-new .whats-new-modal-actions {
+  background: #FFFFFF !important;
+  border-color: #DDD6FE !important;
+}
+
 [data-theme="pastel"] .version-whats-new-banner {
   background: linear-gradient(135deg, #F5F3FF 0%, #EDE9FE 100%) !important;
   border: 1.5px solid #DDD6FE !important;
@@ -9511,8 +9602,12 @@ html {
 @media (max-width: 360px) {
   .modal-card-whats-new {
     border-radius: 14px !important;
-    margin: 8px !important;
-    max-height: 90vh !important;
+    margin: 6px auto !important;
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .modal-card-whats-new .modal-head {
+    padding: 12px 14px 10px !important;
   }
 
   .whats-new-scroll-body {
@@ -9561,8 +9656,9 @@ html {
     padding: 2px 7px !important;
   }
 
+  .modal-card-whats-new .whats-new-modal-actions,
   .whats-new-modal-actions {
-    padding: 10px 14px !important;
+    padding: 10px 14px max(10px, env(safe-area-inset-bottom, 0px)) !important;
     gap: 8px !important;
   }
 
@@ -9571,6 +9667,45 @@ html {
     padding: 8px 12px !important;
     font-size: 0.8125rem !important;
     min-height: 38px !important;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Short Viewport & Landscape Orientations (e.g. 844x390, 800x360, 640x360)
+   -------------------------------------------------------------------------- */
+
+@media (max-height: 480px) {
+  #modal-whats-new.modal-backdrop,
+  #modal-version.modal-backdrop {
+    padding: max(6px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)) !important;
+  }
+
+  .modal-card-whats-new {
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    border-radius: 12px !important;
+    margin: 2px auto !important;
+  }
+
+  .modal-card-whats-new .modal-head {
+    padding: 8px 14px 6px !important;
+  }
+
+  .whats-new-scroll-body {
+    padding: 8px 14px !important;
+    gap: 8px !important;
+  }
+
+  .modal-card-whats-new .whats-new-modal-actions,
+  .whats-new-modal-actions {
+    padding: 6px 14px max(6px, env(safe-area-inset-bottom, 0px)) !important;
+  }
+
+  .birthday-hero-banner {
+    padding: 8px 12px 14px 12px !important;
+  }
+
+  .birthday-illustration-wrap {
+    display: none !important;
   }
 }
 

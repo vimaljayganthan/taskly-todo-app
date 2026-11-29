@@ -8368,7 +8368,15 @@ const TasklyUpdateManager = {
     this.renderWhatsNew(this.state.activeWhatsNewVersionCode);
 
     const modal = document.getElementById('modal-whats-new');
-    if (modal) modal.classList.add('active');
+    if (modal) {
+      modal.classList.add('active');
+      const scrollBody = (typeof modal.querySelector === 'function')
+        ? modal.querySelector('.whats-new-scroll-body')
+        : (typeof document.querySelector === 'function' ? document.querySelector('.whats-new-scroll-body') : null);
+      if (scrollBody && typeof scrollBody.scrollTop !== 'undefined') {
+        scrollBody.scrollTop = 0;
+      }
+    }
   },
 
   closeWhatsNew() {
@@ -8450,6 +8458,17 @@ const TasklyUpdateManager = {
     const rel = this.getReleaseByVersion(versionOrCode || this.state.activeWhatsNewVersionCode);
     if (!rel) return;
     this.state.activeWhatsNewVersionCode = rel.versionCode;
+
+    // Reset scroll position to top when switching versions
+    const modal = document.getElementById('modal-whats-new');
+    if (modal) {
+      const scrollBody = (typeof modal.querySelector === 'function')
+        ? modal.querySelector('.whats-new-scroll-body')
+        : (typeof document.querySelector === 'function' ? document.querySelector('.whats-new-scroll-body') : null);
+      if (scrollBody && typeof scrollBody.scrollTop !== 'undefined') {
+        scrollBody.scrollTop = 0;
+      }
+    }
 
     // Sync select element
     const select = document.getElementById('select-whats-new-version');
