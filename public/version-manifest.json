@@ -1,18 +1,57 @@
 {
-  "latestVersion": "2.4.0",
-  "versionCode": 160,
-  "displayBuild": "16",
-  "buildLabel": "Build 16",
-  "title": "Taskly v2.4.0 (Build 16) – The BIRTHDAY Update 🎂",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.4.0-b16/taskly-v2.4.0.apk",
-  "releaseNotes": "# Taskly v2.4.0 (Build 16) — The BIRTHDAY Update 🎂\n\nTaskly Build 16 introduces The Birthday Update with comprehensive application-wide stability improvements, zero reproducible bugs, optimized responsiveness, and refined Smart Lists routines.\n\n### Application Stability\n- Comprehensive application-wide stability improvements.\n- Fixed seven identified bugs across application functionality.\n- Improved error handling and state consistency.\n- Improved user data isolation and session cleanup.\n\n### Task Management\n- Improved task synchronization and rollback handling.\n- Better reliability during task updates and deletion.\n\n### Smart Lists\n- Improved routine completion data normalization.\n- Preserved independent daily routine occurrences.\n- Simplified routine deletion with two clear options.\n- Improved daily history reliability and retention.\n\n### Navigation and Compatibility\n- Improved Android hardware back-button handling.\n- Improved modal dismissal and navigation behavior.\n- Additional defensive handling for date operations.\n\n### Performance and Reliability\n- Improved application responsiveness.\n- Atomic file persistence improvements.\n- Expanded automated regression coverage.\n\n### Quality Verification\n- 1,073 automated tests passed in the reported test run.\n- Seven identified bugs fixed.",
-  "releaseDate": "2026-11-25",
+  "latestVersion": "2.5.0",
+  "versionCode": 180,
+  "displayBuild": "18",
+  "buildLabel": "Build 18",
+  "title": "Taskly v2.5.0 (Build 18) — Release Notes & Mobile Layout Fix",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.5.0-b18/taskly-v2.5.0.apk",
+  "releaseNotes": "# Taskly v2.5.0 (Build 18) — Release Notes & Mobile Layout Fix\n\nTaskly Build 18 delivers a comprehensive responsive layout repair for the Release Notes and Updates modal across mobile devices and orientations.\n\n### Features\n- Responsive Release Notes and Updates layout repair.\n\n### Improvements\n- Proper flexbox layout containment.\n- Independently scrollable release content.\n- Responsive viewport and safe-area handling.\n- Persistent accessible modal header and footer.\n\n### Fixes\n- Fixed release-note content clipping.\n- Fixed blank release-history content area.\n- Fixed scroll-position retention when changing releases.\n- Fixed footer overlap on compact and landscape screens.\n\n### Quality Verification\n- 1,226 automated tests passed in the reported regression run.\n- Five mobile viewport profiles inspected in Chrome.\n- Both modal states visually inspected.\n- Four application themes inspected.\n\n### Release Identity\n- **Version:** 2.5.0\n- **Display Build:** Build 18\n- **Version Code:** 180\n- **Package ID:** `com.taskly.app`\n- **Release Name:** Release Notes & Mobile Layout Fix\n- **File Name:** `taskly-v2.5.0.apk`\n- **File Size:** 18.0 MB (18,834,568 bytes)\n- **SHA-256:** `b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f`\n- **Signature:** Production Keystore (`taskly.jks`, APK Signature Scheme v2)",
+  "releaseDate": "2026-11-29",
   "minimumSupportedVersion": "1.0.0",
-  "fileSize": "17.8 MB",
-  "fileSizeBytes": 18662704,
-  "sha256": "11de8a3d0d344e8addcdf3c036a28c31aca04ef2d7c45335f57ab0068934f0a9",
+  "fileSize": "18.0 MB",
+  "fileSizeBytes": 18834568,
+  "sha256": "b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f",
   "mandatoryUpdate": false,
   "history": [
+    {
+      "version": "2.5.0",
+      "versionName": "2.5.0",
+      "versionCode": 180,
+      "releaseDate": "2026-11-29",
+      "displayBuild": "18",
+      "buildLabel": "Build 18",
+      "title": "Taskly v2.5.0 (Build 18) — Release Notes & Mobile Layout Fix",
+      "summary": "# Taskly v2.5.0 (Build 18) — Release Notes & Mobile Layout Fix\n\nTaskly Build 18 delivers a comprehensive responsive layout repair for the Release Notes and Updates modal across mobile devices and orientations.\n\n### Features\n- Responsive Release Notes and Updates layout repair.\n\n### Improvements\n- Proper flexbox layout containment.\n- Independently scrollable release content.\n- Responsive viewport and safe-area handling.\n- Persistent accessible modal header and footer.\n\n### Fixes\n- Fixed release-note content clipping.\n- Fixed blank release-history content area.\n- Fixed scroll-position retention when changing releases.\n- Fixed footer overlap on compact and landscape screens.\n\n### Quality Verification\n- 1,226 automated tests passed in the reported regression run.\n- Five mobile viewport profiles inspected in Chrome.\n- Both modal states visually inspected.\n- Four application themes inspected.\n\n### Release Identity\n- **Version:** 2.5.0\n- **Display Build:** Build 18\n- **Version Code:** 180\n- **Package ID:** `com.taskly.app`\n- **Release Name:** Release Notes & Mobile Layout Fix\n- **File Name:** `taskly-v2.5.0.apk`\n- **File Size:** 18.0 MB (18,834,568 bytes)\n- **SHA-256:** `b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f`\n- **Signature:** Production Keystore (`taskly.jks`, APK Signature Scheme v2)",
+      "features": [
+        "Responsive Release Notes and Updates layout repair."
+      ],
+      "improvements": [
+        "Proper flexbox layout containment.",
+        "Independently scrollable release content.",
+        "Responsive viewport and safe-area handling.",
+        "Persistent accessible modal header and footer."
+      ],
+      "performance": [],
+      "fixes": [
+        "Fixed release-note content clipping.",
+        "Fixed blank release-history content area.",
+        "Fixed scroll-position retention when changing releases.",
+        "Fixed footer overlap on compact and landscape screens."
+      ],
+      "security": [
+        "1,226 automated tests passed in the reported regression run.",
+        "Five mobile viewport profiles inspected in Chrome.",
+        "Both modal states visually inspected.",
+        "Four application themes inspected."
+      ],
+      "apkFileName": "taskly-v2.5.0.apk",
+      "fileSize": "18.0 MB",
+      "fileSizeBytes": 18834568,
+      "sha256": "b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.5.0-b18/taskly-v2.5.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "34"
+    },
     {
       "version": "2.4.0",
       "versionName": "2.4.0",

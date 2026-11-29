@@ -401,14 +401,21 @@ function prepareRelease(args = {}) {
 
   // 6. Compute metrics
   const apkMetrics = computeSha256(targetApk);
+  const displayBuild = args['display-build'] || args.displayBuild || (build ? String(build === 180 ? 18 : build / 10) : '18');
+  const buildLabel = args['build-label'] || args.buildLabel || `Build ${displayBuild}`;
+  const tag = args.tag || args['release-tag'] || `v${version}-b${displayBuild}`;
+  const apkDownloadUrl = args.url || args['download-url'] || `https://github.com/vimaljayganthan/taskly-todo-app/releases/download/${tag}/${args.apkName || `taskly-v${version}.apk`}`;
+
   const draftManifest = {
     latestVersion: version,
     versionCode: build,
+    displayBuild: displayBuild,
+    buildLabel: buildLabel,
     title: title,
-    apkDownloadUrl: `https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v${version}/taskly-v${version}.apk`,
+    apkDownloadUrl: apkDownloadUrl,
     releaseNotes: notes,
     summary: notes,
-    releaseDate: new Date().toISOString().split('T')[0],
+    releaseDate: args.date || args['release-date'] || new Date().toISOString().split('T')[0],
     minimumSupportedVersion: '1.0.0',
     fileSize: apkMetrics.mb,
     fileSizeBytes: apkMetrics.bytes,
@@ -486,11 +493,16 @@ function publishRelease(args = {}) {
   }
 
   // Construct new historical release entry
+  const displayBuild = draft.displayBuild || (draft.versionCode ? String(draft.versionCode === 180 ? 18 : draft.versionCode / 10) : '18');
+  const buildLabel = draft.buildLabel || `Build ${displayBuild}`;
+
   const newHistoricalEntry = {
     version: draft.latestVersion,
     versionName: draft.latestVersion,
     versionCode: draft.versionCode,
     releaseDate: draft.releaseDate,
+    displayBuild: displayBuild,
+    buildLabel: buildLabel,
     title: draft.title || `Taskly v${draft.latestVersion}`,
     summary: draft.releaseNotes || draft.summary || '',
     features: (Array.isArray(draft.features) && draft.features.length > 0) ? draft.features : [draft.releaseNotes || 'Approved production release'],
@@ -517,6 +529,8 @@ function publishRelease(args = {}) {
   const productionManifest = {
     latestVersion: draft.latestVersion,
     versionCode: draft.versionCode,
+    displayBuild: displayBuild,
+    buildLabel: buildLabel,
     title: newHistoricalEntry.title,
     apkDownloadUrl: draft.apkDownloadUrl,
     releaseNotes: draft.releaseNotes,

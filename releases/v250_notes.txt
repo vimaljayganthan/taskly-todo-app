@@ -1,0 +1,35 @@
+# Taskly v2.5.0 (Build 18) — Release Notes & Mobile Layout Fix
+
+Taskly Build 18 delivers a comprehensive responsive layout repair for the Release Notes and Updates modal across mobile devices and orientations.
+
+### Features
+- Responsive Release Notes and Updates layout repair.
+
+### Improvements
+- Proper flexbox layout containment.
+- Independently scrollable release content.
+- Responsive viewport and safe-area handling.
+- Persistent accessible modal header and footer.
+
+### Fixes
+- Fixed release-note content clipping.
+- Fixed blank release-history content area.
+- Fixed scroll-position retention when changing releases.
+- Fixed footer overlap on compact and landscape screens.
+
+### Quality Verification
+- 1,226 automated tests passed in the reported regression run.
+- Five mobile viewport profiles inspected in Chrome.
+- Both modal states visually inspected.
+- Four application themes inspected.
+
+### Release Identity
+- **Version:** 2.5.0
+- **Display Build:** Build 18
+- **Version Code:** 180
+- **Package ID:** `com.taskly.app`
+- **Release Name:** Release Notes & Mobile Layout Fix
+- **File Name:** `taskly-v2.5.0.apk`
+- **File Size:** 18.0 MB (18,834,568 bytes)
+- **SHA-256:** `b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f`
+- **Signature:** Production Keystore (`taskly.jks`, APK Signature Scheme v2)

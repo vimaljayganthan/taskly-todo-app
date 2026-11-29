@@ -7832,6 +7832,7 @@ const TasklyUpdateManager = {
       return rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, '');
     }
     const num = parseInt(code, 10);
+    if (num === 180) return '18';
     if (num === 160) return '16';
     if (num === 153) return '15.3';
     if (num === 152) return '15.2';

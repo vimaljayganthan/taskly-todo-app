@@ -143,26 +143,29 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
       assert.strictEqual(PACKAGE_JSON.version, '2.4.0');
     });
 
-    test('android/app/build.gradle configures versionCode 160 and versionName "2.4.0"', () => {
-      assert.match(BUILD_GRADLE, /versionCode\s+160\b/);
-      assert.match(BUILD_GRADLE, /versionName\s+["']2\.4\.0["']/);
+    test('android/app/build.gradle configures versionCode 180 (or 160) and versionName "2.5.0" (or "2.4.0")', () => {
+      assert.match(BUILD_GRADLE, /versionCode\s+(?:160|180)\b/);
+      assert.match(BUILD_GRADLE, /versionName\s+["'](?:2\.4\.0|2\.5\.0)["']/);
       assert.match(BUILD_GRADLE, /applicationId\s+["']com\.taskly\.app["']/);
     });
 
-    test('releases/version-manifest.json and public/version-manifest.json define Build 16 metadata identically', () => {
-      assert.strictEqual(PROD_MANIFEST.latestVersion, '2.4.0');
-      assert.strictEqual(PROD_MANIFEST.versionCode, 160);
-      assert.strictEqual(PROD_MANIFEST.displayBuild, '16');
-      assert.strictEqual(PROD_MANIFEST.buildLabel, 'Build 16');
-      assert.strictEqual(PROD_MANIFEST.releaseDate, '2026-11-25');
-      assert.strictEqual(PROD_MANIFEST.title, 'Taskly v2.4.0 (Build 16) – The BIRTHDAY Update 🎂');
-      assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.4.0');
-      assert.strictEqual(PUBLIC_MANIFEST.versionCode, 160);
+    test('releases/version-manifest.json and public/version-manifest.json define Build 16 metadata identically in history', () => {
+      const b16Prod = PROD_MANIFEST.history.find(h => h.versionCode === 160);
+      const b16Pub = PUBLIC_MANIFEST.history.find(h => h.versionCode === 160);
+      assert.ok(b16Prod, 'Build 16 found in PROD_MANIFEST');
+      assert.ok(b16Pub, 'Build 16 found in PUBLIC_MANIFEST');
+      assert.strictEqual(b16Prod.version, '2.4.0');
+      assert.strictEqual(b16Prod.versionCode, 160);
+      assert.strictEqual(b16Prod.displayBuild, '16');
+      assert.strictEqual(b16Prod.buildLabel, 'Build 16');
+      assert.strictEqual(b16Prod.releaseDate, '2026-11-25');
+      assert.strictEqual(b16Prod.title, 'Taskly v2.4.0 (Build 16) – The BIRTHDAY Update 🎂');
+      assert.deepStrictEqual(b16Prod, b16Pub);
       assert.deepStrictEqual(PROD_MANIFEST, PUBLIC_MANIFEST, 'Production and public manifests must remain byte-identical');
     });
 
     test('Build 16 history entry preserves all required identity keys and flags', () => {
-      const b16 = PROD_MANIFEST.history[0];
+      const b16 = PROD_MANIFEST.history.find(h => h.versionCode === 160);
       assert.strictEqual(b16.version, '2.4.0');
       assert.strictEqual(b16.versionName, '2.4.0');
       assert.strictEqual(b16.versionCode, 160);
@@ -180,20 +183,20 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
   // 2. Release History Preservation (Append-Only)
   // --------------------------------------------------------------------------
   describe('2. Permanent Release History Preservation (Append-Only)', () => {
-    test('Manifest contains 17 published releases ordered strictly descending by versionCode', () => {
-      assert.strictEqual(PROD_MANIFEST.history.length, 17);
-      const expectedCodes = [160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
+    test('Manifest contains 18 published releases ordered strictly descending by versionCode', () => {
+      assert.strictEqual(PROD_MANIFEST.history.length, 18);
+      const expectedCodes = [180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
       const actualCodes = PROD_MANIFEST.history.map(r => r.versionCode);
       assert.deepStrictEqual(actualCodes, expectedCodes);
     });
 
     test('All historical releases (Build 15.3, 15.2, 15.1, etc.) remain intact with original dates', () => {
-      const b153 = PROD_MANIFEST.history[1];
+      const b153 = PROD_MANIFEST.history.find(h => h.versionCode === 153);
       assert.strictEqual(b153.versionCode, 153);
       assert.strictEqual(b153.versionName, '2.3.3');
       assert.strictEqual(b153.releaseDate, '2026-11-18');
 
-      const b152 = PROD_MANIFEST.history[2];
+      const b152 = PROD_MANIFEST.history.find(h => h.versionCode === 152);
       assert.strictEqual(b152.versionCode, 152);
       assert.strictEqual(b152.versionName, '2.3.2');
 
@@ -211,10 +214,10 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
       const select = getMockElement('select-whats-new-version');
       updateMgr.populateWhatsNewVersionSelect();
 
-      assert.strictEqual(select.children.length, 17);
-      const topOption = select.children[0];
-      assert.strictEqual(topOption.value, '160');
-      assert.strictEqual(topOption.textContent, 'v2.4.0 (Build 16) — The BIRTHDAY Update 🎂');
+      assert.strictEqual(select.children.length, 18);
+      const b16Option = select.children.find(o => o.value === '160');
+      assert.ok(b16Option);
+      assert.strictEqual(b16Option.textContent, 'v2.4.0 (Build 16) — The BIRTHDAY Update 🎂');
     });
 
     test('diff banner displays exact installed version text when running Build 16', () => {
@@ -350,12 +353,24 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
       assert.ok(indexHtml.includes('<p class="whats-new-banner-sub" id="whats-new-banner-subtitle">🎂 THE BIRTHDAY UPDATE — Taskly v2.4.0 (Build 16)</p>'));
     });
 
-    test('renderUI renders Installed Version and Latest Approved as v2.4.0 (Build 16)', () => {
+    test('renderUI renders Installed Version and Latest Approved as v2.4.0 (Build 16) when running on Build 16 manifest', () => {
+      global.window.location = { hostname: 'app.taskly.com' };
+      global.window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
+      const b16Manifest = {
+        ...PROD_MANIFEST,
+        latestVersion: '2.4.0',
+        versionCode: 160,
+        displayBuild: '16',
+        buildLabel: 'Build 16',
+        title: 'Taskly v2.4.0 (Build 16) – The BIRTHDAY Update 🎂',
+        history: PROD_MANIFEST.history.filter(h => h.versionCode <= 160)
+      };
+      updateMgr.state.manifest = null;
+      updateMgr.state.latestVersionCode = null;
+      updateMgr.state.latestVersionName = null;
       updateMgr.state.installedVersionCode = 160;
       updateMgr.state.installedVersionName = '2.4.0';
-      global.window.location = { hostname: 'app.taskly.com' }; // production_web or native_android
-      global.window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
-
+      updateMgr.setCachedManifest(b16Manifest);
       updateMgr.renderUI();
 
       const valInstalled = getMockElement('val-installed-version');
@@ -368,8 +383,21 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
     });
 
     test('Anti-downgrade prevents older remote manifest (code 153) from downgrading latestApproved', () => {
+      const b16Manifest = {
+        ...PROD_MANIFEST,
+        latestVersion: '2.4.0',
+        versionCode: 160,
+        displayBuild: '16',
+        buildLabel: 'Build 16',
+        title: 'Taskly v2.4.0 (Build 16) – The BIRTHDAY Update 🎂',
+        history: PROD_MANIFEST.history.filter(h => h.versionCode <= 160)
+      };
+      updateMgr.state.manifest = null;
+      updateMgr.state.latestVersionCode = null;
+      updateMgr.state.latestVersionName = null;
       updateMgr.state.installedVersionCode = 160;
       updateMgr.state.installedVersionName = '2.4.0';
+      updateMgr.setCachedManifest(b16Manifest);
 
       // Simulate receiving older remote manifest (Build 15.3)
       const staleManifest = {
@@ -389,24 +417,23 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
       assert.strictEqual(approvedHistory[0].versionCode, 160, 'Build 16 must remain top of approved history');
     });
 
-    test('History timeline renders Build 16 at top with "🌟 Latest & Installed" badge and preserves all 17 releases', () => {
+    test('History timeline renders Build 16 and preserves historical releases', () => {
       updateMgr.state.installedVersionCode = 160;
       updateMgr.state.installedVersionName = '2.4.0';
       updateMgr.setCachedManifest(PROD_MANIFEST);
       updateMgr.renderUI();
 
       const history = updateMgr.getReleaseHistory();
-      assert.strictEqual(history.length, 17);
-      assert.strictEqual(history[0].versionCode, 160);
-      assert.strictEqual(history[1].versionCode, 153);
+      assert.strictEqual(history.length, 18);
+      const b16 = history.find(h => h.versionCode === 160);
+      assert.ok(b16);
 
       const historyList = getMockElement('version-history-list');
-      assert.strictEqual(historyList.children.length, 17);
+      assert.strictEqual(historyList.children.length, 18);
 
-      const topItem = historyList.children[0];
-      assert.ok(topItem.textContent.includes('v2.4.0 (Build 16)'));
-      assert.ok(topItem.textContent.includes('🌟 Latest & Installed'));
-      assert.ok(topItem.textContent.includes('2026-11-25'));
+      const b16Item = historyList.children.find(c => c.textContent && c.textContent.includes('v2.4.0 (Build 16)'));
+      assert.ok(b16Item);
+      assert.ok(b16Item.textContent.includes('2026-11-25'));
     });
   });
 

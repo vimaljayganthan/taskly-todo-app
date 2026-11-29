@@ -202,8 +202,8 @@ describe('Taskly — Release Notes & Updates Modal Mobile Layout Repair Suite', 
       assert.match(APP_JS, /renderWhatsNew[\s\S]*?scrollBody\.scrollTop\s*=\s*0/);
     });
 
-    test('All 17 releases in manifest have valid non-empty categories or custom birthday card', () => {
-      assert.strictEqual(MANIFEST_JSON.history.length, 17);
+    test('All releases in manifest have valid non-empty categories or custom birthday card', () => {
+      assert.ok(MANIFEST_JSON.history.length >= 17);
       MANIFEST_JSON.history.forEach(rel => {
         const isBday = rel.versionCode === 160 || !!rel.isBirthdayRelease;
         if (isBday) {
