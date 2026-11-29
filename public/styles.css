@@ -15068,9 +15068,18 @@ html {
 
 /* ==========================================================================
    Platform-Specific Update Architecture
-   Only Android Native exposes the Version & Updates menu in Profile
+   - Version & Updates menu is visible on all platforms (Android, Web, iPhone PWA)
+   - On Web and iPhone PWA, Version Modal is an informational release history view:
+     manual update controls, check button, and progress/install cards are hidden.
+   - On Android Native, full manual APK update controls remain available.
    ========================================================================== */
-body:not(.platform-android-native) #menu-version {
+body:not(.platform-android-native) #modal-version .version-actions-bar,
+body:not(.platform-android-native) #modal-version #btn-check-updates,
+body:not(.platform-android-native) #modal-version #btn-update-now,
+body:not(.platform-android-native) #modal-version #version-update-details-card,
+body:not(.platform-android-native) #modal-version #version-progress-card,
+body:not(.platform-android-native) #modal-version #version-install-card,
+body:not(.platform-android-native) #modal-update-announcement {
   display: none !important;
 }
 

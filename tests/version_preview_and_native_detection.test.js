@@ -245,12 +245,12 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
     assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null);
     assert.strictEqual(TasklyUpdateManager.state.installedVersionCode, null);
 
-    // Verify platform update UI hides Version & Updates menu on web preview
+    // Verify platform update UI keeps Version & Updates menu visible on web preview
     app.applyPlatformUpdateUI();
     const menuVersion = global.document.getElementById('menu-version');
     if (menuVersion) {
-      assert.strictEqual(menuVersion.style.display, 'none', 'Version menu must be hidden on web preview');
-      assert.strictEqual(menuVersion.getAttribute('hidden'), 'true');
+      assert.strictEqual(menuVersion.style.display, '', 'Version menu must be visible on web preview');
+      assert.strictEqual(menuVersion.getAttribute('hidden'), null);
     }
   });
 
@@ -297,13 +297,20 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
     assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null);
     assert.strictEqual(TasklyUpdateManager.state.installedVersionCode, null);
 
-    // Verify platform update UI hides Version & Updates menu on production web
+    // Verify platform update UI keeps Version & Updates menu visible on production web
     app.applyPlatformUpdateUI();
     const menuVersion = global.document.getElementById('menu-version');
     if (menuVersion) {
-      assert.strictEqual(menuVersion.style.display, 'none', 'Version menu must be hidden on production web');
-      assert.strictEqual(menuVersion.getAttribute('hidden'), 'true');
+      assert.strictEqual(menuVersion.style.display, '', 'Version menu must be visible on production web');
+      assert.strictEqual(menuVersion.getAttribute('hidden'), null);
     }
+
+    // Verify Version Modal opens and Check for Updates button is hidden on web
+    await TasklyUpdateManager.openModal();
+    const modal = global.document.getElementById('modal-version');
+    const btnCheck = global.document.getElementById('btn-check-updates');
+    assert.strictEqual(modal.classList.contains('active'), true);
+    assert.strictEqual(btnCheck.style.display, 'none');
   });
 
   // --------------------------------------------------------------------------

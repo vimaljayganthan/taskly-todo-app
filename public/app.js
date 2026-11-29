@@ -475,24 +475,21 @@ function applyPlatformUpdateUI() {
     }
   }
 
-  // Version & Updates menu item in Profile screen: strictly visible on Android Native ONLY
+  // Version & Updates menu item in Profile screen: visible on ALL platforms
   const menuVersion = document.getElementById('menu-version');
   if (menuVersion) {
-    if (isAndroid) {
-      menuVersion.style.display = '';
-      menuVersion.removeAttribute('hidden');
-      menuVersion.removeAttribute('aria-hidden');
-    } else {
-      menuVersion.style.display = 'none';
-      menuVersion.setAttribute('hidden', 'true');
-      menuVersion.setAttribute('aria-hidden', 'true');
-    }
+    menuVersion.style.display = '';
+    menuVersion.removeAttribute('hidden');
+    menuVersion.removeAttribute('aria-hidden');
   }
 
-  // Dismiss / close APK update modal if open on non-Android platform
+  // Dismiss / close APK update announcement reminder modal on non-Android platforms
   if (!isAndroid) {
-    const modalVersion = document.getElementById('modal-version');
-    if (modalVersion) modalVersion.classList.remove('active');
+    const modalAnnounce = document.getElementById('modal-update-announcement');
+    if (modalAnnounce) {
+      modalAnnounce.classList.remove('active');
+      modalAnnounce.style.display = 'none';
+    }
   }
 }
 
@@ -8083,23 +8080,22 @@ const TasklyUpdateManager = {
 
   async openModal(force = false) {
     if (typeof document === 'undefined') return;
-    if (!force && !this.isApkUpdaterEnabled()) {
-      console.warn('[TasklyUpdateManager] APK update modal is disabled on web/non-Android platforms.');
-      return;
-    }
     const modal = document.getElementById('modal-version');
     if (modal) modal.classList.add('active');
 
     await this.detectInstalledVersion();
 
-    // Automatically check for updates if never checked or if check interval expired
-    const now = Date.now();
-    const shouldCheck = !this.state.lastChecked || (now - this.state.lastChecked.getTime() > this.config.autoCheckIntervalMs);
-    if (shouldCheck && this.state.updateStatus !== 'downloading' && this.state.updateStatus !== 'installing') {
-      await this.checkForUpdates(false);
-    } else {
-      this.renderUI();
+    // Automatically check for updates on Android Native if interval expired
+    if (this.isApkUpdaterEnabled()) {
+      const now = Date.now();
+      const shouldCheck = !this.state.lastChecked || (now - this.state.lastChecked.getTime() > this.config.autoCheckIntervalMs);
+      if (shouldCheck && this.state.updateStatus !== 'downloading' && this.state.updateStatus !== 'installing') {
+        await this.checkForUpdates(false);
+        return;
+      }
     }
+
+    this.renderUI();
   },
 
   closeModal() {
@@ -8949,11 +8945,20 @@ const TasklyUpdateManager = {
     // Platform indicator
     const platformLabel = document.getElementById('version-platform-label');
     if (platformLabel) {
-      if (env === 'vercel_preview') platformLabel.textContent = 'Web Browser Preview';
-      else if (env === 'production_web') platformLabel.textContent = 'Web Application';
-      else if (env === 'local_dev') platformLabel.textContent = 'Local Development Server';
-      else if (env === 'untrusted_web') platformLabel.textContent = 'Untrusted Domain';
-      else platformLabel.textContent = 'Android Native Application';
+      const platform = (typeof getAppPlatform === 'function') ? getAppPlatform() : 'web_browser';
+      if (platform === 'iphone_pwa') {
+        platformLabel.textContent = 'iPhone Web Application';
+      } else if (env === 'vercel_preview') {
+        platformLabel.textContent = 'Web Browser Preview';
+      } else if (env === 'production_web') {
+        platformLabel.textContent = 'Web Application';
+      } else if (env === 'local_dev') {
+        platformLabel.textContent = 'Local Development Server';
+      } else if (env === 'untrusted_web') {
+        platformLabel.textContent = 'Untrusted Domain';
+      } else {
+        platformLabel.textContent = 'Android Native Application';
+      }
     }
 
     // Installed / Preview version label and value
@@ -8967,8 +8972,9 @@ const TasklyUpdateManager = {
       if (valInstalled) valInstalled.textContent = `v${prevName} (Build ${prevBuild})`;
     } else if (env === 'production_web') {
       if (labelInstalled) labelInstalled.textContent = 'Web Version';
-      const webName = this.state.webVersionName || '2.3.3';
-      const webBuild = this.formatBuildNumber(this.state.webVersionCode) || '15.3';
+      const webName = this.state.webVersionName || (this.state.manifest && this.state.manifest.latestVersion) || '2.4.0';
+      const webCode = this.state.webVersionCode || (this.state.manifest && this.state.manifest.versionCode) || 160;
+      const webBuild = this.formatBuildNumber(webCode) || '16';
       if (valInstalled) valInstalled.textContent = `v${webName} (Build ${webBuild})`;
     } else if (env === 'local_dev') {
       if (labelInstalled) labelInstalled.textContent = 'Local Build';
@@ -8991,8 +8997,8 @@ const TasklyUpdateManager = {
         valLatest.textContent = 'Unavailable (Untrusted Domain)';
       } else {
         const latestApproved = this.getLatestApprovedRelease();
-        const latestName = (latestApproved && (latestApproved.versionName || latestApproved.version)) || this.state.latestVersionName || this.config.fallbackVersionName;
-        const latestCode = (latestApproved && latestApproved.versionCode) || this.state.latestVersionCode || this.config.fallbackVersionCode;
+        const latestName = (latestApproved && (latestApproved.versionName || latestApproved.version)) || this.state.latestVersionName || (this.state.manifest && this.state.manifest.latestVersion) || this.config.fallbackVersionName;
+        const latestCode = (latestApproved && latestApproved.versionCode) || this.state.latestVersionCode || (this.state.manifest && this.state.manifest.versionCode) || this.config.fallbackVersionCode;
         const latestBuild = this.formatBuildNumber(latestCode, latestApproved);
         valLatest.textContent = `v${latestName} (Build ${latestBuild})`;
       }
@@ -9023,6 +9029,10 @@ const TasklyUpdateManager = {
         badge.classList.add('status-error');
         statusIcon.textContent = '⚠️';
         statusText.textContent = 'Untrusted Domain';
+      } else if (!this.isApkUpdaterEnabled()) {
+        badge.classList.add('status-up-to-date');
+        statusIcon.textContent = '✓';
+        statusText.textContent = "You're up to date";
       } else {
         switch (this.state.updateStatus) {
           case 'checking':
@@ -9137,12 +9147,13 @@ const TasklyUpdateManager = {
       }
     }
 
-    // Action Buttons
+    // Action Buttons & Platform-Specific Controls
     const btnUpdate = document.getElementById('btn-update-now');
-    if (btnUpdate) {
-      btnUpdate.style.display = (this.state.updateStatus === 'update_available' && env !== 'untrusted_web') ? 'inline-flex' : 'none';
-    }
+    const btnCheck = document.getElementById('btn-check-updates');
     const labelCheck = document.getElementById('label-check-updates');
+    const actionsBar = document.querySelector('.version-actions-bar');
+    const isAndroid = this.isApkUpdaterEnabled();
+
     if (labelCheck) {
       if (env === 'untrusted_web') {
         labelCheck.textContent = 'Updates Disabled';
@@ -9152,7 +9163,6 @@ const TasklyUpdateManager = {
           : (this.state.updateStatus === 'error' ? 'Retry Check' : 'Check for Updates');
       }
     }
-    const btnCheck = document.getElementById('btn-check-updates');
     if (btnCheck) {
       if (env === 'untrusted_web') {
         btnCheck.disabled = true;
@@ -9162,6 +9172,34 @@ const TasklyUpdateManager = {
         btnCheck.disabled = false;
         btnCheck.style.opacity = '1';
         btnCheck.style.cursor = 'pointer';
+      }
+    }
+
+    if (!isAndroid) {
+      if (btnUpdate) btnUpdate.style.display = 'none';
+      if (btnCheck) btnCheck.style.display = 'none';
+      if (actionsBar) actionsBar.style.display = 'none';
+      if (cardUpdate) cardUpdate.style.display = 'none';
+      if (cardProgress) cardProgress.style.display = 'none';
+      if (cardInstall) cardInstall.style.display = 'none';
+      if (bannerError && env !== 'untrusted_web') bannerError.style.display = 'none';
+    } else {
+      if (actionsBar) actionsBar.style.display = '';
+      if (btnUpdate) {
+        btnUpdate.style.display = (this.state.updateStatus === 'update_available' && env !== 'untrusted_web') ? 'inline-flex' : 'none';
+      }
+      if (btnCheck) {
+        btnCheck.style.display = 'inline-flex';
+      }
+    }
+
+    // Security & Platform Footer Note
+    const secNoteText = document.getElementById('version-security-note-text');
+    if (secNoteText) {
+      if (!isAndroid) {
+        secNoteText.textContent = 'Automatic web deployment • Continuous delivery • Data preserved';
+      } else {
+        secNoteText.textContent = 'SHA-256 verified package • Certified release key • Data preserved';
       }
     }
 
@@ -9308,6 +9346,7 @@ const TasklyUpdateManager = {
 
   showUpdateAnnouncement(release = null, isPreview = false) {
     if (typeof document === 'undefined') return;
+    if (!this.isApkUpdaterEnabled() && !isPreview) return;
     const modal = document.getElementById('modal-update-announcement');
     if (!modal) return;
 
@@ -14436,18 +14475,12 @@ function setupEventListeners() {
 
   if (menuVersion) {
     menuVersion.addEventListener('click', () => {
-      if (TasklyUpdateManager.isApkUpdaterEnabled()) {
-        TasklyUpdateManager.openModal();
-      } else {
-        console.log('[Taskly]: Version & Updates is available only on Android native devices.');
-      }
+      TasklyUpdateManager.openModal();
     });
   }
   if (btnOpenVersion) {
     btnOpenVersion.addEventListener('click', () => {
-      if (TasklyUpdateManager.isApkUpdaterEnabled()) {
-        TasklyUpdateManager.openModal();
-      }
+      TasklyUpdateManager.openModal();
     });
   }
   if (btnCloseVersion) btnCloseVersion.addEventListener('click', () => TasklyUpdateManager.closeModal());

@@ -75,6 +75,16 @@ global.document = {
     }
     return mockElements.get(id);
   },
+  querySelector(sel) {
+    if (typeof sel === 'string') {
+      if (sel.startsWith('#')) return this.getElementById(sel.slice(1));
+      if (sel.startsWith('.')) return this.getElementById(sel.slice(1));
+    }
+    return null;
+  },
+  querySelectorAll() {
+    return [];
+  },
   createElement(tag) {
     return createMockElement('', tag);
   },
@@ -594,7 +604,7 @@ describe('Taskly In-App APK Update System Suite', () => {
       }
     });
 
-    test('applyPlatformUpdateUI shows Version & Updates menu on Android and hides on web and iPhone PWA', () => {
+    test('applyPlatformUpdateUI shows Version & Updates menu on Android, web, and iPhone PWA', () => {
       const menuEl = global.document.getElementById('menu-version');
 
       // 1. Android Native
@@ -604,7 +614,7 @@ describe('Taskly In-App APK Update System Suite', () => {
       };
       delete global.window.__TASKLY_FORCE_PLATFORM__;
       app.applyPlatformUpdateUI();
-      assert.strictEqual(menuEl.style.display, '', 'menu-version display must not be none on Android');
+      assert.strictEqual(menuEl.style.display, '', 'menu-version display must be visible on Android');
       assert.strictEqual(menuEl.getAttribute('hidden'), null, 'hidden attribute must be removed on Android');
       assert.strictEqual(global.document.body.classList.contains('platform-android-native'), true);
 
@@ -612,20 +622,100 @@ describe('Taskly In-App APK Update System Suite', () => {
       delete global.window.Capacitor;
       global.window.__TASKLY_FORCE_PLATFORM__ = 'web_browser';
       app.applyPlatformUpdateUI();
-      assert.strictEqual(menuEl.style.display, 'none', 'menu-version must be hidden on web');
-      assert.strictEqual(menuEl.getAttribute('hidden'), 'true', 'hidden attribute must be set on web');
+      assert.strictEqual(menuEl.style.display, '', 'menu-version must be visible on web');
+      assert.strictEqual(menuEl.getAttribute('hidden'), null, 'hidden attribute must be removed on web');
       assert.strictEqual(global.document.body.classList.contains('platform-web'), true);
       assert.strictEqual(global.document.body.classList.contains('platform-android-native'), false);
 
       // 3. iPhone PWA
       global.window.__TASKLY_FORCE_PLATFORM__ = 'iphone_pwa';
       app.applyPlatformUpdateUI();
-      assert.strictEqual(menuEl.style.display, 'none', 'menu-version must be hidden on iPhone PWA');
-      assert.strictEqual(menuEl.getAttribute('hidden'), 'true', 'hidden attribute must be set on iPhone PWA');
+      assert.strictEqual(menuEl.style.display, '', 'menu-version must be visible on iPhone PWA');
+      assert.strictEqual(menuEl.getAttribute('hidden'), null, 'hidden attribute must be removed on iPhone PWA');
       assert.strictEqual(global.document.body.classList.contains('platform-iphone-pwa'), true);
       assert.strictEqual(global.document.body.classList.contains('platform-android-native'), false);
 
       delete global.window.__TASKLY_FORCE_PLATFORM__;
+    });
+
+    test('Version modal: displays current version and release history on all platforms, while update controls are Android-only', async () => {
+      const btnCheck = global.document.getElementById('btn-check-updates');
+      const btnUpdate = global.document.getElementById('btn-update-now');
+      const valInstalled = global.document.getElementById('val-installed-version');
+      const historyList = global.document.getElementById('version-history-list');
+
+      // 1. Web Browser: opens modal, shows version and release history, hides check & update buttons
+      delete global.window.Capacitor;
+      global.window.__TASKLY_FORCE_PLATFORM__ = 'web_browser';
+      global.window.location.hostname = 'taskly-todo-app-4z1c.vercel.app';
+      TasklyUpdateManager.state.manifest = {
+        latestVersion: '2.4.0',
+        versionCode: 160,
+        history: [
+          { version: '2.4.0', versionCode: 160, title: 'Release 16' },
+          { version: '2.3.3', versionCode: 153, title: 'Release 15.3' }
+        ]
+      };
+      await TasklyUpdateManager.openModal();
+      assert.strictEqual(global.document.getElementById('modal-version').classList.contains('active'), true);
+      assert.strictEqual(btnCheck.style.display, 'none', 'Check for updates button must be hidden on web');
+      assert.strictEqual(btnUpdate.style.display, 'none', 'Update now button must be hidden on web');
+      assert.ok(valInstalled.textContent.includes('2.4.0'), 'Current web version must be displayed');
+      assert.strictEqual(TasklyUpdateManager.getReleaseHistory().length >= 2, true, 'Release history must be accessible on web');
+      assert.strictEqual(historyList.children.length >= 2, true, 'Release history timeline must render on web');
+
+      // 2. iPhone PWA: opens modal, shows version and release history, hides check & update buttons
+      global.window.__TASKLY_FORCE_PLATFORM__ = 'iphone_pwa';
+      await TasklyUpdateManager.openModal();
+      assert.strictEqual(global.document.getElementById('modal-version').classList.contains('active'), true);
+      assert.strictEqual(btnCheck.style.display, 'none', 'Check for updates button must be hidden on iPhone PWA');
+      assert.strictEqual(btnUpdate.style.display, 'none', 'Update now button must be hidden on iPhone PWA');
+      assert.ok(valInstalled.textContent.includes('2.4.0'), 'Current iPhone PWA version must be displayed');
+      assert.strictEqual(TasklyUpdateManager.getReleaseHistory().length >= 2, true, 'Release history must be accessible on iPhone PWA');
+
+      // 3. Android Native: preserves full manual update controls
+      global.window.Capacitor = {
+        isNativePlatform: () => true,
+        getPlatform: () => 'android',
+        Plugins: { App: { getInfo: async () => ({ version: '1.5.0', build: 6 }) } }
+      };
+      delete global.window.__TASKLY_FORCE_PLATFORM__;
+      await TasklyUpdateManager.detectInstalledVersion();
+      TasklyUpdateManager.state.updateStatus = 'update_available';
+      TasklyUpdateManager.renderUI();
+      assert.strictEqual(btnCheck.style.display, 'inline-flex', 'Check updates button must be visible on Android');
+      assert.strictEqual(btnUpdate.style.display, 'inline-flex', 'Update now button must be visible on Android when update available');
+      assert.strictEqual(TasklyUpdateManager.getReleaseHistory().length >= 2, true, 'Release history must be accessible on Android');
+    });
+
+    test('Reminder popup: restricted to Android Native only, blocked on web and iPhone PWA', () => {
+      const modalAnnounce = global.document.getElementById('modal-update-announcement');
+      const testRelease = { version: '2.4.0', versionCode: 160, features: ['New features'] };
+
+      // 1. Web Browser: blocked
+      delete global.window.Capacitor;
+      global.window.__TASKLY_FORCE_PLATFORM__ = 'web_browser';
+      modalAnnounce.classList.remove('active');
+      TasklyUpdateManager.showUpdateAnnouncement(testRelease, false);
+      assert.strictEqual(modalAnnounce.classList.contains('active'), false, 'Reminder popup must NOT display on web');
+
+      // 2. iPhone PWA: blocked
+      global.window.__TASKLY_FORCE_PLATFORM__ = 'iphone_pwa';
+      modalAnnounce.classList.remove('active');
+      TasklyUpdateManager.showUpdateAnnouncement(testRelease, false);
+      assert.strictEqual(modalAnnounce.classList.contains('active'), false, 'Reminder popup must NOT display on iPhone PWA');
+
+      // 3. Android Native: allowed
+      global.window.Capacitor = {
+        isNativePlatform: () => true,
+        getPlatform: () => 'android'
+      };
+      delete global.window.__TASKLY_FORCE_PLATFORM__;
+      modalAnnounce.classList.remove('active');
+      TasklyUpdateManager.showUpdateAnnouncement(testRelease, false);
+      assert.strictEqual(modalAnnounce.classList.contains('active'), true, 'Reminder popup must be allowed on Android Native');
+
+      TasklyUpdateManager.dismissUpdateAnnouncement();
     });
   });
 });
