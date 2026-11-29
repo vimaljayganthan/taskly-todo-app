@@ -63,7 +63,7 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
   // =========================================================================
   // 1. Canonical Production Domain & Preview Isolation
   // =========================================================================
-  await t.test('1. Canonical Production Domain & Preview Isolation', (t) => {
+  await t.test('1. Canonical Production Domain & Preview Isolation', async (t) => {
     const origVercel = process.env.VERCEL;
     const origVercelEnv = process.env.VERCEL_ENV;
     const origAppUrl = process.env.APP_URL;
@@ -80,7 +80,7 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
       if (origProdUrl !== undefined) process.env.VERCEL_PROJECT_PRODUCTION_URL = origProdUrl; else delete process.env.VERCEL_PROJECT_PRODUCTION_URL;
     });
 
-    t.test('Production APP_URL resolves to canonical domain https://taskly-todo-app-4z1c.vercel.app', () => {
+    await t.test('Production APP_URL resolves to canonical domain https://taskly-todo-app-4z1c.vercel.app', () => {
       process.env.VERCEL = '1';
       process.env.VERCEL_ENV = 'production';
       process.env.APP_URL = 'https://taskly-todo-app-4z1c.vercel.app';
@@ -90,7 +90,7 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
       assert.strictEqual(url, 'https://taskly-todo-app-4z1c.vercel.app');
     });
 
-    t.test('Preview deployment isolates VERCEL_URL and does not pollute canonical production URL', () => {
+    await t.test('Preview deployment isolates VERCEL_URL and does not pollute canonical production URL', () => {
       process.env.VERCEL = '1';
       process.env.VERCEL_ENV = 'preview';
       process.env.APP_URL = 'https://taskly-todo-app-4z1c.vercel.app';
@@ -101,7 +101,7 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
       assert.strictEqual(previewUrl, 'https://taskly-todo-app-git-feat-oauth-preview.vercel.app');
     });
 
-    t.test('Production environment fails closed if configured with non-HTTPS or localhost APP_URL', () => {
+    await t.test('Production environment fails closed if configured with non-HTTPS or localhost APP_URL', () => {
       process.env.VERCEL = '1';
       process.env.VERCEL_ENV = 'production';
       process.env.APP_URL = 'http://insecure-taskly.com';
@@ -115,8 +115,8 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
   // =========================================================================
   // 2. Google OAuth Redirect Resolution Across Platforms
   // =========================================================================
-  await t.test('2. Google OAuth Redirect Resolution Across Platforms', (t) => {
-    t.test('Desktop Web returns canonical production URL', () => {
+  await t.test('2. Google OAuth Redirect Resolution Across Platforms', async (t) => {
+    await t.test('Desktop Web returns canonical production URL', () => {
       global.window = {
         location: {
           origin: 'https://taskly-todo-app-4z1c.vercel.app',
@@ -130,7 +130,7 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
       assert.strictEqual(redirect, 'https://taskly-todo-app-4z1c.vercel.app');
     });
 
-    t.test('Mobile Safari on iPhone returns canonical production URL', () => {
+    await t.test('Mobile Safari on iPhone returns canonical production URL', () => {
       global.window = {
         location: {
           origin: 'https://taskly-todo-app-4z1c.vercel.app',
@@ -148,7 +148,7 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
       assert.strictEqual(redirect, 'https://taskly-todo-app-4z1c.vercel.app');
     });
 
-    t.test('Installed iPhone PWA (standalone) returns canonical production URL', () => {
+    await t.test('Installed iPhone PWA (standalone) returns canonical production URL', () => {
       global.window = {
         location: {
           origin: 'https://taskly-todo-app-4z1c.vercel.app',
@@ -164,7 +164,7 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
       assert.strictEqual(redirect, 'https://taskly-todo-app-4z1c.vercel.app');
     });
 
-    t.test('Android Native APK returns custom scheme com.taskly.app://auth/callback', () => {
+    await t.test('Android Native APK returns custom scheme com.taskly.app://auth/callback', () => {
       global.window = {
         location: { origin: 'https://localhost', protocol: 'https:', hostname: 'localhost' },
         Capacitor: {
@@ -485,12 +485,12 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
   // =========================================================================
   // 5. Service Worker Update Reliability & Reload Protection
   // =========================================================================
-  await t.test('5. Service Worker Update Reliability & Reload Protection', (t) => {
+  await t.test('5. Service Worker Update Reliability & Reload Protection', async (t) => {
     const swPath = path.join(__dirname, '../public/sw.js');
     assert.ok(fs.existsSync(swPath));
     const swContent = fs.readFileSync(swPath, 'utf8');
 
-    t.test('Service worker strictly excludes Supabase Auth, APIs and OAuth callbacks', () => {
+    await t.test('Service worker strictly excludes Supabase Auth, APIs and OAuth callbacks', () => {
       assert.ok(swContent.includes('supabase.co'));
       assert.ok(swContent.includes('/auth/v1/'));
       assert.ok(swContent.includes('/rest/v1/'));
@@ -500,13 +500,13 @@ test('Taskly — Canonical Domain, OAuth & Release Pipeline Verification', async
       assert.ok(swContent.includes('refresh_token='));
     });
 
-    t.test('Core application files use Network-First strategy with cache fallback', () => {
+    await t.test('Core application files use Network-First strategy with cache fallback', () => {
       assert.ok(swContent.includes('isCoreAsset'));
       assert.ok(swContent.includes('fetch(request)'));
       assert.ok(swContent.includes('caches.open(CACHE_NAME)'));
     });
 
-    t.test('Immediate skipWaiting and clients.claim are implemented', () => {
+    await t.test('Immediate skipWaiting and clients.claim are implemented', () => {
       assert.ok(swContent.includes('self.skipWaiting()'));
       assert.ok(swContent.includes('self.clients.claim()'));
     });
