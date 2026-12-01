@@ -1,0 +1,17 @@
+# Taskly v2.6.0 (Build 19) — Cleaner Update Screen & Mobile Layout Polish
+
+A cleaner, more readable updates experience with improved scrolling and layout on mobile.
+
+### What's New
+- Redesigned App Version & Updates screen with clearer version details and release highlights.
+- Cleaner, easier-to-read release notes without technical clutter.
+- Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android.
+- Improved vertical scrolling and spacing across compact phones and landscape screens.
+
+### Technical Release Verification (GitHub Release Only)
+- **Version:** 2.6.0 (Build 19 / versionCode 190)
+- **Package ID:** `com.taskly.app`
+- **APK File Name:** `taskly-v2.6.0.apk`
+- **APK File Size:** 18.0 MB (18,835,964 bytes)
+- **SHA-256:** `1fdb13c73bb8f0fd82619fdbdc17de78bb95d8b9c7d99d9f65a9313e3317a334`
+- **Signing Certificate:** Production Keystore (`D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE`, APK Signature Scheme v2)

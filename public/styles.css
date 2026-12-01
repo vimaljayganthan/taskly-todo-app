@@ -7856,23 +7856,33 @@ html {
    Taskly Version & Updates In-App Modal (Owner-Controlled Release System)
    ========================================================================== */
 
+#modal-version.modal-backdrop {
+  overflow: hidden !important;
+  align-items: center !important;
+  justify-content: center !important;
+  box-sizing: border-box !important;
+  padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, calc(env(safe-area-inset-bottom, 0px) + var(--oem-bottom-inset-extra, 0px))) max(12px, env(safe-area-inset-left, 0px)) !important;
+}
+
 .modal-card-version {
   width: 100% !important;
   max-width: 520px !important;
-  max-height: min(85vh, calc(100dvh - 32px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px))) !important;
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--oem-bottom-inset-extra, 0px)) !important;
+  height: auto !important;
   display: flex !important;
   flex-direction: column !important;
   background: var(--surface) !important;
   border: 1.5px solid var(--border) !important;
-  border-radius: 24px !important;
+  border-radius: 22px !important;
   box-shadow: var(--shadow-float) !important;
   overflow: hidden !important;
   padding: 0 !important;
   margin: 0 auto !important;
+  position: relative !important;
 }
 
 .modal-card-version .modal-head {
-  padding: 16px 20px 14px !important;
+  padding: 15px 20px 13px !important;
   margin: 0 !important;
   border-bottom: 1px solid var(--border-subtle, var(--border)) !important;
   display: flex !important;
@@ -7880,29 +7890,44 @@ html {
   justify-content: space-between !important;
   flex-shrink: 0 !important;
   background: var(--surface) !important;
+  z-index: 2;
 }
 
 .version-scroll-body {
   flex: 1 1 auto !important;
   min-height: 0 !important;
   overflow-y: auto !important;
+  overflow-x: hidden !important;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 16px 18px !important;
+  touch-action: pan-y;
+  padding: 16px 18px 24px !important;
+  scroll-padding-bottom: 24px;
   display: flex !important;
   flex-direction: column !important;
   gap: 14px !important;
 }
 
+.version-scroll-body > * {
+  flex-shrink: 0 !important;
+  min-width: 0;
+}
+
 .modal-card-version .modal-actions {
   flex-shrink: 0 !important;
   margin: 0 !important;
-  padding: 12px 20px max(12px, env(safe-area-inset-bottom, 0px)) !important;
+  padding: 12px 20px max(12px, calc(env(safe-area-inset-bottom, 0px) + var(--oem-bottom-inset-extra, 0px))) !important;
   border-top: 1px solid var(--border-subtle, var(--border)) !important;
   display: flex !important;
   align-items: center !important;
   justify-content: flex-end !important;
   background: var(--surface) !important;
+  z-index: 2;
+}
+
+.modal-card-version .modal-actions #btn-close-version-ok {
+  min-height: 42px;
+  min-width: 88px;
 }
 
 .version-hero-card {
@@ -8043,33 +8068,71 @@ html {
 
 /* Update Available Details Card */
 .version-update-card {
-  background: linear-gradient(135deg, rgba(2, 132, 199, 0.08) 0%, rgba(56, 189, 248, 0.04) 100%);
+  background: linear-gradient(145deg, rgba(2, 132, 199, 0.08) 0%, rgba(56, 189, 248, 0.03) 100%);
   border: 1.5px solid var(--primary);
   border-radius: 18px;
   padding: 16px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
+  overflow-wrap: break-word;
+  word-wrap: break-word;
 }
 
 .version-update-head {
   display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-head-top-row {
+  display: flex;
   align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.update-version-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: 9999px;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  background: rgba(2, 132, 199, 0.14);
+  color: #0284C7;
+  border: 1px solid rgba(2, 132, 199, 0.28);
+}
+
+.update-release-date {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.update-title-row {
+  display: flex;
+  align-items: flex-start;
   gap: 10px;
 }
 
 .update-pulse-dot {
   width: 10px;
   height: 10px;
+  margin-top: 6px;
+  flex-shrink: 0;
   border-radius: 50%;
   background: var(--primary);
   box-shadow: 0 0 0 4px rgba(2, 132, 199, 0.22);
 }
 
 .update-title {
-  font-size: 1.05rem;
+  font-size: 1rem;
   font-weight: 800;
   color: var(--text-primary);
+  line-height: 1.35;
   margin: 0;
 }
 
@@ -8083,8 +8146,9 @@ html {
 .update-summary {
   font-size: 0.875rem;
   color: var(--text-secondary);
-  line-height: 1.45;
+  line-height: 1.5;
   margin: 0;
+  overflow-wrap: break-word;
 }
 
 .version-changelog-box {
@@ -8098,20 +8162,24 @@ html {
   font-size: 0.75rem;
   font-weight: 800;
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: var(--text-muted);
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .changelog-list {
   margin: 0;
   padding-left: 18px;
-  font-size: 0.8125rem;
+  font-size: 0.84375rem;
   color: var(--text-primary);
   line-height: 1.5;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 6px;
+}
+
+.changelog-list li {
+  overflow-wrap: break-word;
 }
 
 .version-mandatory-notice {
@@ -8256,18 +8324,31 @@ html {
 }
 
 .version-btn-action {
-  flex: 1;
-  min-width: 140px;
+  flex: 1 1 140px;
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  padding: 12px 18px;
+  padding: 11px 16px;
   border-radius: 14px;
   font-weight: 800;
-  font-size: 0.9375rem;
+  font-size: 0.9rem;
   cursor: pointer;
   transition: all var(--transition-fast);
+}
+
+#btn-update-now.version-btn-action {
+  flex: 1.25 1 150px;
+  background: var(--primary-gradient, var(--primary));
+  color: #FFFFFF;
+  border: 1px solid transparent;
+  box-shadow: 0 4px 14px rgba(2, 132, 199, 0.25);
+}
+
+#btn-update-now.version-btn-action:hover {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
 }
 
 .btn-secondary-compact {
@@ -8387,6 +8468,12 @@ html {
   box-shadow: 0 16px 40px rgba(0, 0, 0, 0.60) !important;
 }
 
+[data-theme="dark"] .modal-card-version .modal-head,
+[data-theme="dark"] .modal-card-version .modal-actions {
+  background: #1C2733 !important;
+  border-color: #3B4B5C !important;
+}
+
 [data-theme="dark"] .version-hero-card {
   background: #253241 !important;
   border-color: #3B4B5C !important;
@@ -8407,8 +8494,50 @@ html {
   border-color: #60A5FA !important;
 }
 
+[data-theme="dark"] .update-version-badge {
+  background: rgba(96, 165, 250, 0.18) !important;
+  color: #93C5FD !important;
+  border-color: rgba(96, 165, 250, 0.35) !important;
+}
+
+[data-theme="dark"] .update-title {
+  color: #F1F5F9 !important;
+}
+
+[data-theme="dark"] .update-summary {
+  color: #CBD5E1 !important;
+}
+
+[data-theme="dark"] #btn-update-now.version-btn-action {
+  background: #3B82F6 !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 14px rgba(59, 130, 246, 0.35) !important;
+}
+
 [data-theme="dark"] .version-changelog-box {
   background: #253241 !important;
+  border-color: #3B4B5C !important;
+}
+
+[data-theme="dark"] .version-app-name,
+[data-theme="dark"] .version-meta-value,
+[data-theme="dark"] .changelog-list,
+[data-theme="dark"] .changelog-list li,
+[data-theme="dark"] .progress-status-title {
+  color: #F1F5F9 !important;
+}
+
+[data-theme="dark"] .version-meta-label,
+[data-theme="dark"] .changelog-section-title,
+[data-theme="dark"] .version-last-checked,
+[data-theme="dark"] .update-release-date,
+[data-theme="dark"] .version-history-toggle {
+  color: #CBD5E1 !important;
+}
+
+[data-theme="dark"] .modal-card-version .btn-secondary-compact {
+  background: #253241 !important;
+  color: #F1F5F9 !important;
   border-color: #3B4B5C !important;
 }
 
@@ -8452,6 +8581,12 @@ html {
   border: 1.5px solid #F8DFC8 !important;
 }
 
+[data-theme="pet"] .modal-card-version .modal-head,
+[data-theme="pet"] .modal-card-version .modal-actions {
+  background: #FFFDF9 !important;
+  border-color: #F8DFC8 !important;
+}
+
 [data-theme="pet"] .version-hero-card {
   background: #FFF8F0 !important;
   border: 1.5px solid #FDE4D0 !important;
@@ -8468,6 +8603,18 @@ html {
 [data-theme="pet"] .version-update-card {
   background: #FFF5EC !important;
   border-color: #F88438 !important;
+}
+
+[data-theme="pet"] .update-version-badge {
+  background: #FFEDD5 !important;
+  color: #C2410C !important;
+  border-color: #FDBA74 !important;
+}
+
+[data-theme="pet"] #btn-update-now.version-btn-action {
+  background: linear-gradient(135deg, #F97316 0%, #EA580C 100%) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 14px rgba(249, 115, 22, 0.28) !important;
 }
 
 [data-theme="pet"] .update-title {
@@ -8493,6 +8640,12 @@ html {
   border: 1.5px solid #DDD6FE !important;
 }
 
+[data-theme="pastel"] .modal-card-version .modal-head,
+[data-theme="pastel"] .modal-card-version .modal-actions {
+  background: #FFFFFF !important;
+  border-color: #DDD6FE !important;
+}
+
 [data-theme="pastel"] .version-hero-card {
   background: #F5F3FF !important;
   border: 1.5px solid #EDE9FE !important;
@@ -8505,6 +8658,18 @@ html {
 [data-theme="pastel"] .version-update-card {
   background: #F5F3FF !important;
   border-color: #8B5CF6 !important;
+}
+
+[data-theme="pastel"] .update-version-badge {
+  background: #EDE9FE !important;
+  color: #6D28D9 !important;
+  border-color: #C4B5FD !important;
+}
+
+[data-theme="pastel"] #btn-update-now.version-btn-action {
+  background: linear-gradient(135deg, #8B5CF6 0%, #7C3AED 100%) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 14px rgba(139, 92, 246, 0.28) !important;
 }
 
 [data-theme="pastel"] .update-pulse-dot {
@@ -8526,12 +8691,20 @@ html {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 12px 14px;
+  padding: 13px 14px;
   background: linear-gradient(135deg, rgba(79, 70, 229, 0.08) 0%, rgba(248, 132, 56, 0.08) 100%);
   border: 1px solid rgba(79, 70, 229, 0.20);
-  border-radius: 12px;
-  margin-top: 10px;
-  margin-bottom: 6px;
+  border-radius: 14px;
+  margin-top: 2px;
+  margin-bottom: 2px;
+}
+
+.whats-new-banner-main {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .whats-new-banner-icon-col {
@@ -8541,9 +8714,9 @@ html {
 .whats-new-sparkle-pill {
   display: inline-flex;
   align-items: center;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
-  padding: 4px 8px;
+  padding: 3px 9px;
   border-radius: 20px;
   background: #EEF2FF;
   color: #4F46E5;
@@ -8552,37 +8725,41 @@ html {
 }
 
 .whats-new-banner-text-col {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
 }
 
 .whats-new-banner-title {
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 0.875rem;
+  font-weight: 800;
   color: var(--text-primary);
   margin: 0 0 2px 0;
   line-height: 1.3;
 }
 
 .whats-new-banner-sub {
-  font-size: 12px;
+  font-size: 0.78125rem;
   color: var(--text-secondary);
   margin: 0;
-  line-height: 1.35;
-  white-space: nowrap;
+  line-height: 1.38;
+  overflow-wrap: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .btn-whats-new-launch {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 4px;
-  padding: 6px 12px;
-  font-size: 12.5px;
-  font-weight: 600;
-  border-radius: 8px;
+  min-height: 38px;
+  padding: 7px 13px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  border-radius: 10px;
 }
 
 /* History Timeline Enhancements */
@@ -8750,12 +8927,20 @@ html {
   flex: 1 1 auto !important;
   min-height: 0 !important;
   overflow-y: auto !important;
+  overflow-x: hidden !important;
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
-  padding: 16px 20px !important;
+  touch-action: pan-y;
+  padding: 16px 20px 24px !important;
+  scroll-padding-bottom: 24px;
   display: flex !important;
   flex-direction: column !important;
   gap: 12px !important;
+}
+
+.whats-new-scroll-body > * {
+  flex-shrink: 0 !important;
+  min-width: 0;
 }
 
 .whats-new-scroll-body::-webkit-scrollbar {
@@ -9600,19 +9785,54 @@ html {
    -------------------------------------------------------------------------- */
 
 @media (max-width: 360px) {
-  .modal-card-whats-new {
-    border-radius: 14px !important;
-    margin: 6px auto !important;
-    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+  .modal-card-whats-new,
+  .modal-card-version {
+    border-radius: 16px !important;
+    margin: 4px auto !important;
+    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--oem-bottom-inset-extra, 0px)) !important;
   }
 
-  .modal-card-whats-new .modal-head {
+  .modal-card-whats-new .modal-head,
+  .modal-card-version .modal-head {
     padding: 12px 14px 10px !important;
   }
 
-  .whats-new-scroll-body {
-    padding: 12px 14px !important;
+  .whats-new-scroll-body,
+  .version-scroll-body {
+    padding: 12px 14px 22px !important;
     gap: 10px !important;
+  }
+
+  .modal-card-version .modal-actions {
+    padding: 10px 14px max(10px, calc(env(safe-area-inset-bottom, 0px) + var(--oem-bottom-inset-extra, 0px))) !important;
+  }
+
+  .version-meta-grid {
+    gap: 8px;
+  }
+
+  .version-meta-value {
+    font-size: 0.875rem;
+  }
+
+  .version-update-card {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .version-actions-bar {
+    flex-direction: column;
+  }
+
+  .version-btn-action,
+  #btn-update-now.version-btn-action {
+    width: 100%;
+    flex: 0 0 auto !important;
+  }
+
+  .version-whats-new-banner {
+    padding: 11px 12px;
+    gap: 10px;
   }
 
   .whats-new-version-picker-wrap {
@@ -9677,27 +9897,45 @@ html {
 @media (max-height: 480px) {
   #modal-whats-new.modal-backdrop,
   #modal-version.modal-backdrop {
-    padding: max(6px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(6px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)) !important;
+    padding: max(6px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(6px, calc(env(safe-area-inset-bottom, 0px) + var(--oem-bottom-inset-extra, 0px))) max(12px, env(safe-area-inset-left, 0px)) !important;
   }
 
-  .modal-card-whats-new {
-    max-height: calc(100dvh - 16px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
-    border-radius: 12px !important;
-    margin: 2px auto !important;
+  .modal-card-whats-new,
+  .modal-card-version {
+    max-height: calc(100dvh - 12px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - var(--oem-bottom-inset-extra, 0px)) !important;
+    border-radius: 14px !important;
+    margin: 0 auto !important;
   }
 
-  .modal-card-whats-new .modal-head {
+  .modal-card-whats-new .modal-head,
+  .modal-card-version .modal-head {
     padding: 8px 14px 6px !important;
   }
 
-  .whats-new-scroll-body {
-    padding: 8px 14px !important;
-    gap: 8px !important;
+  .whats-new-scroll-body,
+  .version-scroll-body {
+    padding: 10px 14px 20px !important;
+    gap: 10px !important;
   }
 
   .modal-card-whats-new .whats-new-modal-actions,
-  .whats-new-modal-actions {
-    padding: 6px 14px max(6px, env(safe-area-inset-bottom, 0px)) !important;
+  .whats-new-modal-actions,
+  .modal-card-version .modal-actions {
+    padding: 6px 14px max(6px, calc(env(safe-area-inset-bottom, 0px) + var(--oem-bottom-inset-extra, 0px))) !important;
+  }
+
+  .version-hero-card {
+    padding: 10px 12px;
+  }
+
+  .version-brand-icon {
+    width: 40px;
+    height: 40px;
+  }
+
+  .version-status-card,
+  .version-update-card {
+    padding: 12px;
   }
 
   .birthday-hero-banner {

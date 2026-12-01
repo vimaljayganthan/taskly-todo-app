@@ -1844,23 +1844,26 @@
             <!-- Update Available Details Card (Displayed when newer approved version exists) -->
             <div class="version-update-card" id="version-update-details-card" style="display: none;">
               <div class="version-update-head">
-                <div class="update-pulse-dot"></div>
-                <div>
+                <div class="update-head-top-row">
+                  <span class="update-version-badge" id="version-update-meta">v2.6.0 • Build 19</span>
+                  <span class="update-release-date" id="version-update-date"></span>
+                </div>
+                <div class="update-title-row">
+                  <div class="update-pulse-dot" aria-hidden="true"></div>
                   <h4 class="update-title" id="version-update-title">Update Available</h4>
-                  <div class="update-meta-line" id="version-update-meta">Version 2.2.0 • Build 14</div>
                 </div>
               </div>
               <p class="update-summary" id="version-update-summary">A new approved version of Taskly is ready for you.</p>
 
               <!-- Release Notes Highlights -->
               <div class="version-changelog-box" id="version-update-changelog-box">
-                <div class="changelog-section-title">What's New:</div>
+                <div class="changelog-section-title">What's New</div>
                 <ul class="changelog-list" id="version-update-highlights"></ul>
               </div>
 
               <!-- Mandatory Update Notice -->
               <div class="version-mandatory-notice" id="version-mandatory-notice" style="display: none;">
-                ⚠️ This is a required security update to ensure seamless synchronization.
+                ⚠️ This is a required update to keep your tasks synchronized smoothly.
               </div>
             </div>
 
@@ -1911,12 +1914,14 @@
 
             <!-- What's New Quick Access Banner -->
             <div class="version-whats-new-banner" id="version-whats-new-banner">
-              <div class="whats-new-banner-icon-col">
-                <span class="whats-new-sparkle-pill">✨ What's New</span>
-              </div>
-              <div class="whats-new-banner-text-col">
-                <h4 class="whats-new-banner-title">Feature Highlights & Release Notes</h4>
-                <p class="whats-new-banner-sub" id="whats-new-banner-subtitle">🎂 THE BIRTHDAY UPDATE — Taskly v2.4.0 (Build 16)</p>
+              <div class="whats-new-banner-main">
+                <div class="whats-new-banner-icon-col">
+                  <span class="whats-new-sparkle-pill">✨ What's New</span>
+                </div>
+                <div class="whats-new-banner-text-col">
+                  <h4 class="whats-new-banner-title">Feature Highlights & Release Notes</h4>
+                  <p class="whats-new-banner-sub" id="whats-new-banner-subtitle">🎂 THE BIRTHDAY UPDATE — Taskly v2.4.0 (Build 16)</p>
+                </div>
               </div>
               <button type="button" class="btn-primary-compact btn-whats-new-launch" id="btn-open-whats-new-modal">
                 <span>View</span>
@@ -1939,7 +1944,7 @@
             <div class="version-security-note">
               <div class="security-note-item">
                 <span class="security-lock-icon">🔒</span>
-                <span id="version-security-note-text">SHA-256 verified package • Certified release key • Data preserved</span>
+                <span id="version-security-note-text">Verified Taskly update • Your tasks, notes, and account stay safe</span>
               </div>
             </div>
           </div>

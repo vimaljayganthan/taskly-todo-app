@@ -572,22 +572,22 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
   // --------------------------------------------------------------------------
   // Scenario 8: Production Manifest Files Remain Completely Unchanged
   // --------------------------------------------------------------------------
-  test('8. Production manifest integrity: releases/version-manifest.json and public/version-manifest.json are synchronized at v2.5.0 (Build 18)', () => {
-    assert.strictEqual(PROD_MANIFEST.latestVersion, '2.5.0');
-    assert.strictEqual(PROD_MANIFEST.versionCode, 180);
-    assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.5.0');
-    assert.strictEqual(PUBLIC_MANIFEST.versionCode, 180);
+  test('8. Production manifest integrity: releases/version-manifest.json and public/version-manifest.json are synchronized at v2.6.0 (Build 19)', () => {
+    assert.strictEqual(PROD_MANIFEST.latestVersion, '2.6.0');
+    assert.strictEqual(PROD_MANIFEST.versionCode, 190);
+    assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.6.0');
+    assert.strictEqual(PUBLIC_MANIFEST.versionCode, 190);
     assert.deepStrictEqual(PROD_MANIFEST, PUBLIC_MANIFEST, 'Both manifests must remain byte-identical');
     assert.strictEqual(
       PROD_MANIFEST.apkDownloadUrl,
-      'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.5.0-b18/taskly-v2.5.0.apk'
+      'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.6.0-b19/taskly-v2.6.0.apk'
     );
-    assert.strictEqual(PROD_MANIFEST.history[0].version, '2.5.0');
-    assert.strictEqual(PROD_MANIFEST.history[0].versionCode, 180);
-    assert.strictEqual(PROD_MANIFEST.history[1].version, '2.4.0');
-    assert.strictEqual(PROD_MANIFEST.history[1].versionCode, 160);
-    assert.strictEqual(PROD_MANIFEST.history[2].version, '2.3.3');
-    assert.strictEqual(PROD_MANIFEST.history[2].versionCode, 153);
+    assert.strictEqual(PROD_MANIFEST.history[0].version, '2.6.0');
+    assert.strictEqual(PROD_MANIFEST.history[0].versionCode, 190);
+    assert.strictEqual(PROD_MANIFEST.history[1].version, '2.5.0');
+    assert.strictEqual(PROD_MANIFEST.history[1].versionCode, 180);
+    assert.strictEqual(PROD_MANIFEST.history[2].version, '2.4.0');
+    assert.strictEqual(PROD_MANIFEST.history[2].versionCode, 160);
   });
 
   // --------------------------------------------------------------------------

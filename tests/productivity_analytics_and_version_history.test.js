@@ -302,26 +302,26 @@ describe('Taskly v2.0.0 Build 11 — Productivity Analytics & Version History Su
       });
     });
 
-    test('getApprovedReleaseHistory strictly preserves all approved production releases including Build 18 (code 180), Build 16 (code 160), Build 15.3 (code 153), Build 15.2 (code 152) and Build 15.1 (code 151)', () => {
+    test('getApprovedReleaseHistory strictly preserves all approved production releases including Build 19 (code 190), Build 18 (code 180), Build 16 (code 160), Build 15.3 (code 153), Build 15.2 (code 152) and Build 15.1 (code 151)', () => {
       const updateMgr = clientApp.TasklyUpdateManager;
       const approved = updateMgr.getApprovedReleaseHistory();
-      assert.strictEqual(approved.length, 18, 'Must preserve Build 18 + Build 16 + Build 15.3 + Build 15.2 + Build 15.1 + Build 15 + Build 14 + Build 12.1 + all 10 previous releases');
+      assert.strictEqual(approved.length, 19, 'Must preserve Build 19 + Build 18 + Build 16 + Build 15.3 + Build 15.2 + Build 15.1 + Build 15 + Build 14 + Build 12.1 + all 10 previous releases');
 
-      const expectedVersionCodes = [180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
+      const expectedVersionCodes = [190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
       const actualCodes = approved.map(r => parseInt(r.versionCode, 10));
       assert.deepStrictEqual(actualCodes, expectedVersionCodes);
     });
 
-    test('getReleaseHistory cleanly prepends v2.5.0 Build 18 when installed is 180 without duplicating', () => {
+    test('getReleaseHistory cleanly prepends v2.6.0 Build 19 when installed is 190 without duplicating', () => {
       const updateMgr = clientApp.TasklyUpdateManager;
-      updateMgr.state.installedVersionCode = 180;
-      updateMgr.state.installedVersionName = '2.5.0';
+      updateMgr.state.installedVersionCode = 190;
+      updateMgr.state.installedVersionName = '2.6.0';
 
       const history = updateMgr.getReleaseHistory();
-      assert.strictEqual(history.length, 18, 'History includes Build 18 + Build 16 + Build 15.3 + Build 15.2 + Build 15.1 + Build 15 + Build 14 + Build 12.1 + 10 previous releases');
-      assert.strictEqual(history[0].versionCode, 180);
-      assert.strictEqual(history[1].versionCode, 160);
-      assert.strictEqual(history[2].versionCode, 153);
+      assert.strictEqual(history.length, 19, 'History includes Build 19 + Build 18 + Build 16 + Build 15.3 + Build 15.2 + Build 15.1 + Build 15 + Build 14 + Build 12.1 + 10 previous releases');
+      assert.strictEqual(history[0].versionCode, 190);
+      assert.strictEqual(history[1].versionCode, 180);
+      assert.strictEqual(history[2].versionCode, 160);
     });
   });
 

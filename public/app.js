@@ -7827,11 +7827,74 @@ const TasklyUpdateManager = {
     isLocalPreview: true
   },
 
+  // Locally bundled clean Build 18 release entry
+  build18Release: {
+    version: '2.5.0',
+    versionName: '2.5.0',
+    versionCode: 180,
+    displayBuild: '18',
+    buildLabel: 'Build 18',
+    releaseDate: '2026-11-29',
+    title: 'Taskly v2.5.0 — Release Notes & Mobile Layout Fix',
+    releaseNotes: 'A smoother and more reliable update experience across mobile devices.',
+    summary: 'A smoother and more reliable update experience across mobile devices.',
+    features: [
+      'Improved the Release Notes and Updates screen on mobile.'
+    ],
+    improvements: [
+      'Improved scrolling and modal responsiveness.'
+    ],
+    performance: [],
+    fixes: [
+      'Fixed content clipping on compact screens.',
+      'Fixed release history navigation.'
+    ],
+    security: [],
+    highlights: [
+      'Improved the Release Notes and Updates screen on mobile.',
+      'Fixed content clipping on compact screens.',
+      'Improved scrolling and modal responsiveness.',
+      'Fixed release history navigation.'
+    ]
+  },
+
+  // Locally bundled clean Build 19 release entry
+  build19Release: {
+    version: '2.6.0',
+    versionName: '2.6.0',
+    versionCode: 190,
+    displayBuild: '19',
+    buildLabel: 'Build 19',
+    releaseDate: '2026-12-01',
+    title: 'Taskly v2.6.0 — Cleaner Update Screen & Mobile Layout Polish',
+    releaseNotes: 'A cleaner, more readable updates experience with improved scrolling and layout on mobile.',
+    summary: 'A cleaner, more readable updates experience with improved scrolling and layout on mobile.',
+    features: [
+      'Redesigned App Version & Updates screen with clearer version details and release highlights.'
+    ],
+    improvements: [
+      'Cleaner, easier-to-read release notes without technical clutter.',
+      'Improved vertical scrolling and spacing across compact phones and landscape screens.'
+    ],
+    performance: [],
+    fixes: [
+      'Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android.'
+    ],
+    security: [],
+    highlights: [
+      'Redesigned App Version & Updates screen with clearer version details and release highlights.',
+      'Cleaner, easier-to-read release notes without technical clutter.',
+      'Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android.',
+      'Improved vertical scrolling and spacing across compact phones and landscape screens.'
+    ]
+  },
+
   formatBuildNumber(code, rel) {
     if (rel && (rel.displayBuild || rel.buildLabel)) {
       return rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, '');
     }
     const num = parseInt(code, 10);
+    if (num === 190) return '19';
     if (num === 180) return '18';
     if (num === 160) return '16';
     if (num === 153) return '15.3';
@@ -7841,6 +7904,142 @@ const TasklyUpdateManager = {
     if (num === 140) return '14';
     if (num === 121) return '12.1';
     return String(code != null ? code : '');
+  },
+
+  /**
+   * Detect internal/technical release metadata that must NEVER appear in user-facing UI.
+   */
+  isInternalMetadataText(text) {
+    if (typeof text !== 'string') return false;
+    const s = text.trim();
+    if (!s) return false;
+    const internalPatterns = [
+      /\bsha-?256\b/i,
+      /\bcom\.taskly\.app\b/i,
+      /\btaskly\.jks\b/i,
+      /\bproduction keystore\b/i,
+      /\bapk signature scheme\b/i,
+      /\bpackage id\s*:/i,
+      /\bfile name\s*:/i,
+      /\bfile size\s*:/i,
+      /\bversion code\s*:/i,
+      /\bdisplay build\s*:/i,
+      /\bsignature\s*:/i,
+      /\brelease identity\b/i,
+      /\bquality verification\b/i,
+      /\bautomated tests?\s+passed\b/i,
+      /\bmobile viewport profiles?\s+inspected\b/i,
+      /\bboth modal states?\s+visually inspected\b/i,
+      /\bfour application themes?\s+inspected\b/i,
+      /\b[a-f0-9]{64}\b/i,
+      /\btaskly-v\d+\.\d+\.\d+(?:-b\d+)?\.apk\b/i
+    ];
+    return internalPatterns.some((rx) => rx.test(s));
+  },
+
+  /**
+   * Extract a clean, concise user-facing release title.
+   */
+  getUserFacingReleaseTitle(release, manifest = null) {
+    const raw = (release && release.title) || (manifest && manifest.title) || '';
+    const cleaned = String(raw).replace(/^#+\s*/, '').trim();
+    if (cleaned) return cleaned;
+    const ver = (release && (release.versionName || release.version)) || (manifest && manifest.latestVersion) || '';
+    return ver ? `Taskly v${ver}` : 'Update Available';
+  },
+
+  /**
+   * Strict user-facing release summary contract:
+   * - Never reads internalReleaseMetadata.
+   * - Returns concise plain text without raw Markdown headings, bold syntax, or technical blocks.
+   */
+  getUserFacingReleaseSummary(release, manifest = null) {
+    const fallback = 'A new approved version of Taskly is ready for you.';
+    const candidates = [
+      release && typeof release.releaseNotes === 'string' ? release.releaseNotes : '',
+      release && typeof release.summary === 'string' ? release.summary : '',
+      manifest && typeof manifest.releaseNotes === 'string' ? manifest.releaseNotes : ''
+    ];
+
+    for (const raw of candidates) {
+      if (!raw || !raw.trim()) continue;
+      // Split at any Markdown subheading section (e.g., ### Features / ### Release Identity)
+      const beforeSections = raw.split(/\n\s*#{2,6}\s+/)[0] || '';
+      const lines = beforeSections
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => {
+          if (!line) return false;
+          // Exclude top-level markdown headings and bullet dumps from summary paragraphs
+          if (/^#{1,6}\s+/.test(line)) return false;
+          if (/^[-*•]\s+/.test(line)) return false;
+          if (this.isInternalMetadataText(line)) return false;
+          return true;
+        })
+        .map((line) => line.replace(/\*\*(.*?)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1').trim())
+        .filter(Boolean);
+
+      if (lines.length > 0) {
+        return lines.join(' ');
+      }
+    }
+
+    return fallback;
+  },
+
+  /**
+   * Strict user-facing release highlights contract:
+   * - Sources strictly from structured user-facing fields (highlights, features, improvements, fixes).
+   * - Never reads internalReleaseMetadata and filters out internal QA/technical metadata.
+   */
+  getUserFacingHighlights(release, manifest = null) {
+    const rawItems = [];
+    const pushList = (arr) => {
+      if (!Array.isArray(arr)) return;
+      arr.forEach((item) => {
+        const text = typeof item === 'string'
+          ? item
+          : (item && typeof item === 'object' ? (item.title || item.description || '') : '');
+        const clean = String(text || '')
+          .replace(/^[-*•]\s+/, '')
+          .replace(/\*\*(.*?)\*\*/g, '$1')
+          .replace(/`([^`]+)`/g, '$1')
+          .trim();
+        if (clean && !/^#{1,6}\s+/.test(clean) && !this.isInternalMetadataText(clean)) {
+          rawItems.push(clean);
+        }
+      });
+    };
+
+    if (release && Array.isArray(release.highlights) && release.highlights.length > 0) {
+      pushList(release.highlights);
+    } else if (manifest && Array.isArray(manifest.highlights) && manifest.highlights.length > 0) {
+      pushList(manifest.highlights);
+    } else {
+      if (release) {
+        pushList(release.features);
+        pushList(release.improvements);
+        pushList(release.fixes);
+      }
+      if (rawItems.length === 0 && manifest) {
+        pushList(manifest.features);
+        pushList(manifest.improvements);
+        pushList(manifest.fixes);
+      }
+    }
+
+    // Deduplicate while preserving order
+    const seen = new Set();
+    const deduped = [];
+    for (const item of rawItems) {
+      const key = item.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        deduped.push(item);
+      }
+    }
+
+    return deduped;
   },
 
   setCachedManifest(newManifest) {
@@ -8193,7 +8392,15 @@ const TasklyUpdateManager = {
   async openModal(force = false) {
     if (typeof document === 'undefined') return;
     const modal = document.getElementById('modal-version');
-    if (modal) modal.classList.add('active');
+    if (modal) {
+      modal.classList.add('active');
+      const scrollBody = (typeof modal.querySelector === 'function')
+        ? modal.querySelector('.version-scroll-body')
+        : (typeof document.querySelector === 'function' ? document.querySelector('.version-scroll-body') : null);
+      if (scrollBody && typeof scrollBody.scrollTop !== 'undefined') {
+        scrollBody.scrollTop = 0;
+      }
+    }
 
     await this.detectInstalledVersion();
 
@@ -8226,12 +8433,24 @@ const TasklyUpdateManager = {
       ? this.state.manifest.history
       : this.fallbackHistory;
 
-    // If installed application is Build 16 (or higher), ensure Build 16 is present in approved history
+    // If installed application is Build 16/18/19 (or higher), ensure bundled entries are present if missing
     const installedCode = parseInt(this.state.installedVersionCode, 10) || 0;
     if (installedCode >= 160 && this.build16Release) {
       const exists = list.some(r => parseInt(r.versionCode, 10) === 160);
       if (!exists) {
         list = [this.build16Release, ...list];
+      }
+    }
+    if (installedCode >= 180 && this.build18Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 180);
+      if (!exists) {
+        list = [this.build18Release, ...list];
+      }
+    }
+    if (installedCode >= 190 && this.build19Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 190);
+      if (!exists) {
+        list = [this.build19Release, ...list];
       }
     }
 
@@ -8512,7 +8731,7 @@ const TasklyUpdateManager = {
     if (heroTitle) heroTitle.textContent = rel.title || `Taskly v${rel.versionName || rel.version}`;
 
     const heroSummary = document.getElementById('whats-new-hero-summary');
-    if (heroSummary) heroSummary.textContent = rel.summary || 'Official production release notes.';
+    if (heroSummary) heroSummary.textContent = this.getUserFacingReleaseSummary(rel) || 'Official production release notes.';
 
     const isBirthdayRelease = (parseInt(rel.versionCode, 10) === 160) || !!rel.isBirthdayRelease;
     if (heroCard) {
@@ -8722,8 +8941,15 @@ const TasklyUpdateManager = {
 
         let totalItems = 0;
         buckets.forEach(bucket => {
-          const items = rel[bucket.key];
-          if (Array.isArray(items) && items.length > 0) {
+          const rawItems = rel[bucket.key];
+          if (!Array.isArray(rawItems) || rawItems.length === 0) return;
+          const items = rawItems.filter(item => {
+            const text = typeof item === 'string'
+              ? item
+              : (item && typeof item === 'object' ? `${item.title || ''} ${item.description || ''}` : '');
+            return text.trim().length > 0 && !this.isInternalMetadataText(text);
+          });
+          if (items.length > 0) {
             totalItems += items.length;
             const catCard = document.createElement('div');
             catCard.className = `whats-new-cat-card ${bucket.className}`;
@@ -9207,26 +9433,46 @@ const TasklyUpdateManager = {
       const isNative = (env === 'native_android');
       if (this.state.updateStatus === 'update_available' && this.state.manifest && isNative) {
         cardUpdate.style.display = 'flex';
+        const manifestHistory = Array.isArray(this.state.manifest.history) ? this.state.manifest.history : [];
+        const latestCodeNum = parseInt(this.state.manifest.versionCode, 10);
+        const latestEntry = manifestHistory.find(h => parseInt(h.versionCode, 10) === latestCodeNum) || manifestHistory[0] || this.state.manifest;
+        const latestBuildLabel = this.formatBuildNumber(this.state.manifest.versionCode, latestEntry);
+
+        const updateTitle = document.getElementById('version-update-title');
+        if (updateTitle) {
+          updateTitle.textContent = this.getUserFacingReleaseTitle(latestEntry, this.state.manifest);
+        }
         const meta = document.getElementById('version-update-meta');
         if (meta) {
-          meta.textContent = `Version ${this.state.manifest.latestVersion} • ${this.state.manifest.fileSize || '18 MB'}${this.state.manifest.releaseDate ? ' • ' + this.state.manifest.releaseDate : ''}`;
+          meta.textContent = `v${this.state.manifest.latestVersion} • Build ${latestBuildLabel}`;
+        }
+        const updateDate = document.getElementById('version-update-date');
+        if (updateDate) {
+          updateDate.textContent = this.state.manifest.releaseDate || (latestEntry && latestEntry.releaseDate) || '';
         }
         const summary = document.getElementById('version-update-summary');
         if (summary) {
-          summary.textContent = this.state.manifest.releaseNotes || 'A new approved version of Taskly is ready for you.';
+          summary.textContent = this.getUserFacingReleaseSummary(latestEntry, this.state.manifest);
         }
+        const changelogBox = document.getElementById('version-update-changelog-box');
         const highlightsList = document.getElementById('version-update-highlights');
         if (highlightsList) {
           highlightsList.innerHTML = '';
-          const features = (this.state.manifest.history && this.state.manifest.history[0]?.features) || [
-            'Performance optimizations and stability improvements',
-            'Enhanced data protection and synchronization'
-          ];
-          features.slice(0, 4).forEach(item => {
+          const userHighlights = this.getUserFacingHighlights(latestEntry, this.state.manifest);
+          const displayHighlights = userHighlights.length > 0
+            ? userHighlights.slice(0, 6)
+            : [
+                'Performance optimizations and stability improvements',
+                'Enhanced reliability across mobile devices'
+              ];
+          displayHighlights.forEach(item => {
             const li = document.createElement('li');
             li.textContent = item;
             highlightsList.appendChild(li);
           });
+          if (changelogBox) {
+            changelogBox.style.display = displayHighlights.length > 0 ? '' : 'none';
+          }
         }
         const mandatoryNotice = document.getElementById('version-mandatory-notice');
         if (mandatoryNotice) {
@@ -9330,9 +9576,9 @@ const TasklyUpdateManager = {
     const secNoteText = document.getElementById('version-security-note-text');
     if (secNoteText) {
       if (!isAndroid) {
-        secNoteText.textContent = 'Automatic web deployment • Continuous delivery • Data preserved';
+        secNoteText.textContent = 'Automatic web updates • Your tasks, notes, and account stay safe';
       } else {
-        secNoteText.textContent = 'SHA-256 verified package • Certified release key • Data preserved';
+        secNoteText.textContent = 'Verified Taskly update • Your tasks, notes, and account stay safe';
       }
     }
 
@@ -9348,7 +9594,11 @@ const TasklyUpdateManager = {
         if (displayRel && (parseInt(displayRel.versionCode, 10) === 160 || displayRel.isBirthdayRelease)) {
           whatsNewBannerSub.textContent = '🎂 THE BIRTHDAY UPDATE — Taskly v2.4.0 (Build 16)';
         } else if (displayRel) {
-          whatsNewBannerSub.textContent = `v${displayRel.versionName || displayRel.version} • ${displayRel.title || 'Latest features & updates'}`;
+          const verStr = `v${displayRel.versionName || displayRel.version}`;
+          const cleanTitle = this.getUserFacingReleaseTitle(displayRel);
+          whatsNewBannerSub.textContent = cleanTitle.includes(verStr)
+            ? cleanTitle
+            : `${verStr} • ${cleanTitle}`;
         } else {
           whatsNewBannerSub.textContent = '🎂 THE BIRTHDAY UPDATE — Taskly v2.4.0 (Build 16)';
         }
@@ -9439,19 +9689,21 @@ const TasklyUpdateManager = {
           item.appendChild(title);
         }
 
-        if (rel.summary) {
+        const cleanSummary = this.getUserFacingReleaseSummary(rel);
+        if (cleanSummary && (rel.summary || rel.releaseNotes)) {
           const summary = document.createElement('div');
           summary.className = 'history-summary';
-          summary.textContent = rel.summary;
+          summary.textContent = cleanSummary;
           item.appendChild(summary);
         }
 
-        if (rel.features && rel.features.length > 0) {
+        const historyHighlights = this.getUserFacingHighlights(rel);
+        if (historyHighlights.length > 0) {
           const ul = document.createElement('ul');
           ul.className = 'history-features-list';
-          rel.features.slice(0, 3).forEach(feat => {
+          historyHighlights.slice(0, 3).forEach(feat => {
             const li = document.createElement('li');
-            li.textContent = typeof feat === 'string' ? feat : (feat.title || feat.description || '');
+            li.textContent = feat;
             ul.appendChild(li);
           });
           item.appendChild(ul);
@@ -9517,13 +9769,14 @@ const TasklyUpdateManager = {
     const list = document.getElementById('announcement-highlights-list');
     if (list) {
       list.innerHTML = '';
-      const feats = Array.isArray(targetRelease.features) && targetRelease.features.length > 0
-        ? targetRelease.features
-        : (targetRelease.summary ? [targetRelease.summary] : ['New features and performance improvements']);
+      const userFeats = this.getUserFacingHighlights(targetRelease);
+      const feats = userFeats.length > 0
+        ? userFeats
+        : [this.getUserFacingReleaseSummary(targetRelease)];
 
       feats.slice(0, 4).forEach(feat => {
         const li = document.createElement('li');
-        li.textContent = typeof feat === 'string' ? feat : (feat.title || feat.description || '');
+        li.textContent = feat;
         list.appendChild(li);
       });
     }

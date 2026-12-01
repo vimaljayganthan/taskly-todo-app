@@ -1,18 +1,90 @@
 {
-  "latestVersion": "2.5.0",
-  "versionCode": 180,
-  "displayBuild": "18",
-  "buildLabel": "Build 18",
-  "title": "Taskly v2.5.0 (Build 18) — Release Notes & Mobile Layout Fix",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.5.0-b18/taskly-v2.5.0.apk",
-  "releaseNotes": "# Taskly v2.5.0 (Build 18) — Release Notes & Mobile Layout Fix\n\nTaskly Build 18 delivers a comprehensive responsive layout repair for the Release Notes and Updates modal across mobile devices and orientations.\n\n### Features\n- Responsive Release Notes and Updates layout repair.\n\n### Improvements\n- Proper flexbox layout containment.\n- Independently scrollable release content.\n- Responsive viewport and safe-area handling.\n- Persistent accessible modal header and footer.\n\n### Fixes\n- Fixed release-note content clipping.\n- Fixed blank release-history content area.\n- Fixed scroll-position retention when changing releases.\n- Fixed footer overlap on compact and landscape screens.\n\n### Quality Verification\n- 1,226 automated tests passed in the reported regression run.\n- Five mobile viewport profiles inspected in Chrome.\n- Both modal states visually inspected.\n- Four application themes inspected.\n\n### Release Identity\n- **Version:** 2.5.0\n- **Display Build:** Build 18\n- **Version Code:** 180\n- **Package ID:** `com.taskly.app`\n- **Release Name:** Release Notes & Mobile Layout Fix\n- **File Name:** `taskly-v2.5.0.apk`\n- **File Size:** 18.0 MB (18,834,568 bytes)\n- **SHA-256:** `b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f`\n- **Signature:** Production Keystore (`taskly.jks`, APK Signature Scheme v2)",
-  "releaseDate": "2026-11-29",
+  "latestVersion": "2.6.0",
+  "versionCode": 190,
+  "displayBuild": "19",
+  "buildLabel": "Build 19",
+  "title": "Taskly v2.6.0 — Cleaner Update Screen & Mobile Layout Polish",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.6.0-b19/taskly-v2.6.0.apk",
+  "releaseNotes": "A cleaner, more readable updates experience with improved scrolling and layout on mobile.",
+  "features": [
+    "Redesigned App Version & Updates screen with clearer version details and release highlights."
+  ],
+  "improvements": [
+    "Cleaner, easier-to-read release notes without technical clutter.",
+    "Improved vertical scrolling and spacing across compact phones and landscape screens."
+  ],
+  "fixes": [
+    "Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android."
+  ],
+  "highlights": [
+    "Redesigned App Version & Updates screen with clearer version details and release highlights.",
+    "Cleaner, easier-to-read release notes without technical clutter.",
+    "Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android.",
+    "Improved vertical scrolling and spacing across compact phones and landscape screens."
+  ],
+  "releaseDate": "2026-12-01",
   "minimumSupportedVersion": "1.0.0",
   "fileSize": "18.0 MB",
-  "fileSizeBytes": 18834568,
-  "sha256": "b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f",
+  "fileSizeBytes": 18835964,
+  "sha256": "1fdb13c73bb8f0fd82619fdbdc17de78bb95d8b9c7d99d9f65a9313e3317a334",
   "mandatoryUpdate": false,
+  "internalReleaseMetadata": {
+    "packageId": "com.taskly.app",
+    "apkFileName": "taskly-v2.6.0.apk",
+    "fileSize": "18.0 MB",
+    "fileSizeBytes": 18835964,
+    "sha256": "1fdb13c73bb8f0fd82619fdbdc17de78bb95d8b9c7d99d9f65a9313e3317a334",
+    "signatureScheme": "APK Signature Scheme v2/v3",
+    "minSdkVersion": "24",
+    "targetSdkVersion": "34"
+  },
   "history": [
+    {
+      "version": "2.6.0",
+      "versionName": "2.6.0",
+      "versionCode": 190,
+      "releaseDate": "2026-12-01",
+      "displayBuild": "19",
+      "buildLabel": "Build 19",
+      "title": "Taskly v2.6.0 — Cleaner Update Screen & Mobile Layout Polish",
+      "releaseNotes": "A cleaner, more readable updates experience with improved scrolling and layout on mobile.",
+      "summary": "A cleaner, more readable updates experience with improved scrolling and layout on mobile.",
+      "features": [
+        "Redesigned App Version & Updates screen with clearer version details and release highlights."
+      ],
+      "improvements": [
+        "Cleaner, easier-to-read release notes without technical clutter.",
+        "Improved vertical scrolling and spacing across compact phones and landscape screens."
+      ],
+      "performance": [],
+      "fixes": [
+        "Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android."
+      ],
+      "security": [],
+      "highlights": [
+        "Redesigned App Version & Updates screen with clearer version details and release highlights.",
+        "Cleaner, easier-to-read release notes without technical clutter.",
+        "Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android.",
+        "Improved vertical scrolling and spacing across compact phones and landscape screens."
+      ],
+      "apkFileName": "taskly-v2.6.0.apk",
+      "fileSize": "18.0 MB",
+      "fileSizeBytes": 18835964,
+      "sha256": "1fdb13c73bb8f0fd82619fdbdc17de78bb95d8b9c7d99d9f65a9313e3317a334",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.6.0-b19/taskly-v2.6.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "34",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.6.0.apk",
+        "fileSize": "18.0 MB",
+        "fileSizeBytes": 18835964,
+        "sha256": "1fdb13c73bb8f0fd82619fdbdc17de78bb95d8b9c7d99d9f65a9313e3317a334",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "34"
+      }
+    },
     {
       "version": "2.5.0",
       "versionName": "2.5.0",
@@ -20,29 +92,26 @@
       "releaseDate": "2026-11-29",
       "displayBuild": "18",
       "buildLabel": "Build 18",
-      "title": "Taskly v2.5.0 (Build 18) — Release Notes & Mobile Layout Fix",
-      "summary": "# Taskly v2.5.0 (Build 18) — Release Notes & Mobile Layout Fix\n\nTaskly Build 18 delivers a comprehensive responsive layout repair for the Release Notes and Updates modal across mobile devices and orientations.\n\n### Features\n- Responsive Release Notes and Updates layout repair.\n\n### Improvements\n- Proper flexbox layout containment.\n- Independently scrollable release content.\n- Responsive viewport and safe-area handling.\n- Persistent accessible modal header and footer.\n\n### Fixes\n- Fixed release-note content clipping.\n- Fixed blank release-history content area.\n- Fixed scroll-position retention when changing releases.\n- Fixed footer overlap on compact and landscape screens.\n\n### Quality Verification\n- 1,226 automated tests passed in the reported regression run.\n- Five mobile viewport profiles inspected in Chrome.\n- Both modal states visually inspected.\n- Four application themes inspected.\n\n### Release Identity\n- **Version:** 2.5.0\n- **Display Build:** Build 18\n- **Version Code:** 180\n- **Package ID:** `com.taskly.app`\n- **Release Name:** Release Notes & Mobile Layout Fix\n- **File Name:** `taskly-v2.5.0.apk`\n- **File Size:** 18.0 MB (18,834,568 bytes)\n- **SHA-256:** `b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f`\n- **Signature:** Production Keystore (`taskly.jks`, APK Signature Scheme v2)",
+      "title": "Taskly v2.5.0 — Release Notes & Mobile Layout Fix",
+      "releaseNotes": "A smoother and more reliable update experience across mobile devices.",
+      "summary": "A smoother and more reliable update experience across mobile devices.",
       "features": [
-        "Responsive Release Notes and Updates layout repair."
+        "Improved the Release Notes and Updates screen on mobile."
       ],
       "improvements": [
-        "Proper flexbox layout containment.",
-        "Independently scrollable release content.",
-        "Responsive viewport and safe-area handling.",
-        "Persistent accessible modal header and footer."
+        "Improved scrolling and modal responsiveness."
       ],
       "performance": [],
       "fixes": [
-        "Fixed release-note content clipping.",
-        "Fixed blank release-history content area.",
-        "Fixed scroll-position retention when changing releases.",
-        "Fixed footer overlap on compact and landscape screens."
+        "Fixed content clipping on compact screens.",
+        "Fixed release history navigation."
       ],
-      "security": [
-        "1,226 automated tests passed in the reported regression run.",
-        "Five mobile viewport profiles inspected in Chrome.",
-        "Both modal states visually inspected.",
-        "Four application themes inspected."
+      "security": [],
+      "highlights": [
+        "Improved the Release Notes and Updates screen on mobile.",
+        "Fixed content clipping on compact screens.",
+        "Improved scrolling and modal responsiveness.",
+        "Fixed release history navigation."
       ],
       "apkFileName": "taskly-v2.5.0.apk",
       "fileSize": "18.0 MB",
@@ -50,7 +119,17 @@
       "sha256": "b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f",
       "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.5.0-b18/taskly-v2.5.0.apk",
       "minSdkVersion": "24",
-      "targetSdkVersion": "34"
+      "targetSdkVersion": "34",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.5.0.apk",
+        "fileSize": "18.0 MB",
+        "fileSizeBytes": 18834568,
+        "sha256": "b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "34"
+      }
     },
     {
       "version": "2.4.0",
@@ -160,7 +239,7 @@
       "displayBuild": "15.3",
       "buildLabel": "Build 15.3",
       "title": "Taskly v2.3.3 (Build 15.3) – Universal Device-Adaptive UI Compatibility & Vertical Scrolling Fix",
-      "summary": "# Taskly v2.3.3 (Build 15.3) — Universal Device-Adaptive UI Compatibility & Vertical Scrolling Fix\n\nTaskly v2.3.3 (Build 15.3) brings the complete, production-grade Universal Android Device-Adaptive UI Compatibility System along with physical-device-tested vertical scrolling and touch-action improvements across all major Android manufacturers.\n\n### Key Enhancements & Fixes\n- Universal Android Device-Adaptive UI Compatibility System with native hardware detection.\n- Centralized OEMCompatibilityManager covering OnePlus, realme, Xiaomi, Redmi, POCO, Samsung, Vivo, OPPO, and Motorola.\n- Restored smooth vertical finger scrolling across Smart Lists and all main screens by eliminating conflicting overscroll containment on full-screen containers.\n- Implemented touch-action: pan-y across all views and wrappers for instant hardware-composited touch panning without gesture dead-zones.\n- Automatically resets scroll position to the top upon screen transitions, preventing midway scroll traps when navigating from long screens.\n- Guaranteed bottom navigation clearance ensuring Tomorrow's Routines and the Daily Routine Summary card are 100% accessible.\n- Retained isolated overscroll containment strictly on modal dialogs and overlays to preserve background scroll protection.\n- Certified with 1,053 passing automated tests across 268 test suites and 15 cross-device render matrix simulations.",
+      "summary": "Universal Android device-adaptive UI compatibility and smoother vertical scrolling across mobile devices.",
       "features": [
         "Universal Android Device-Adaptive UI Compatibility System with native hardware detection",
         "Centralized OEMCompatibilityManager covering OnePlus, realme, Xiaomi, Redmi, POCO, Samsung, Vivo, OPPO, and Motorola",
@@ -200,7 +279,7 @@
       "displayBuild": "15.2",
       "buildLabel": "Build 15.2",
       "title": "Taskly v2.3.2 (Build 15.2) – Smart Lists Responsive UI/UX & Cross-Device Improvements",
-      "summary": "# Taskly v2.3.2 (Build 15.2) — Smart Lists Responsive UI/UX & Cross-Device Improvements\n\nTaskly v2.3.2 (Build 15.2) delivers a comprehensive responsive UI/UX optimization for Smart Lists / Daily Routines, ensuring seamless usability across compact phones, standard displays, flagships, foldables, and tablets.\n\n### Key Enhancements & Fixes\n- Optimized Smart Lists for compact, standard and large screens.\n- Improved empty-state layout and routine creation experience.\n- Reduced excessive spacing and improved card alignment.\n- Fixed bottom navigation and Android safe-area clearance.\n- Improved routine cards and long-text wrapping.\n- Improved landscape, foldable and tablet layouts.\n- Improved accessibility and large font scaling.\n- Improved compatibility across all four Taskly themes.\n- Preserved existing routine management and productivity functionality.",
+      "summary": "Responsive Smart Lists layout optimizations across compact phones, tablets, and landscape displays.",
       "features": [
         "Optimized Smart Lists for compact, standard and large screens",
         "Improved empty-state layout and routine creation experience",
@@ -240,7 +319,7 @@
       "displayBuild": "15.1",
       "buildLabel": "Build 15.1",
       "title": "Taskly v2.3.1 (Build 15.1) – Smart Lists / Daily Routines Rendering Fix",
-      "summary": "# Taskly v2.3.1 (Build 15.1) — Smart Lists / Daily Routines Rendering Fix\n\nTaskly v2.3.1 (Build 15.1) fixes an asynchronous rendering race condition in Smart Lists / Daily Routines where saved habits would intermittently fail to display upon opening the screen, prematurely showing the \"No routines yet\" empty state. This update introduces explicit loading and error states, background sync re-rendering, tab-switch refresh, and accurate Done/Pending counter synchronization.\n\n### Key Fixes & Enhancements\n- Fixed premature \"No routines yet\" empty-state rendering on initial load.\n- Added visual loading state with spinner during routine fetch.\n- Added dedicated error state with retry action.\n- Fixed Done/Pending counter chip synchronization with rendered list.\n- Fixed tomorrow routine list and counter updates.\n- Added auto-refresh when switching tabs to Smart Lists.",
+      "summary": "Fixes a Smart Lists loading issue and adds clear loading, retry, and counter synchronization states.",
       "features": [
         "Visual loading spinner while routines and daily summaries load asynchronously",
         "Error state banner with retry button on sync failures",
@@ -280,7 +359,7 @@
       "displayBuild": "15",
       "buildLabel": "Build 15",
       "title": "Taskly v2.3.0 (Build 15) – Floating Customer Support & Profile Accessibility",
-      "summary": "# Taskly v2.3.0 (Build 15) — Floating Customer Support & Profile Accessibility\n\nTaskly v2.3.0 introduces a dedicated floating Customer Support shortcut on the Profile screen, providing direct contact information and support access with one tap. This release includes the Taskly Support information popup with clickable email capabilities, responsive layout adaptations across compact mobile viewports, and multi-gesture popup dismissal.\n\n### New Features & Enhancements\n- Added the floating Taskly Support icon to the Profile screen.\n- Added the Taskly Support information popup.\n- Added clickable support email functionality.\n- Added responsive layout and popup dismissal improvements.",
+      "summary": "Adds a floating Customer Support shortcut on the Profile screen with quick email contact and responsive popup controls.",
       "features": [
         "Floating Taskly Support circular headphones icon on the Profile screen",
         "Clean, informative Taskly Support popup with assistance guidance",
@@ -320,7 +399,7 @@
       "buildLabel": "Build 14",
       "releaseDate": "2026-11-10",
       "title": "Taskly v2.2.0 (Build 14) – Productivity & Habit Tracking",
-      "summary": "# Taskly v2.2.0 (Build 14) — Productivity & Habit Tracking\n\nTaskly v2.2.0 introduces Routines & Smart Lists management, Habit tracking with dynamic streaks, and multi-theme support.",
+      "summary": "Introduces Routines and Smart Lists management, habit tracking with dynamic streaks, and multi-theme support.",
       "features": [
         "Routines & Smart Lists management",
         "Habit tracking with dynamic streaks",
@@ -347,7 +426,7 @@
       "versionCode": 121,
       "releaseDate": "2026-11-10",
       "title": "Taskly v2.1.1 (Build 12.1) – Routine Deletion & Foreign Key Integrity Hotfix",
-      "summary": "# Taskly v2.1.1 (Build 12.1) — Routine Deletion & Foreign Key Integrity Hotfix\n\nTaskly v2.1.1 (Build 12.1) addresses a critical routine deletion error on Supabase. Deleting a routine from today's list now immediately cleans up future and tomorrow occurrences. Removing tomorrow entries after parent routine deletion no longer triggers foreign key constraint violations, and orphaned completion records are safely pruned without application errors.\n\n### Bug Fixes\n- Fixed foreign key constraint violation (smart_routine_completions_routine_id_fkey) when removing routines.\n- Fixed deleted routines remaining visible in tomorrow's routine list.\n- Fixed failed remove operations when deleting tomorrow entries after parent routine is deleted.\n- Fixed orphaned completion records lingering after parent routine removal.\n\n### Reliability Improvements\n- Safe, idempotent deletion of remaining tomorrow entries without errors.\n- Verified existence check before attempting completion state updates or upserts.\n- Immediate UI synchronization across routine counts, daily summaries, and habit streaks upon deletion.",
+      "summary": "Fixes a routine deletion issue so removed routines cleanly update today and tomorrow lists without errors.",
       "features": [
         "Safe and idempotent routine deletion preventing foreign key constraint violations",
         "Instant removal of deleted routines from tomorrow's list and routine counts without restarting",
@@ -388,7 +467,7 @@
       "versionCode": 12,
       "releaseDate": "2026-11-10",
       "title": "Taskly v2.1.0 – Reliability & Smart Lists Update",
-      "summary": "# Taskly v2.1.0 (Build 12) — Reliability & Smart Lists Update\n\nTaskly v2.1.0 brings improved Smart Lists reliability and carry-forward synchronization. Routine updates now appear immediately without restarting the application. We have also improved Supabase persistence, fixed synchronization issues and strengthened duplicate-action protection.\n\n### Carry-Forward Improvements\n- Fixed carry-forward changes not appearing immediately in the application.\n- Fixed missing Supabase persistence for Android/Capacitor carry-forward operations.\n- Fixed carried-forward routines being incorrectly excluded by date-range filtering.\n- Improved synchronization between local application state and Supabase.\n- Added immediate refresh of routine lists, counts, daily summaries, streak indicators and productivity analytics.\n- Added protection against duplicate carry-forward actions.\n- Improved failure handling and state rollback when persistence fails.\n\n### Reliability Improvements\n- Improved Smart Lists data synchronization.\n- Improved application state consistency.\n- Improved Android Capacitor behaviour.\n- Preserved existing routine completion and streak calculations.\n- Improved error handling during cloud synchronization.",
+      "summary": "Improves Smart Lists reliability and carry-forward synchronization so routine updates appear immediately.",
       "features": [
         "Immediate carry-forward UI refresh without requiring application restart",
         "Direct Supabase cloud persistence for Android/Capacitor carry-forward decisions",
@@ -431,7 +510,7 @@
       "versionCode": 11,
       "releaseDate": "2026-11-08",
       "title": "Taskly v2.0.0 – Build 11: Habit Streaks & Productivity Analytics",
-      "summary": "# Taskly v2.0.0 (Build 11) — Habit Streaks & Productivity Analytics\n\nIntroduced comprehensive habit streak tracking, robust 4-state routine lifecycle management (completed, pending, postponed, cancelled), intelligent carry-forward and next-day routine scheduling, streak reset safeguards, unified productivity analytics separating tasks from habits, and interactive in-app update announcements.\n\n### What's New\n- **Habit Streak Engine**: Intelligent habit tracking requiring an 80% daily qualification threshold to extend streaks, with current streak, longest streak, and consistency percentages.\n- **4-State Routine Lifecycle**: Complete state machine supporting Completed, Pending, Postponed (carried forward to tomorrow), and Cancelled routines with full audit integrity.\n- **Undo Cancellation**: Instantly restore erroneously cancelled routines back to pending, dynamically recalculating streak denominators without losing progress.\n- **Next-Day Routine Planning**: Dedicated tomorrow view allowing advance scheduling, viewing carried-forward items, and occurrence isolation without affecting recurring routines.\n- **Streak Reset Controls**: Dedicated reset modal with user confirmation to restart streak counters from zero while preserving routine definitions and historical task/routine analytics.\n- **Dedicated Productivity Analytics**: Clear separation between Task Analytics and Routine/Habit Analytics in the Progress tab, with responsive charts and rate indicators.\n- **In-App Update Announcements**: Native and web update modal highlighting new features upon upgrade, with notification duplicate prevention and permission guards.\n- **Four-Theme Visual Polish**: Pixel-perfect layout across Light Mode, Dark Mode, Pet Mode, and Pastel Light Mode.",
+      "summary": "Introduces Habit Streaks, four-state routine management, productivity analytics, and in-app update announcements.",
       "features": [
         "Habit streak engine with 80% qualification threshold for streak maintenance",
         "4-state routine lifecycle: completed, pending, postponed, and cancelled",
@@ -469,7 +548,7 @@
       "versionCode": 10,
       "releaseDate": "2026-11-08",
       "title": "Smart Lists – Daily Routine Management",
-      "summary": "# Taskly v1.9.0 (Build 10) — Smart Lists\n\nIntroduced Smart Lists, a dedicated daily routine tracker with individual completion checkboxes, configurable summary notifications, carry-forward functionality, historical productivity reports, responsive paper layout, and seamless multi-theme integration.\n\n### What's New\n- **Daily Routine Management**: Simple routine creation, inline editing, and deletion with instant cloud synchronization.\n- **Individual Completion Tracking**: Interactive checkboxes with date-specific completion state and reactive day progress tracking.\n- **Configurable Daily Summary Notifications**: Automatic daily summary reminders (default 10:00 PM) scheduled via native Android Local Notifications.\n- **Paper-Style Productivity Reports**: Visual paper document showing completed routines, incomplete items, completion percentages, and closing encouragement.\n- **Carry-Forward Intelligence**: Option to carry forward incomplete routines into tomorrow's routine checklist or close them for today.\n- **Historical Reports**: Dedicated history viewer to review exact saved snapshots of past daily performance without recalculation.\n- **Responsive Mobile Layout**: 2-column statistics grid preventing horizontal overflow on all Android screen sizes.\n- **Four-Theme Support**: Full visual polish across Light Mode, Dark Mode, Pet Mode, and Pastel Light Mode.\n- **UI Refinements**: Premium golden pill badge in Profile and a styled red destructive Delete confirmation button.",
+      "summary": "Introduces Smart Lists for daily routine management, completion tracking, carry-forward options, and daily summaries.",
       "features": [
         "Simple daily routine creation, editing, and deletion with persistent cloud sync",
         "Individual routine completion checkboxes with reactive progress calculation",

@@ -324,6 +324,9 @@ function parseCategoryItems(raw) {
         if (Array.isArray(parsed)) return parsed;
       } catch (_) {}
     }
+    if (trimmed.includes('|')) {
+      return trimmed.split('|').map(s => s.trim()).filter(Boolean);
+    }
     return trimmed.split(/\r?\n|,\s*/).map(s => s.trim()).filter(Boolean);
   }
   return [];
@@ -384,6 +387,21 @@ function prepareRelease(args = {}) {
     throw new Error('Validation Error: Explicit release notes (--notes, --summary, or --notes-file) are required for production release preparation.');
   }
 
+  // Enforce clean user-facing releaseNotes data separation (no raw Markdown dumps or internal metadata)
+  const pollutedPatterns = [
+    /^#{1,6}\s+/m,
+    /\*\*[^*]+\*\*/,
+    /`[^`]+`/,
+    /\bSHA-?256\b/i,
+    /\btaskly\.jks\b/i,
+    /\bcom\.taskly\.app\b/i,
+    /\bAPK Signature Scheme\b/i,
+    /\bautomated tests?\s+passed\b/i
+  ];
+  if (pollutedPatterns.some(rx => rx.test(notes))) {
+    throw new Error('Validation Error: releaseNotes must contain concise, plain-text user-facing summary only (no Markdown syntax or internal release metadata).');
+  }
+
   // 5. Cryptographic Signature Verification
   console.log(`[Integrity Check] Verifying APK signature with apksigner...`);
   const certInfo = verifyApkSigning(targetApk, EXPECTED_PROD_FINGERPRINT);
@@ -394,17 +412,29 @@ function prepareRelease(args = {}) {
   const performance = parseCategoryItems(args.performance);
   const fixes = parseCategoryItems(args.fixes);
   const security = parseCategoryItems(args.security);
+  const highlights = parseCategoryItems(args.highlights);
 
-  if (features.length === 0 && improvements.length === 0 && performance.length === 0 && fixes.length === 0 && security.length === 0) {
+  if (features.length === 0 && improvements.length === 0 && performance.length === 0 && fixes.length === 0 && security.length === 0 && highlights.length === 0) {
     features.push(notes);
   }
 
   // 6. Compute metrics
   const apkMetrics = computeSha256(targetApk);
-  const displayBuild = args['display-build'] || args.displayBuild || (build ? String(build === 180 ? 18 : build / 10) : '18');
+  const displayBuild = args['display-build'] || args.displayBuild || (build ? String(build >= 100 ? build / 10 : build) : '19');
   const buildLabel = args['build-label'] || args.buildLabel || `Build ${displayBuild}`;
   const tag = args.tag || args['release-tag'] || `v${version}-b${displayBuild}`;
-  const apkDownloadUrl = args.url || args['download-url'] || `https://github.com/vimaljayganthan/taskly-todo-app/releases/download/${tag}/${args.apkName || `taskly-v${version}.apk`}`;
+  const apkFileName = args.apkName || `taskly-v${version}.apk`;
+  const apkDownloadUrl = args.url || args['download-url'] || `https://github.com/vimaljayganthan/taskly-todo-app/releases/download/${tag}/${apkFileName}`;
+  const internalReleaseMetadata = {
+    packageId: 'com.taskly.app',
+    apkFileName: apkFileName,
+    fileSize: apkMetrics.mb,
+    fileSizeBytes: apkMetrics.bytes,
+    sha256: apkMetrics.sha256,
+    signatureScheme: 'APK Signature Scheme v2/v3',
+    minSdkVersion: args.minSdkVersion || '24',
+    targetSdkVersion: args.targetSdkVersion || '34'
+  };
 
   const draftManifest = {
     latestVersion: version,
@@ -426,7 +456,9 @@ function prepareRelease(args = {}) {
     improvements: improvements,
     performance: performance,
     fixes: fixes,
-    security: security
+    security: security,
+    highlights: highlights.length > 0 ? highlights : [...features, ...improvements, ...fixes],
+    internalReleaseMetadata: internalReleaseMetadata
   };
 
   fs.writeFileSync(DRAFT_PATH, JSON.stringify(draftManifest, null, 2));
@@ -493,8 +525,27 @@ function publishRelease(args = {}) {
   }
 
   // Construct new historical release entry
-  const displayBuild = draft.displayBuild || (draft.versionCode ? String(draft.versionCode === 180 ? 18 : draft.versionCode / 10) : '18');
+  const displayBuild = draft.displayBuild || (draft.versionCode ? String(draft.versionCode >= 100 ? draft.versionCode / 10 : draft.versionCode) : '19');
   const buildLabel = draft.buildLabel || `Build ${displayBuild}`;
+  const apkFileName = path.basename(draft.apkDownloadUrl || `taskly-v${draft.latestVersion}.apk`);
+  const internalReleaseMetadata = draft.internalReleaseMetadata || {
+    packageId: 'com.taskly.app',
+    apkFileName: apkFileName,
+    fileSize: draft.fileSize,
+    fileSizeBytes: draft.fileSizeBytes,
+    sha256: draft.sha256,
+    signatureScheme: 'APK Signature Scheme v2/v3',
+    minSdkVersion: draft.minSdkVersion || '24',
+    targetSdkVersion: draft.targetSdkVersion || '34'
+  };
+  const features = (Array.isArray(draft.features) && draft.features.length > 0) ? draft.features : [];
+  const improvements = Array.isArray(draft.improvements) ? draft.improvements : [];
+  const performance = Array.isArray(draft.performance) ? draft.performance : [];
+  const fixes = Array.isArray(draft.fixes) ? draft.fixes : [];
+  const security = Array.isArray(draft.security) ? draft.security : [];
+  const highlights = (Array.isArray(draft.highlights) && draft.highlights.length > 0)
+    ? draft.highlights
+    : [...features, ...improvements, ...fixes];
 
   const newHistoricalEntry = {
     version: draft.latestVersion,
@@ -504,19 +555,22 @@ function publishRelease(args = {}) {
     displayBuild: displayBuild,
     buildLabel: buildLabel,
     title: draft.title || `Taskly v${draft.latestVersion}`,
+    releaseNotes: draft.releaseNotes || draft.summary || '',
     summary: draft.releaseNotes || draft.summary || '',
-    features: (Array.isArray(draft.features) && draft.features.length > 0) ? draft.features : [draft.releaseNotes || 'Approved production release'],
-    improvements: Array.isArray(draft.improvements) ? draft.improvements : [],
-    performance: Array.isArray(draft.performance) ? draft.performance : [],
-    fixes: Array.isArray(draft.fixes) ? draft.fixes : [],
-    security: Array.isArray(draft.security) ? draft.security : [],
-    apkFileName: path.basename(draft.apkDownloadUrl || `taskly-v${draft.latestVersion}.apk`),
+    features: features.length > 0 ? features : [draft.releaseNotes || 'Approved production release'],
+    improvements: improvements,
+    performance: performance,
+    fixes: fixes,
+    security: security,
+    highlights: highlights,
+    apkFileName: apkFileName,
     fileSize: draft.fileSize,
     fileSizeBytes: draft.fileSizeBytes,
     sha256: draft.sha256,
     downloadUrl: draft.apkDownloadUrl,
     minSdkVersion: draft.minSdkVersion || '24',
-    targetSdkVersion: draft.targetSdkVersion || '34'
+    targetSdkVersion: draft.targetSdkVersion || '34',
+    internalReleaseMetadata: internalReleaseMetadata
   };
 
   // Filter out any duplicate versionCode if re-publishing a draft, then unshift
@@ -534,12 +588,17 @@ function publishRelease(args = {}) {
     title: newHistoricalEntry.title,
     apkDownloadUrl: draft.apkDownloadUrl,
     releaseNotes: draft.releaseNotes,
+    features: newHistoricalEntry.features,
+    improvements: newHistoricalEntry.improvements,
+    fixes: newHistoricalEntry.fixes,
+    highlights: newHistoricalEntry.highlights,
     releaseDate: draft.releaseDate,
     minimumSupportedVersion: draft.minimumSupportedVersion,
     fileSize: draft.fileSize,
     fileSizeBytes: draft.fileSizeBytes,
     sha256: draft.sha256,
     mandatoryUpdate: draft.mandatoryUpdate,
+    internalReleaseMetadata: internalReleaseMetadata,
     history: filteredHistory
   };
 

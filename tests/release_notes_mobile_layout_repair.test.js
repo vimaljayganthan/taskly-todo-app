@@ -32,10 +32,10 @@ describe('Taskly — Release Notes & Updates Modal Mobile Layout Repair Suite', 
       );
     });
 
-    test('.modal-card-version defines 100dvh constraint and resets padding to 0', () => {
+    test('.modal-card-version defines 100dvh constraint with safe-area/OEM insets and resets padding to 0', () => {
       assert.match(
         STYLES_CSS,
-        /\.modal-card-version[\s\S]*?max-height:\s*min\(85vh,\s*calc\(100dvh\s*-\s*32px\s*-\s*env\(safe-area-inset-top,\s*0px\)\s*-\s*env\(safe-area-inset-bottom,\s*0px\)\)\)\s*!important/
+        /\.modal-card-version[\s\S]*?max-height:\s*calc\(100dvh\s*-\s*24px\s*-\s*env\(safe-area-inset-top,\s*0px\)\s*-\s*env\(safe-area-inset-bottom,\s*0px\)\s*-\s*var\(--oem-bottom-inset-extra,\s*0px\)\)\s*!important/
       );
       assert.match(
         STYLES_CSS,
