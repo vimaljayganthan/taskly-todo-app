@@ -26,7 +26,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   
-  <link rel="stylesheet" href="/styles.css?v=2.7.0">
+  <link rel="stylesheet" href="/styles.css?v=2.8.0">
 </head>
 <body class="onboarding-active">
 
@@ -1845,7 +1845,7 @@
             <div class="version-update-card" id="version-update-details-card" style="display: none;">
               <div class="version-update-head">
                 <div class="update-head-top-row">
-                  <span class="update-version-badge" id="version-update-meta">v2.7.0 • Build 20</span>
+                  <span class="update-version-badge" id="version-update-meta">v2.8.0 • Build 21</span>
                   <span class="update-release-date" id="version-update-date"></span>
                 </div>
                 <div class="update-title-row">
@@ -3212,48 +3212,33 @@
 
     </div> <!-- /.app-viewport -->
 
-  <!-- Pet-Themed Welcome & App Launch Animation Overlay (2.5s 5-Scene Sequence) -->
+  <!-- Pet-Themed Welcome & App Launch Animation Overlay (2.5s 5-Scene Soft 3D Clay Sequence) -->
   <div id="taskly-launch-animation" class="taskly-launch-overlay" role="status" aria-live="polite" aria-label="Taskly is getting ready" aria-hidden="true">
     <div class="taskly-launch-stage">
       <div class="taskly-launch-card" id="taskly-launch-card">
-        <!-- Scene 1: Welcome (0–500 ms) -->
+        <!-- Scene 1: Welcome to Taskly (0–500 ms) -->
         <div class="taskly-launch-scene taskly-scene-1" data-scene="1">
-          <img src="/assets/welcome/scene-1-welcome.webp" alt="Taskly cat peeking to welcome you" width="332" height="272" class="taskly-launch-img" decoding="async">
-          <span class="launch-accent launch-accent-sparkle launch-accent-s1-a" aria-hidden="true">✦</span>
-          <span class="launch-accent launch-accent-paw launch-accent-s1-b" aria-hidden="true">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="#F59B4C" aria-hidden="true">
-              <ellipse cx="12" cy="15.5" rx="4.2" ry="3.4"/>
-              <circle cx="6.8" cy="10.4" r="2"/>
-              <circle cx="10.2" cy="7.6" r="2.1"/>
-              <circle cx="14.3" cy="7.7" r="2.1"/>
-              <circle cx="17.5" cy="10.6" r="1.9"/>
-            </svg>
-          </span>
+          <img src="/assets/welcome/scene-1-welcome.webp" alt="Welcome to Taskly with the Taskly cat mascot waving beside your daily tasks" width="1024" height="1024" class="taskly-launch-img" decoding="async">
         </div>
 
-        <!-- Scene 2: Planning (500–1,000 ms) -->
+        <!-- Scene 2: Organize Your Tasks (500–1,000 ms) -->
         <div class="taskly-launch-scene taskly-scene-2" data-scene="2">
-          <img src="/assets/welcome/scene-2-planning.webp" alt="Taskly cat holding a task checklist" width="332" height="272" class="taskly-launch-img" decoding="async">
-          <span class="launch-accent launch-accent-check-pop" aria-hidden="true">✓</span>
+          <img src="/assets/welcome/scene-2-organize.webp" alt="Taskly cat organizing your daily checklist, calendar, and priorities" width="1024" height="1024" class="taskly-launch-img" decoding="async">
         </div>
 
-        <!-- Scene 3: Productivity (1,000–1,500 ms) -->
+        <!-- Scene 3: Stay Focused (1,000–1,500 ms) -->
         <div class="taskly-launch-scene taskly-scene-3" data-scene="3">
-          <img src="/assets/welcome/scene-3-productivity.webp" alt="Taskly cat wearing headphones working on a laptop" width="332" height="272" class="taskly-launch-img" decoding="async">
-          <span class="launch-accent launch-accent-bubble-ping" aria-hidden="true"></span>
+          <img src="/assets/welcome/scene-3-focus.webp" alt="Taskly cat wearing headphones working on a laptop with a Pomodoro focus timer" width="1024" height="1024" class="taskly-launch-img" decoding="async">
         </div>
 
-        <!-- Scene 4: Success (1,500–2,000 ms) -->
+        <!-- Scene 4: Tasks Completed (1,500–2,000 ms) -->
         <div class="taskly-launch-scene taskly-scene-4" data-scene="4">
-          <img src="/assets/welcome/scene-4-success.webp" alt="Taskly cat celebrating with both paws raised" width="332" height="272" class="taskly-launch-img" decoding="async">
-          <span class="launch-accent launch-accent-star launch-accent-s4-a" aria-hidden="true">✦</span>
-          <span class="launch-accent launch-accent-star launch-accent-s4-b" aria-hidden="true">✦</span>
-          <span class="launch-accent launch-accent-star launch-accent-s4-c" aria-hidden="true">✦</span>
+          <img src="/assets/welcome/scene-4-complete.webp" alt="Taskly cat celebrating completed tasks with green checkmarks and 100% progress" width="1024" height="1024" class="taskly-launch-img" decoding="async">
         </div>
 
         <!-- Scene 5: Ready (2,000–2,500 ms) -->
         <div class="taskly-launch-scene taskly-scene-5" data-scene="5">
-          <img src="/assets/welcome/scene-5-ready.webp" alt="Taskly is ready while the cat rests comfortably" width="332" height="272" class="taskly-launch-img" decoding="async">
+          <img src="/assets/welcome/scene-5-ready.webp" alt="Taskly is ready while the cat sleeps peacefully beside your completed daily checklist" width="1024" height="1024" class="taskly-launch-img" decoding="async">
         </div>
 
         <!-- Graceful Asset Failure Fallback -->
@@ -3272,12 +3257,12 @@
           <span class="taskly-launch-dot" data-dot="4"></span>
           <span class="taskly-launch-dot" data-dot="5"></span>
         </div>
-        <div class="taskly-launch-caption" id="taskly-launch-caption">Welcome back</div>
+        <div class="taskly-launch-caption" id="taskly-launch-caption">Welcome to Taskly</div>
       </div>
     </div>
   </div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=2.7.0"></script>
+  <script src="/app.js?v=2.8.0"></script>
 </body>
 </html>

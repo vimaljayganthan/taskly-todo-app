@@ -186,12 +186,12 @@ describe('Taskly — Pet-Themed Welcome & App Launch Animation Suite', () => {
   }
 
   describe('1. Visual Assets, Exact 5-Scene Sequence & Offline Precache', () => {
-    test('All 5 optimized WebP illustration assets exist on disk, are lightweight, and are precached in sw.js', () => {
+    test('All 5 high-resolution Soft 3D Clay WebP illustration assets exist on disk, are optimized, and are precached in sw.js', () => {
       const expectedFiles = [
         'scene-1-welcome.webp',
-        'scene-2-planning.webp',
-        'scene-3-productivity.webp',
-        'scene-4-success.webp',
+        'scene-2-organize.webp',
+        'scene-3-focus.webp',
+        'scene-4-complete.webp',
         'scene-5-ready.webp'
       ];
       let totalBytes = 0;
@@ -199,12 +199,12 @@ describe('Taskly — Pet-Themed Welcome & App Launch Animation Suite', () => {
         const fullPath = path.join(ROOT_DIR, 'public', 'assets', 'welcome', file);
         assert.ok(fs.existsSync(fullPath), `Asset must exist: ${file}`);
         const stat = fs.statSync(fullPath);
-        assert.ok(stat.size > 2000 && stat.size < 40000, `Asset ${file} must be optimized (${stat.size} bytes)`);
+        assert.ok(stat.size > 10000 && stat.size < 150000, `Asset ${file} must be optimized high-res WebP (${stat.size} bytes)`);
         totalBytes += stat.size;
         assert.ok(INDEX_HTML.includes(`/assets/welcome/${file}`), `index.html must reference ${file}`);
         assert.ok(SW_JS.includes(`/assets/welcome/${file}`), `sw.js must precache ${file} for offline launches`);
       });
-      assert.ok(totalBytes < 100000, `Combined 5-scene assets should stay ultra-lightweight (<100KB, got ${totalBytes})`);
+      assert.ok(totalBytes < 500000, `Combined 5-scene high-res WebP assets should stay compact (<500KB, got ${totalBytes})`);
     });
 
     test('CSS enforces seamless borderless full-viewport ivory canvas, zero card frame/shadow, safe-area insets, and prefers-reduced-motion', () => {
@@ -218,7 +218,7 @@ describe('Taskly — Pet-Themed Welcome & App Launch Animation Suite', () => {
       const cardMatch = STYLES_CSS.match(/\.taskly-launch-card\s*\{([^}]*)\}/);
       assert.ok(cardMatch, '.taskly-launch-card rule must exist');
       const cardBlock = cardMatch[1];
-      assert.match(cardBlock, /aspect-ratio:\s*332\s*\/\s*272/);
+      assert.match(cardBlock, /aspect-ratio:\s*1\s*\/\s*1/);
       assert.match(cardBlock, /border:\s*none/i, 'Animation container must have border: none');
       assert.match(cardBlock, /outline:\s*none/i, 'Animation container must have outline: none');
       assert.match(cardBlock, /box-shadow:\s*none/i, 'Animation container must have box-shadow: none');
@@ -251,16 +251,16 @@ describe('Taskly — Pet-Themed Welcome & App Launch Animation Suite', () => {
       assert.match(DEVICE_COMPAT_JAVA, /@PluginMethod[\s\S]*?public void consumeLaunchContext\(PluginCall call\)/);
     });
 
-    test('Animation defines exact 5-scene 2.5s choreography: Welcome -> Planning -> Productivity -> Success -> Ready', () => {
+    test('Animation defines exact 5-scene 2.5s choreography: Welcome -> Organize -> Focus -> Complete -> Ready', () => {
       assert.strictEqual(TasklyLaunchAnimation.TOTAL_DURATION_MS, 2500);
       assert.strictEqual(TasklyLaunchAnimation.SCENE_DURATION_MS, 500);
       assert.deepStrictEqual(
         TasklyLaunchAnimation.SCENES.map(s => [s.id, s.name, s.startMs]),
         [
           [1, 'Welcome', 0],
-          [2, 'Planning', 500],
-          [3, 'Productivity', 1000],
-          [4, 'Success', 1500],
+          [2, 'Organize', 500],
+          [3, 'Focus', 1000],
+          [4, 'Complete', 1500],
           [5, 'Ready', 2000]
         ]
       );

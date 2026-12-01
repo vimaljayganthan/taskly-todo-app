@@ -1,49 +1,95 @@
 {
-  "latestVersion": "2.7.0",
-  "versionCode": 200,
-  "displayBuild": "20",
-  "buildLabel": "Build 20",
-  "webVersion": "2.7.0",
-  "webVersionCode": 200,
-  "webDisplayBuild": "20",
-  "title": "Taskly v2.7.0 — Pet-Themed Welcome Animation & Seamless Launch",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.7.0-b20/taskly-v2.7.0.apk",
-  "releaseNotes": "Welcome back with Taskly's new borderless, pet-themed launch animation and smoother startup across Android and PWA.",
+  "latestVersion": "2.8.0",
+  "versionCode": 210,
+  "displayBuild": "21",
+  "buildLabel": "Build 21",
+  "webVersion": "2.8.0",
+  "webVersionCode": 210,
+  "webDisplayBuild": "21",
+  "title": "Taskly v2.8.0 — Soft 3D Clay Welcome Animation & Desktop Dashboard Polish",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.0-b21/taskly-v2.8.0.apk",
+  "releaseNotes": "Enjoy Taskly's new five-scene Soft 3D Clay welcome animation on login and fresh launches, plus a spacious, balanced two-column desktop dashboard layout.",
   "features": [
-    "New five-scene Taskly cat welcome animation that plays after login and when reopening the app.",
-    "Seamless, borderless full-screen warm ivory presentation matching Taskly's pet-themed design."
+    "Upgraded five-scene Soft 3D Clay cat welcome animation (Welcome, Organize, Focus, Complete, Ready) with seamless borderless ivory styling.",
+    "Redesigned desktop dashboard with a centered 1440px workspace, spacious task and summary column, and an aligned right sidebar."
   ],
   "improvements": [
-    "Smarter fresh-launch detection on Android and installed PWA so the welcome animation plays on cold launches without replaying on app resume, tab switches, or refreshes.",
-    "Faster session restoration before startup so your dashboard opens smoothly right after the animation finishes.",
-    "Full support for reduced-motion accessibility preferences and offline cached launches."
+    "Improved desktop productivity summary into a clean four-across metric row with Quick Capture, Pinned Quick Share, Smart Notes, Weekly Completion, and Quick Actions grouped cohesively.",
+    "Offline precaching of all five Soft 3D Clay welcome scenes for smooth launches without waiting on network requests."
   ],
   "fixes": [
-    "Prevented duplicate welcome triggers during Google sign-in and ensured expired sessions go straight to sign in."
+    "Fixed compressed desktop dashboard columns, vertical widget gaps, and stranded Quick Actions on wide Mac and desktop displays while preserving mobile and tablet layouts unchanged."
   ],
   "highlights": [
-    "New five-scene Taskly cat welcome animation that plays after login and when reopening the app.",
-    "Seamless, borderless full-screen warm ivory presentation matching Taskly's pet-themed design.",
-    "Smarter fresh-launch detection on Android and installed PWA without replaying on resume or navigation.",
-    "Full support for reduced-motion accessibility preferences and offline cached launches."
+    "Upgraded five-scene Soft 3D Clay cat welcome animation across Android, PWA, and Web.",
+    "Spacious centered 1440px two-column desktop dashboard layout with zero detached widgets.",
+    "Offline precaching for all five welcome scenes with full reduced-motion support.",
+    "Mobile and tablet layouts preserved without regressions."
   ],
   "releaseDate": "2026-12-01",
   "minimumSupportedVersion": "1.0.0",
-  "fileSize": "18.0 MB",
-  "fileSizeBytes": 18900764,
-  "sha256": "44c99a777a8c5d137dc50c2cfbc75a57876ff17003fc22816761aa8c99d5756a",
+  "fileSize": "18.3 MB",
+  "fileSizeBytes": 19211455,
+  "sha256": "6e953d24349586fb9fbd760df4b72ccf8b39c996ce148fe2ff4b7f76acbedb22",
   "mandatoryUpdate": false,
   "internalReleaseMetadata": {
     "packageId": "com.taskly.app",
-    "apkFileName": "taskly-v2.7.0.apk",
-    "fileSize": "18.0 MB",
-    "fileSizeBytes": 18900764,
-    "sha256": "44c99a777a8c5d137dc50c2cfbc75a57876ff17003fc22816761aa8c99d5756a",
+    "apkFileName": "taskly-v2.8.0.apk",
+    "fileSize": "18.3 MB",
+    "fileSizeBytes": 19211455,
+    "sha256": "6e953d24349586fb9fbd760df4b72ccf8b39c996ce148fe2ff4b7f76acbedb22",
     "signatureScheme": "APK Signature Scheme v2/v3",
     "minSdkVersion": "24",
     "targetSdkVersion": "36"
   },
   "history": [
+    {
+      "version": "2.8.0",
+      "versionName": "2.8.0",
+      "versionCode": 210,
+      "releaseDate": "2026-12-01",
+      "displayBuild": "21",
+      "buildLabel": "Build 21",
+      "title": "Taskly v2.8.0 — Soft 3D Clay Welcome Animation & Desktop Dashboard Polish",
+      "releaseNotes": "Enjoy Taskly's new five-scene Soft 3D Clay welcome animation on login and fresh launches, plus a spacious, balanced two-column desktop dashboard layout.",
+      "summary": "Enjoy Taskly's new five-scene Soft 3D Clay welcome animation on login and fresh launches, plus a spacious, balanced two-column desktop dashboard layout.",
+      "features": [
+        "Upgraded five-scene Soft 3D Clay cat welcome animation (Welcome, Organize, Focus, Complete, Ready) with seamless borderless ivory styling.",
+        "Redesigned desktop dashboard with a centered 1440px workspace, spacious task and summary column, and an aligned right sidebar."
+      ],
+      "improvements": [
+        "Improved desktop productivity summary into a clean four-across metric row with Quick Capture, Pinned Quick Share, Smart Notes, Weekly Completion, and Quick Actions grouped cohesively.",
+        "Offline precaching of all five Soft 3D Clay welcome scenes for smooth launches without waiting on network requests."
+      ],
+      "performance": [],
+      "fixes": [
+        "Fixed compressed desktop dashboard columns, vertical widget gaps, and stranded Quick Actions on wide Mac and desktop displays while preserving mobile and tablet layouts unchanged."
+      ],
+      "security": [],
+      "highlights": [
+        "Upgraded five-scene Soft 3D Clay cat welcome animation across Android, PWA, and Web.",
+        "Spacious centered 1440px two-column desktop dashboard layout with zero detached widgets.",
+        "Offline precaching for all five welcome scenes with full reduced-motion support.",
+        "Mobile and tablet layouts preserved without regressions."
+      ],
+      "apkFileName": "taskly-v2.8.0.apk",
+      "fileSize": "18.3 MB",
+      "fileSizeBytes": 19211455,
+      "sha256": "6e953d24349586fb9fbd760df4b72ccf8b39c996ce148fe2ff4b7f76acbedb22",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.0-b21/taskly-v2.8.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.8.0.apk",
+        "fileSize": "18.3 MB",
+        "fileSizeBytes": 19211455,
+        "sha256": "6e953d24349586fb9fbd760df4b72ccf8b39c996ce148fe2ff4b7f76acbedb22",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36"
+      }
+    },
     {
       "version": "2.7.0",
       "versionName": "2.7.0",

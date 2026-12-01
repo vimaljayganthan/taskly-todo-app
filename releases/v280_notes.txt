@@ -1,0 +1,16 @@
+# Taskly v2.8.0 (Build 21) — Soft 3D Clay Welcome Animation & Desktop Dashboard Polish
+
+## What's New
+- **Soft 3D Clay Welcome Animation:** Upgraded all five welcome and app launch scenes (Welcome, Organize, Focus, Complete, Ready) to cohesive Soft 3D Clay cat illustrations with seamless borderless ivory styling across Android, PWA, and Web.
+- **Desktop Dashboard Layout Polish:** Redesigned wide Mac and desktop viewports (`>= 1200px`) with a centered `1440px` two-column grid — giving Productivity Momentum (4-across metrics) and My Tasks generous primary space while grouping Quick Capture, Pinned Quick Share, Smart Notes Collection, Weekly Completion, and Quick Actions cohesively on the right.
+- **Offline Welcome Precaching & Reduced Motion:** All five Soft 3D Clay welcome scenes are precached by the Service Worker for smooth offline launches while preserving authentication guards, native Android cold-launch detection, and reduced-motion accessibility.
+- **Mobile & Tablet Preservation:** Phone and tablet layouts remain completely untouched with zero visual regressions.
+
+## Release Verification Details
+- **Version:** 2.8.0 (Build 21 / versionCode 210)
+- **Package ID:** `com.taskly.app`
+- **APK File Name:** `taskly-v2.8.0.apk`
+- **File Size:** 18.3 MB (19,211,455 bytes)
+- **SHA-256:** `6e953d24349586fb9fbd760df4b72ccf8b39c996ce148fe2ff4b7f76acbedb22`
+- **Minimum Android SDK:** 24 (Android 7.0+)
+- **Production Web & PWA URL:** https://taskly-todo-app-4z1c.vercel.app

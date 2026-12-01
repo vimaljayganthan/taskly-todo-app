@@ -1198,10 +1198,10 @@ const TasklyLaunchAnimation = {
   CURTAIN_WATCHDOG_MS: 3000,
 
   SCENES: [
-    { id: 1, name: 'Welcome', asset: '/assets/welcome/scene-1-welcome.webp', caption: 'Welcome back', startMs: 0 },
-    { id: 2, name: 'Planning', asset: '/assets/welcome/scene-2-planning.webp', caption: 'Organizing your day', startMs: 500 },
-    { id: 3, name: 'Productivity', asset: '/assets/welcome/scene-3-productivity.webp', caption: 'Getting things done', startMs: 1000 },
-    { id: 4, name: 'Success', asset: '/assets/welcome/scene-4-success.webp', caption: 'All set!', startMs: 1500 },
+    { id: 1, name: 'Welcome', asset: '/assets/welcome/scene-1-welcome.webp', caption: 'Welcome to Taskly', startMs: 0 },
+    { id: 2, name: 'Organize', asset: '/assets/welcome/scene-2-organize.webp', caption: 'Organize your tasks', startMs: 500 },
+    { id: 3, name: 'Focus', asset: '/assets/welcome/scene-3-focus.webp', caption: 'Stay focused', startMs: 1000 },
+    { id: 4, name: 'Complete', asset: '/assets/welcome/scene-4-complete.webp', caption: 'Tasks completed!', startMs: 1500 },
     { id: 5, name: 'Ready', asset: '/assets/welcome/scene-5-ready.webp', caption: 'Ready!', startMs: 2000 }
   ],
 
@@ -7986,11 +7986,11 @@ const TasklyUpdateManager = {
     localFallbackUrl: '/version-manifest.json',
     previewManifestUrl: '/preview-manifest.json',
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
-    fallbackVersionName: '2.7.0',
-    fallbackVersionCode: 200,
-    webVersionName: '2.7.0',
-    webVersionCode: 200,
-    webDisplayBuild: '20',
+    fallbackVersionName: '2.8.0',
+    fallbackVersionCode: 210,
+    webVersionName: '2.8.0',
+    webVersionCode: 210,
+    webDisplayBuild: '21',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     expectedPackageName: 'com.taskly.app',
@@ -7999,11 +7999,11 @@ const TasklyUpdateManager = {
   },
 
   state: {
-    installedVersionName: '2.7.0',
-    installedVersionCode: 200,
-    webVersionName: '2.7.0',
-    webVersionCode: 200,
-    webDisplayBuild: '20',
+    installedVersionName: '2.8.0',
+    installedVersionCode: 210,
+    webVersionName: '2.8.0',
+    webVersionCode: 210,
+    webDisplayBuild: '21',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     isNative: false,
@@ -8496,11 +8496,44 @@ const TasklyUpdateManager = {
     ]
   },
 
+  // Locally bundled clean Build 21 release entry
+  build21Release: {
+    version: '2.8.0',
+    versionName: '2.8.0',
+    versionCode: 210,
+    displayBuild: '21',
+    buildLabel: 'Build 21',
+    releaseDate: '2026-12-01',
+    title: 'Taskly v2.8.0 — Soft 3D Clay Welcome Animation & Desktop Dashboard Polish',
+    releaseNotes: 'Enjoy Taskly\'s new five-scene Soft 3D Clay welcome animation on login and fresh launches, plus a spacious, balanced two-column desktop dashboard layout.',
+    summary: 'Enjoy Taskly\'s new five-scene Soft 3D Clay welcome animation on login and fresh launches, plus a spacious, balanced two-column desktop dashboard layout.',
+    features: [
+      'Upgraded five-scene Soft 3D Clay cat welcome animation (Welcome, Organize, Focus, Complete, Ready) with seamless borderless ivory styling.',
+      'Redesigned desktop dashboard with a centered 1440px workspace, spacious task and summary column, and an aligned right sidebar.'
+    ],
+    improvements: [
+      'Improved desktop productivity summary into a clean four-across metric row with Quick Capture, Pinned Quick Share, Smart Notes, Weekly Completion, and Quick Actions grouped cohesively.',
+      'Offline precaching of all five Soft 3D Clay welcome scenes for smooth launches without waiting on network requests.'
+    ],
+    performance: [],
+    fixes: [
+      'Fixed compressed desktop dashboard columns, vertical widget gaps, and stranded Quick Actions on wide Mac and desktop displays while preserving mobile and tablet layouts unchanged.'
+    ],
+    security: [],
+    highlights: [
+      'Upgraded five-scene Soft 3D Clay cat welcome animation across Android, PWA, and Web.',
+      'Spacious centered 1440px two-column desktop dashboard layout with zero detached widgets.',
+      'Offline precaching for all five welcome scenes with full reduced-motion support.',
+      'Mobile and tablet layouts preserved without regressions.'
+    ]
+  },
+
   formatBuildNumber(code, rel) {
     if (rel && (rel.webDisplayBuild || rel.displayBuild || rel.buildLabel)) {
       return String(rel.webDisplayBuild || rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, ''));
     }
     const num = parseInt(code, 10);
+    if (num === 210) return '21';
     if (num === 200) return '20';
     if (num === 190) return '19';
     if (num === 180) return '18';
@@ -9104,6 +9137,12 @@ const TasklyUpdateManager = {
       const exists = list.some(r => parseInt(r.versionCode, 10) === 200);
       if (!exists) {
         list = [this.build20Release, ...list];
+      }
+    }
+    if (installedCode >= 210 && this.build21Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 210);
+      if (!exists) {
+        list = [this.build21Release, ...list];
       }
     }
 

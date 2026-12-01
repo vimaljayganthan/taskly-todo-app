@@ -139,13 +139,13 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
   // 1. Official Build Identity & Version Metadata
   // --------------------------------------------------------------------------
   describe('1. Official Build Identity & Version Configuration', () => {
-    test('package.json specifies version 2.7.0 (or 2.6.0, 2.4.0)', () => {
-      assert.ok(['2.4.0', '2.6.0', '2.7.0'].includes(PACKAGE_JSON.version), `Unexpected package.json version: ${PACKAGE_JSON.version}`);
+    test('package.json specifies version 2.8.0 (or 2.7.0, 2.6.0, 2.4.0)', () => {
+      assert.ok(['2.4.0', '2.6.0', '2.7.0', '2.8.0'].includes(PACKAGE_JSON.version), `Unexpected package.json version: ${PACKAGE_JSON.version}`);
     });
 
-    test('android/app/build.gradle configures versionCode 200 (or 190, 180, 160) and versionName "2.7.0" (or "2.6.0", "2.5.0", "2.4.0")', () => {
-      assert.match(BUILD_GRADLE, /versionCode\s+(?:160|180|190|200)\b/);
-      assert.match(BUILD_GRADLE, /versionName\s+["'](?:2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0)["']/);
+    test('android/app/build.gradle configures versionCode 210 (or 200, 190, 180, 160) and versionName "2.8.0" (or "2.7.0", "2.6.0", "2.5.0", "2.4.0")', () => {
+      assert.match(BUILD_GRADLE, /versionCode\s+(?:160|180|190|200|210)\b/);
+      assert.match(BUILD_GRADLE, /versionName\s+["'](?:2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0)["']/);
       assert.match(BUILD_GRADLE, /applicationId\s+["']com\.taskly\.app["']/);
     });
 
@@ -183,9 +183,9 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
   // 2. Release History Preservation (Append-Only)
   // --------------------------------------------------------------------------
   describe('2. Permanent Release History Preservation (Append-Only)', () => {
-    test('Manifest contains 20 published releases ordered strictly descending by versionCode', () => {
-      assert.strictEqual(PROD_MANIFEST.history.length, 20);
-      const expectedCodes = [200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
+    test('Manifest contains 21 published releases ordered strictly descending by versionCode', () => {
+      assert.strictEqual(PROD_MANIFEST.history.length, 21);
+      const expectedCodes = [210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
       const actualCodes = PROD_MANIFEST.history.map(r => r.versionCode);
       assert.deepStrictEqual(actualCodes, expectedCodes);
     });
@@ -214,7 +214,7 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
       const select = getMockElement('select-whats-new-version');
       updateMgr.populateWhatsNewVersionSelect();
 
-      assert.strictEqual(select.children.length, 20);
+      assert.strictEqual(select.children.length, 21);
       const b16Option = select.children.find(o => o.value === '160');
       assert.ok(b16Option);
       assert.strictEqual(b16Option.textContent, 'v2.4.0 (Build 16) — The BIRTHDAY Update 🎂');
@@ -424,12 +424,12 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
       updateMgr.renderUI();
 
       const history = updateMgr.getReleaseHistory();
-      assert.strictEqual(history.length, 20);
+      assert.strictEqual(history.length, 21);
       const b16 = history.find(h => h.versionCode === 160);
       assert.ok(b16);
 
       const historyList = getMockElement('version-history-list');
-      assert.strictEqual(historyList.children.length, 20);
+      assert.strictEqual(historyList.children.length, 21);
 
       const b16Item = historyList.children.find(c => c.textContent && c.textContent.includes('v2.4.0 (Build 16)'));
       assert.ok(b16Item);
