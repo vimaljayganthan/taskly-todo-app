@@ -54,6 +54,49 @@ public class DeviceCompatPlugin extends Plugin {
     }
 
     /**
+     * Report native Android launch lifecycle metadata so the web layer can reliably
+     * distinguish a genuine cold/fresh launch (process termination, force-stop, or
+     * task-swipe relaunch) from background resume, WebView reload, or state restore.
+     */
+    @PluginMethod
+    public void getLaunchContext(PluginCall call) {
+        try {
+            MainActivity.LaunchInfo info = MainActivity.getLaunchInfo();
+            JSObject ret = new JSObject();
+            ret.put("launchId", info.launchId);
+            ret.put("pid", info.pid);
+            ret.put("launchTimestampMs", info.launchTimestampMs);
+            ret.put("isColdLaunch", info.isColdLaunch);
+            ret.put("consumed", info.consumed);
+            ret.put("sequence", info.sequence);
+            ret.put("platform", "android");
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to retrieve native launch context: " + e.getMessage(), e);
+        }
+    }
+
+    /**
+     * Mark the current native Android launch ID as consumed once the welcome
+     * animation has played (or been skipped for reduced motion / login flow)
+     * so reloads or resumes within the same launch never replay it.
+     */
+    @PluginMethod
+    public void consumeLaunchContext(PluginCall call) {
+        try {
+            String launchId = call.getString("launchId");
+            boolean consumed = MainActivity.markLaunchConsumed(launchId);
+            MainActivity.LaunchInfo info = MainActivity.getLaunchInfo();
+            JSObject ret = new JSObject();
+            ret.put("consumed", consumed);
+            ret.put("launchId", info.launchId);
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Failed to consume native launch context: " + e.getMessage(), e);
+        }
+    }
+
+    /**
      * Launch an external browser intent for OAuth authentication.
      */
     @PluginMethod

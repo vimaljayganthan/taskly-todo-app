@@ -15456,6 +15456,398 @@ body:not(.platform-android-native) #modal-update-announcement {
   display: none !important;
 }
 
+/* ==========================================================================
+   Taskly Pet-Themed Welcome & App Launch Animation (5-Scene 2.5s Sequence)
+   ========================================================================== */
+
+.taskly-launch-overlay {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 100dvh;
+  margin: 0;
+  z-index: 9999;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: #FFFAF5;
+  color: #5C3418;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: max(20px, env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px)) max(20px, calc(env(safe-area-inset-bottom, 0px) + var(--oem-bottom-inset-extra, 0px))) max(16px, env(safe-area-inset-left, 0px));
+  box-sizing: border-box;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  overflow: hidden;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.taskly-launch-overlay.is-preparing {
+  display: flex;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.taskly-launch-overlay.is-preparing .taskly-launch-stage {
+  opacity: 0;
+}
+
+.taskly-launch-overlay.active {
+  display: flex;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.taskly-launch-overlay.active .taskly-launch-stage {
+  opacity: 1;
+}
+
+.taskly-launch-overlay.is-exiting {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.taskly-launch-stage {
+  width: 100%;
+  max-width: 420px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: 0;
+  transition: opacity 160ms ease-out;
+}
+
+.taskly-launch-card {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 332 / 272;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  overflow: visible;
+}
+
+.taskly-launch-scene {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: 0;
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+
+.taskly-launch-scene.is-active {
+  opacity: 1;
+  visibility: visible;
+  z-index: 2;
+}
+
+.taskly-launch-scene.is-previous {
+  opacity: 0;
+  visibility: visible;
+  z-index: 1;
+}
+
+.taskly-launch-img {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+  border-radius: 0;
+  will-change: transform;
+  /* Softly feather only the outermost illustration edges into the full-viewport #FFFAF5 canvas */
+  -webkit-mask-image:
+    linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 4%, #000 91%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(to right, transparent 0%, #000 7%, #000 93%, transparent 100%),
+    linear-gradient(to bottom, transparent 0%, #000 4%, #000 91%, transparent 100%);
+  mask-composite: intersect;
+}
+
+/* Scene-Specific Micro-Animations */
+@keyframes tasklyWelcomePeek {
+  0% { transform: translateY(14px) scale(0.985); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes tasklyPlanningLift {
+  0% { transform: translateY(10px) scale(0.99); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes tasklyTypingBob {
+  0%, 100% { transform: translateY(0); }
+  25% { transform: translateY(-2.5px); }
+  50% { transform: translateY(0.5px); }
+  75% { transform: translateY(-2px); }
+}
+
+@keyframes tasklySuccessBounce {
+  0% { transform: translateY(6px) scale(0.96); }
+  55% { transform: translateY(-3px) scale(1.02); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+@keyframes tasklyReadySettle {
+  0% { transform: scale(0.985); }
+  100% { transform: scale(1); }
+}
+
+@keyframes tasklySparkleFloat {
+  0% { opacity: 0; transform: translateY(6px) scale(0.7); }
+  50% { opacity: 0.95; transform: translateY(-2px) scale(1.1); }
+  100% { opacity: 0.65; transform: translateY(-4px) scale(0.95); }
+}
+
+@keyframes tasklyCheckBounce {
+  0% { opacity: 0; transform: scale(0.5); }
+  55% { opacity: 1; transform: scale(1.2); }
+  100% { opacity: 0; transform: scale(1); }
+}
+
+@keyframes tasklyBubblePulse {
+  0% { opacity: 0.65; transform: scale(0.85); }
+  70% { opacity: 0.25; transform: scale(1.22); }
+  100% { opacity: 0; transform: scale(1.3); }
+}
+
+.taskly-scene-1.is-active .taskly-launch-img {
+  animation: tasklyWelcomePeek 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.taskly-scene-2.is-active .taskly-launch-img {
+  animation: tasklyPlanningLift 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.taskly-scene-3.is-active .taskly-launch-img {
+  animation: tasklyTypingBob 460ms ease-in-out forwards;
+}
+
+.taskly-scene-4.is-active .taskly-launch-img {
+  animation: tasklySuccessBounce 440ms cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.taskly-scene-5.is-active .taskly-launch-img {
+  animation: tasklyReadySettle 400ms ease-out forwards;
+}
+
+/* Subtle Decorative Accents */
+.launch-accent {
+  position: absolute;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.launch-accent-s1-a {
+  left: 16%;
+  top: 46%;
+  font-size: 16px;
+  color: #F49342;
+}
+
+.launch-accent-s1-b {
+  right: 11%;
+  top: 30%;
+  font-size: 14px;
+  opacity: 0;
+}
+
+.taskly-scene-1.is-active .launch-accent-s1-a {
+  animation: tasklySparkleFloat 460ms ease-out 60ms forwards;
+}
+
+.taskly-scene-1.is-active .launch-accent-s1-b {
+  animation: tasklySparkleFloat 460ms ease-out 140ms forwards;
+}
+
+.launch-accent-check-pop {
+  left: 46%;
+  top: 72%;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(244, 147, 66, 0.18);
+  color: #E07A22;
+  font-size: 13px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.taskly-scene-2.is-active .launch-accent-check-pop {
+  animation: tasklyCheckBounce 440ms cubic-bezier(0.34, 1.56, 0.64, 1) 80ms forwards;
+}
+
+.launch-accent-bubble-ping {
+  right: 13%;
+  top: 39%;
+  width: 58px;
+  height: 44px;
+  border-radius: 16px;
+  border: 2px solid rgba(244, 147, 66, 0.45);
+}
+
+.taskly-scene-3.is-active .launch-accent-bubble-ping {
+  animation: tasklyBubblePulse 460ms ease-out 60ms forwards;
+}
+
+.launch-accent-star {
+  font-size: 14px;
+  color: #F5B82E;
+}
+
+.launch-accent-s4-a { left: 16%; top: 53%; }
+.launch-accent-s4-b { right: 17%; top: 52%; }
+.launch-accent-s4-c { left: 50%; top: 31%; transform: translateX(-50%); }
+
+.taskly-scene-4.is-active .launch-accent-s4-a {
+  animation: tasklySparkleFloat 440ms ease-out 40ms forwards;
+}
+
+.taskly-scene-4.is-active .launch-accent-s4-b {
+  animation: tasklySparkleFloat 440ms ease-out 110ms forwards;
+}
+
+.taskly-scene-4.is-active .launch-accent-s4-c {
+  animation: tasklySparkleFloat 440ms ease-out 160ms forwards;
+}
+
+/* Graceful Fallback if Scene Assets Fail to Load */
+.taskly-launch-fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background: #FFFAF5;
+  z-index: 3;
+}
+
+.taskly-launch-fallback-brand {
+  font-size: 2rem;
+  font-weight: 800;
+  color: #5C3418;
+  letter-spacing: -0.02em;
+  border-bottom: 4px solid #F49342;
+  padding-bottom: 4px;
+}
+
+.taskly-launch-fallback-pill {
+  padding: 6px 16px;
+  border-radius: 9999px;
+  background: #EAF6E4;
+  color: #3D7A2A;
+  font-weight: 700;
+  font-size: 0.9375rem;
+}
+
+/* Footer Dots & Caption */
+.taskly-launch-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.taskly-launch-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.taskly-launch-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: rgba(244, 147, 66, 0.28);
+  transition: width 220ms ease, background-color 220ms ease;
+}
+
+.taskly-launch-dot.is-complete {
+  background: rgba(244, 147, 66, 0.65);
+}
+
+.taskly-launch-dot.is-active {
+  width: 20px;
+  background: #F49342;
+}
+
+.taskly-launch-caption {
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: #6B3E20;
+  letter-spacing: 0.01em;
+  min-height: 1.25em;
+  text-align: center;
+}
+
+/* Responsive Adjustments (Compact Mobile, Tablet, Desktop, Landscape) */
+@media (max-width: 360px) {
+  .taskly-launch-stage {
+    max-width: 300px;
+    gap: 14px;
+  }
+}
+
+@media (min-width: 768px) {
+  .taskly-launch-stage {
+    max-width: 460px;
+    gap: 20px;
+  }
+}
+
+@media (max-height: 480px) {
+  .taskly-launch-stage {
+    max-width: min(300px, 58vw);
+    gap: 10px;
+  }
+
+  .taskly-launch-caption {
+    font-size: 0.8125rem;
+  }
+}
+
+/* Reduced-Motion Accessibility Support */
+@media (prefers-reduced-motion: reduce) {
+  .taskly-launch-overlay,
+  .taskly-launch-scene,
+  .taskly-launch-dot {
+    transition: none !important;
+  }
+
+  .taskly-launch-scene.is-active .taskly-launch-img,
+  .taskly-launch-scene.is-active .launch-accent {
+    animation: none !important;
+  }
+}
+
 
 
 

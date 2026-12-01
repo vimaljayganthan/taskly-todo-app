@@ -1,47 +1,97 @@
 {
-  "latestVersion": "2.6.0",
-  "versionCode": 190,
-  "displayBuild": "19",
-  "buildLabel": "Build 19",
-  "webVersion": "2.6.0",
-  "webVersionCode": 190,
-  "webDisplayBuild": "19",
-  "title": "Taskly v2.6.0 — Cleaner Update Screen & Mobile Layout Polish",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.6.0-b19/taskly-v2.6.0.apk",
-  "releaseNotes": "A cleaner, more readable updates experience with improved scrolling and layout on mobile.",
+  "latestVersion": "2.7.0",
+  "versionCode": 200,
+  "displayBuild": "20",
+  "buildLabel": "Build 20",
+  "webVersion": "2.7.0",
+  "webVersionCode": 200,
+  "webDisplayBuild": "20",
+  "title": "Taskly v2.7.0 — Pet-Themed Welcome Animation & Seamless Launch",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.7.0-b20/taskly-v2.7.0.apk",
+  "releaseNotes": "Welcome back with Taskly's new borderless, pet-themed launch animation and smoother startup across Android and PWA.",
   "features": [
-    "Redesigned App Version & Updates screen with clearer version details and release highlights."
+    "New five-scene Taskly cat welcome animation that plays after login and when reopening the app.",
+    "Seamless, borderless full-screen warm ivory presentation matching Taskly's pet-themed design."
   ],
   "improvements": [
-    "Cleaner, easier-to-read release notes without technical clutter.",
-    "Improved vertical scrolling and spacing across compact phones and landscape screens."
+    "Smarter fresh-launch detection on Android and installed PWA so the welcome animation plays on cold launches without replaying on app resume, tab switches, or refreshes.",
+    "Faster session restoration before startup so your dashboard opens smoothly right after the animation finishes.",
+    "Full support for reduced-motion accessibility preferences and offline cached launches."
   ],
   "fixes": [
-    "Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android."
+    "Prevented duplicate welcome triggers during Google sign-in and ensured expired sessions go straight to sign in."
   ],
   "highlights": [
-    "Redesigned App Version & Updates screen with clearer version details and release highlights.",
-    "Cleaner, easier-to-read release notes without technical clutter.",
-    "Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android.",
-    "Improved vertical scrolling and spacing across compact phones and landscape screens."
+    "New five-scene Taskly cat welcome animation that plays after login and when reopening the app.",
+    "Seamless, borderless full-screen warm ivory presentation matching Taskly's pet-themed design.",
+    "Smarter fresh-launch detection on Android and installed PWA without replaying on resume or navigation.",
+    "Full support for reduced-motion accessibility preferences and offline cached launches."
   ],
   "releaseDate": "2026-12-01",
   "minimumSupportedVersion": "1.0.0",
   "fileSize": "18.0 MB",
-  "fileSizeBytes": 18835964,
-  "sha256": "1fdb13c73bb8f0fd82619fdbdc17de78bb95d8b9c7d99d9f65a9313e3317a334",
+  "fileSizeBytes": 18900764,
+  "sha256": "44c99a777a8c5d137dc50c2cfbc75a57876ff17003fc22816761aa8c99d5756a",
   "mandatoryUpdate": false,
   "internalReleaseMetadata": {
     "packageId": "com.taskly.app",
-    "apkFileName": "taskly-v2.6.0.apk",
+    "apkFileName": "taskly-v2.7.0.apk",
     "fileSize": "18.0 MB",
-    "fileSizeBytes": 18835964,
-    "sha256": "1fdb13c73bb8f0fd82619fdbdc17de78bb95d8b9c7d99d9f65a9313e3317a334",
+    "fileSizeBytes": 18900764,
+    "sha256": "44c99a777a8c5d137dc50c2cfbc75a57876ff17003fc22816761aa8c99d5756a",
     "signatureScheme": "APK Signature Scheme v2/v3",
     "minSdkVersion": "24",
-    "targetSdkVersion": "34"
+    "targetSdkVersion": "36"
   },
   "history": [
+    {
+      "version": "2.7.0",
+      "versionName": "2.7.0",
+      "versionCode": 200,
+      "releaseDate": "2026-12-01",
+      "displayBuild": "20",
+      "buildLabel": "Build 20",
+      "title": "Taskly v2.7.0 — Pet-Themed Welcome Animation & Seamless Launch",
+      "releaseNotes": "Welcome back with Taskly's new borderless, pet-themed launch animation and smoother startup across Android and PWA.",
+      "summary": "Welcome back with Taskly's new borderless, pet-themed launch animation and smoother startup across Android and PWA.",
+      "features": [
+        "New five-scene Taskly cat welcome animation that plays after login and when reopening the app.",
+        "Seamless, borderless full-screen warm ivory presentation matching Taskly's pet-themed design."
+      ],
+      "improvements": [
+        "Smarter fresh-launch detection on Android and installed PWA so the welcome animation plays on cold launches without replaying on app resume, tab switches, or refreshes.",
+        "Faster session restoration before startup so your dashboard opens smoothly right after the animation finishes.",
+        "Full support for reduced-motion accessibility preferences and offline cached launches."
+      ],
+      "performance": [],
+      "fixes": [
+        "Prevented duplicate welcome triggers during Google sign-in and ensured expired sessions go straight to sign in."
+      ],
+      "security": [],
+      "highlights": [
+        "New five-scene Taskly cat welcome animation that plays after login and when reopening the app.",
+        "Seamless, borderless full-screen warm ivory presentation matching Taskly's pet-themed design.",
+        "Smarter fresh-launch detection on Android and installed PWA without replaying on resume or navigation.",
+        "Full support for reduced-motion accessibility preferences and offline cached launches."
+      ],
+      "apkFileName": "taskly-v2.7.0.apk",
+      "fileSize": "18.0 MB",
+      "fileSizeBytes": 18900764,
+      "sha256": "44c99a777a8c5d137dc50c2cfbc75a57876ff17003fc22816761aa8c99d5756a",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.7.0-b20/taskly-v2.7.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.7.0.apk",
+        "fileSize": "18.0 MB",
+        "fileSizeBytes": 18900764,
+        "sha256": "44c99a777a8c5d137dc50c2cfbc75a57876ff17003fc22816761aa8c99d5756a",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36"
+      }
+    },
     {
       "version": "2.6.0",
       "versionName": "2.6.0",

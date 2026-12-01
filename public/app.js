@@ -876,6 +876,9 @@ async function handleAuthDeepLink(rawUrl) {
           setOnboardingCompleted(true, true);
           if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
           showMainFlow('home');
+          if (typeof TasklyLaunchAnimation !== 'undefined') {
+            TasklyLaunchAnimation.play({ reason: 'oauth_login' });
+          }
           return;
         } else if (error) {
           console.warn('[Supabase PKCE Auth Exchange Error]:', error.message);
@@ -965,6 +968,9 @@ async function handleAuthDeepLink(rawUrl) {
           setOnboardingCompleted(true, true);
           if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
           showMainFlow('home');
+          if (typeof TasklyLaunchAnimation !== 'undefined') {
+            TasklyLaunchAnimation.play({ reason: 'oauth_login' });
+          }
           return;
         }
       }
@@ -1117,6 +1123,9 @@ function syncAuthSession(session) {
 }
 
 function syncAuthSignOut() {
+  if (typeof TasklyLaunchAnimation !== 'undefined') {
+    TasklyLaunchAnimation.resetForSignOut();
+  }
   const previousUserId = state.user?.id;
   state.userToken = null;
   state.isPreviewSession = false;
@@ -1177,38 +1186,604 @@ function formatDateFriendly(dateStr) {
 }
 
 // ==========================================================================
+// Pet-Themed Welcome & App Launch Animation Controller (2.5s 5-Scene Sequence)
+// ==========================================================================
+const TasklyLaunchAnimation = {
+  SESSION_ACTIVE_KEY: 'taskly_launch_session_active',
+  LAST_CONSUMED_NATIVE_LAUNCH_KEY: 'taskly_last_consumed_native_launch_id',
+  SCENE_DURATION_MS: 500,
+  TOTAL_DURATION_MS: 2500,
+  FADE_OUT_MS: 260,
+  WATCHDOG_TIMEOUT_MS: 3400,
+  CURTAIN_WATCHDOG_MS: 3000,
+
+  SCENES: [
+    { id: 1, name: 'Welcome', asset: '/assets/welcome/scene-1-welcome.webp', caption: 'Welcome back', startMs: 0 },
+    { id: 2, name: 'Planning', asset: '/assets/welcome/scene-2-planning.webp', caption: 'Organizing your day', startMs: 500 },
+    { id: 3, name: 'Productivity', asset: '/assets/welcome/scene-3-productivity.webp', caption: 'Getting things done', startMs: 1000 },
+    { id: 4, name: 'Success', asset: '/assets/welcome/scene-4-success.webp', caption: 'All set!', startMs: 1500 },
+    { id: 5, name: 'Ready', asset: '/assets/welcome/scene-5-ready.webp', caption: 'Ready!', startMs: 2000 }
+  ],
+
+  state: {
+    isPlaying: false,
+    isPreparing: false,
+    hasPlayedInCurrentRuntime: false,
+    isFreshLaunchSession: false,
+    launchEvaluated: false,
+    launchSource: null,
+    nativeLaunchId: null,
+    wasBackgrounded: false,
+    lastResumeAt: 0,
+    lifecycleBound: false,
+    currentScene: 0,
+    lastReason: null,
+    timers: [],
+    curtainTimer: null,
+    preloaded: false,
+    failedAssets: new Set(),
+    activePromise: null,
+    _resolveActive: null,
+    _onComplete: null
+  },
+
+  preloadAssets() {
+    if (this.state.preloaded) return;
+    this.state.preloaded = true;
+    if (typeof Image !== 'function') return;
+    this.SCENES.forEach((scene) => {
+      try {
+        const img = new Image();
+        img.decoding = 'async';
+        img.onerror = () => {
+          this.state.failedAssets.add(scene.id);
+        };
+        img.src = scene.asset;
+      } catch (_) {}
+    });
+  },
+
+  prefersReducedMotion() {
+    try {
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+      }
+    } catch (_) {}
+    return false;
+  },
+
+  getNavigationType() {
+    try {
+      if (typeof performance !== 'undefined') {
+        if (typeof performance.getEntriesByType === 'function') {
+          const entries = performance.getEntriesByType('navigation');
+          if (entries && entries.length > 0 && entries[0].type) {
+            return String(entries[0].type);
+          }
+        }
+        if (performance.navigation && performance.navigation.type === 1) {
+          return 'reload';
+        }
+        if (performance.navigation && performance.navigation.type === 2) {
+          return 'back_forward';
+        }
+      }
+    } catch (_) {}
+    return 'navigate';
+  },
+
+  /**
+   * Synchronous Web/PWA fresh-launch heuristic (closed & reopened PWA/tab vs browser refresh).
+   */
+  evaluateFreshLaunch() {
+    if (this.state.launchEvaluated) {
+      return this.state.isFreshLaunchSession;
+    }
+    this.state.launchEvaluated = true;
+
+    let wasSessionActive = false;
+    try {
+      if (typeof sessionStorage !== 'undefined') {
+        wasSessionActive = sessionStorage.getItem(this.SESSION_ACTIVE_KEY) === '1';
+        sessionStorage.setItem(this.SESSION_ACTIVE_KEY, '1');
+      }
+    } catch (_) {}
+
+    const navType = this.getNavigationType();
+    const isReloadOrHistory = (navType === 'reload' || navType === 'back_forward');
+    this.state.launchSource = 'web_pwa';
+    this.state.isFreshLaunchSession = (!wasSessionActive && !isReloadOrHistory);
+    return this.state.isFreshLaunchSession;
+  },
+
+  /**
+   * Authoritative async launch evaluation:
+   * - On native Android (Capacitor), queries DeviceCompat.getLaunchContext() backed by
+   *   MainActivity.onCreate(savedInstanceState == null) and Process.myPid() to reliably
+   *   distinguish a genuine cold/fresh launch (termination, force-stop, or Recents swipe)
+   *   from background resume, WebView reload, or OS state restoration.
+   * - On PWA / Web (or when native plugin is unavailable), uses sessionStorage + Navigation API.
+   */
+  async evaluateLaunchContext() {
+    if (this.state.launchEvaluated) {
+      return this.state.isFreshLaunchSession;
+    }
+
+    const nativePlugin = (
+      typeof window !== 'undefined' &&
+      isNativeApp() &&
+      window.Capacitor?.Plugins?.DeviceCompat
+    ) ? window.Capacitor.Plugins.DeviceCompat : null;
+
+    if (nativePlugin && typeof nativePlugin.getLaunchContext === 'function') {
+      try {
+        const ctx = await nativePlugin.getLaunchContext();
+        if (ctx && typeof ctx === 'object' && ctx.launchId) {
+          this.state.launchEvaluated = true;
+          this.state.launchSource = 'native_android';
+          this.state.nativeLaunchId = String(ctx.launchId);
+
+          let alreadyConsumedLocally = false;
+          try {
+            if (typeof localStorage !== 'undefined') {
+              alreadyConsumedLocally = localStorage.getItem(this.LAST_CONSUMED_NATIVE_LAUNCH_KEY) === this.state.nativeLaunchId;
+            }
+          } catch (_) {}
+
+          // Mark sessionStorage active too so any secondary web check stays aligned
+          try {
+            if (typeof sessionStorage !== 'undefined') {
+              sessionStorage.setItem(this.SESSION_ACTIVE_KEY, '1');
+            }
+          } catch (_) {}
+
+          const isGenuineColdLaunch = Boolean(
+            ctx.isColdLaunch === true &&
+            ctx.consumed !== true &&
+            !alreadyConsumedLocally
+          );
+          this.state.isFreshLaunchSession = isGenuineColdLaunch;
+          return isGenuineColdLaunch;
+        }
+      } catch (err) {
+        console.warn('[TasklyLaunchAnimation] Native getLaunchContext fallback:', err?.message || err);
+      }
+    }
+
+    return this.evaluateFreshLaunch();
+  },
+
+  _consumeNativeLaunch() {
+    const launchId = this.state.nativeLaunchId;
+    if (!launchId) return;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(this.LAST_CONSUMED_NATIVE_LAUNCH_KEY, launchId);
+      }
+    } catch (_) {}
+    try {
+      const nativePlugin = (typeof window !== 'undefined') ? window.Capacitor?.Plugins?.DeviceCompat : null;
+      if (nativePlugin && typeof nativePlugin.consumeLaunchContext === 'function') {
+        Promise.resolve(nativePlugin.consumeLaunchContext({ launchId })).catch(() => {});
+      }
+    } catch (_) {}
+  },
+
+  /**
+   * Bind native Android appStateChange and browser visibilitychange listeners
+   * to explicitly track background/foreground transitions without ever replaying.
+   */
+  bindLifecycleListeners() {
+    if (this.state.lifecycleBound) return;
+    this.state.lifecycleBound = true;
+
+    try {
+      const CapApp = (typeof window !== 'undefined') ? window.Capacitor?.Plugins?.App : null;
+      if (CapApp && typeof CapApp.addListener === 'function') {
+        CapApp.addListener('appStateChange', (appState) => {
+          if (appState && appState.isActive === false) {
+            this.state.wasBackgrounded = true;
+          } else if (appState && appState.isActive === true) {
+            this.state.lastResumeAt = Date.now();
+            // Background -> foreground resume must NEVER trigger launch animation
+          }
+        });
+      }
+    } catch (_) {}
+
+    try {
+      if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'hidden') {
+            this.state.wasBackgrounded = true;
+          } else if (document.visibilityState === 'visible') {
+            this.state.lastResumeAt = Date.now();
+          }
+        });
+      }
+    } catch (_) {}
+  },
+
+  /**
+   * Hold a seamless warm ivory full-screen curtain during cold-launch auth restoration
+   * so the dashboard never flickers before the welcome sequence starts.
+   */
+  prepareLaunchCurtain() {
+    if (this.state.isPlaying || this.state.hasPlayedInCurrentRuntime || this.prefersReducedMotion()) {
+      return false;
+    }
+    const elements = this._getOverlayElements();
+    if (!elements) return false;
+    const { overlay } = elements;
+    this.state.isPreparing = true;
+    overlay.classList.remove('is-exiting');
+    overlay.classList.add('is-preparing');
+    if (typeof overlay.setAttribute === 'function') {
+      overlay.setAttribute('aria-hidden', 'false');
+    }
+    if (this.state.curtainTimer) {
+      clearTimeout(this.state.curtainTimer);
+    }
+    this.state.curtainTimer = setTimeout(() => {
+      if (this.state.isPreparing && !this.state.isPlaying) {
+        this.releaseLaunchCurtain();
+      }
+    }, this.CURTAIN_WATCHDOG_MS);
+    return true;
+  },
+
+  releaseLaunchCurtain() {
+    if (this.state.curtainTimer) {
+      clearTimeout(this.state.curtainTimer);
+      this.state.curtainTimer = null;
+    }
+    if (!this.state.isPreparing) return;
+    this.state.isPreparing = false;
+    const elements = this._getOverlayElements();
+    if (!elements) return;
+    const { overlay } = elements;
+    overlay.classList.remove('is-preparing');
+    if (!this.state.isPlaying && typeof overlay.setAttribute === 'function') {
+      overlay.setAttribute('aria-hidden', 'true');
+    }
+  },
+
+  /**
+   * Strict trigger guard enforcing login-only and genuine-fresh-launch-only playback.
+   */
+  canPlay(reason = 'fresh_launch') {
+    if (this.state.isPlaying) return false;
+    if (this.state.hasPlayedInCurrentRuntime) return false;
+    if (!isAuthenticated()) return false;
+
+    if (reason === 'login' || reason === 'oauth_login') {
+      return true;
+    }
+
+    if (reason === 'fresh_launch') {
+      return Boolean(this.state.isFreshLaunchSession && state.flow === 'main');
+    }
+
+    // Never trigger on resume, ordinary navigation, refresh, or modal actions
+    return false;
+  },
+
+  _clearTimers() {
+    this.state.timers.forEach((t) => clearTimeout(t));
+    this.state.timers = [];
+  },
+
+  _schedule(fn, delayMs) {
+    const id = setTimeout(() => {
+      this.state.timers = this.state.timers.filter((t) => t !== id);
+      try {
+        fn();
+      } catch (err) {
+        console.warn('[TasklyLaunchAnimation] Timer callback error:', err);
+        this.finish();
+      }
+    }, delayMs);
+    this.state.timers.push(id);
+    return id;
+  },
+
+  _getOverlayElements() {
+    if (typeof document === 'undefined') return null;
+    const overlay = document.getElementById('taskly-launch-animation');
+    if (!overlay) return null;
+    const scenes = (typeof overlay.querySelectorAll === 'function')
+      ? Array.from(overlay.querySelectorAll('.taskly-launch-scene'))
+      : [];
+    if (scenes.length === 0) return null;
+    const dots = (typeof overlay.querySelectorAll === 'function')
+      ? Array.from(overlay.querySelectorAll('.taskly-launch-dot'))
+      : [];
+    const caption = document.getElementById('taskly-launch-caption');
+    const fallback = document.getElementById('taskly-launch-fallback');
+    return { overlay, scenes, dots, caption, fallback };
+  },
+
+  _activateScene(sceneNumber, elements) {
+    if (!elements) return;
+    const { scenes, dots, caption, fallback } = elements;
+    const prevScene = this.state.currentScene;
+    this.state.currentScene = sceneNumber;
+
+    scenes.forEach((el, idx) => {
+      const num = parseInt(el.getAttribute?.('data-scene') || String(idx + 1), 10);
+      if (el.classList) {
+        el.classList.toggle('is-active', num === sceneNumber);
+        el.classList.toggle('is-previous', prevScene > 0 && num === prevScene && num !== sceneNumber);
+      }
+    });
+
+    dots.forEach((dot, idx) => {
+      const num = parseInt(dot.getAttribute?.('data-dot') || String(idx + 1), 10);
+      if (dot.classList) {
+        dot.classList.toggle('is-active', num === sceneNumber);
+        dot.classList.toggle('is-complete', num < sceneNumber);
+      }
+    });
+
+    const sceneMeta = this.SCENES.find((s) => s.id === sceneNumber);
+    if (caption && sceneMeta) {
+      caption.textContent = sceneMeta.caption;
+    }
+
+    if (fallback) {
+      const sceneFailed = this.state.failedAssets.has(sceneNumber);
+      fallback.style.display = sceneFailed ? 'flex' : 'none';
+    }
+  },
+
+  play({ reason = 'fresh_launch', onComplete = null } = {}) {
+    if (!this.canPlay(reason)) {
+      if (!this.state.isPlaying) {
+        this.releaseLaunchCurtain();
+      }
+      if (typeof onComplete === 'function') onComplete();
+      return Promise.resolve({ played: false, reason });
+    }
+
+    // Lock current launch immediately and consume native Android launch token to prevent duplicates
+    this.state.hasPlayedInCurrentRuntime = true;
+    this.state.lastReason = reason;
+    this._consumeNativeLaunch();
+
+    // Respect prefers-reduced-motion: skip animated sequence cleanly without blocking
+    if (this.prefersReducedMotion()) {
+      this.releaseLaunchCurtain();
+      if (typeof onComplete === 'function') onComplete();
+      return Promise.resolve({ played: false, skippedReducedMotion: true, reason });
+    }
+
+    const elements = this._getOverlayElements();
+    if (!elements) {
+      // Graceful fallback when overlay DOM is unavailable
+      this.releaseLaunchCurtain();
+      if (typeof onComplete === 'function') onComplete();
+      return Promise.resolve({ played: false, missingDom: true, reason });
+    }
+
+    this.preloadAssets();
+
+    // Hide native Capacitor splash screen if still visible so animation displays cleanly
+    try {
+      if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.SplashScreen?.hide) {
+        window.Capacitor.Plugins.SplashScreen.hide().catch(() => {});
+      }
+    } catch (_) {}
+
+    const { overlay, scenes, fallback } = elements;
+
+    // Wire non-blocking image error fallback handlers once
+    scenes.forEach((sceneEl, idx) => {
+      const sceneId = parseInt(sceneEl.getAttribute?.('data-scene') || String(idx + 1), 10);
+      const img = (typeof sceneEl.querySelector === 'function') ? sceneEl.querySelector('img') : null;
+      if (img && !img._launchErrBound) {
+        img._launchErrBound = true;
+        img.onerror = () => {
+          this.state.failedAssets.add(sceneId);
+          if (this.state.currentScene === sceneId && fallback) {
+            fallback.style.display = 'flex';
+          }
+        };
+      }
+    });
+
+    this._clearTimers();
+    if (this.state.curtainTimer) {
+      clearTimeout(this.state.curtainTimer);
+      this.state.curtainTimer = null;
+    }
+    this.state.isPreparing = false;
+    this.state.isPlaying = true;
+    this.state.currentScene = 0;
+    this.state._onComplete = typeof onComplete === 'function' ? onComplete : null;
+
+    overlay.classList.remove('is-preparing');
+    overlay.classList.remove('is-exiting');
+    overlay.classList.add('active');
+    if (typeof overlay.setAttribute === 'function') {
+      overlay.setAttribute('aria-hidden', 'false');
+    }
+
+    this.state.activePromise = new Promise((resolve) => {
+      this.state._resolveActive = resolve;
+    });
+
+    // Scene 1 (0 ms) -> Scene 2 (500 ms) -> Scene 3 (1,000 ms) -> Scene 4 (1,500 ms) -> Scene 5 (2,000 ms)
+    this._activateScene(1, elements);
+    this._schedule(() => this._activateScene(2, elements), 500);
+    this._schedule(() => this._activateScene(3, elements), 1000);
+    this._schedule(() => this._activateScene(4, elements), 1500);
+    this._schedule(() => this._activateScene(5, elements), 2000);
+
+    // Smooth fade out at 2,500 ms and full cleanup at 2,760 ms
+    this._schedule(() => {
+      overlay.classList.add('is-exiting');
+    }, this.TOTAL_DURATION_MS);
+
+    this._schedule(() => {
+      this.finish();
+    }, this.TOTAL_DURATION_MS + this.FADE_OUT_MS);
+
+    // Failsafe watchdog so dashboard access can never be blocked
+    this._schedule(() => {
+      if (this.state.isPlaying) {
+        this.finish();
+      }
+    }, this.WATCHDOG_TIMEOUT_MS);
+
+    return this.state.activePromise;
+  },
+
+  finish() {
+    this._clearTimers();
+    if (this.state.curtainTimer) {
+      clearTimeout(this.state.curtainTimer);
+      this.state.curtainTimer = null;
+    }
+    this.state.isPreparing = false;
+    const elements = this._getOverlayElements();
+    if (elements) {
+      const { overlay, scenes, dots, fallback } = elements;
+      overlay.classList.remove('is-preparing');
+      overlay.classList.remove('active');
+      overlay.classList.remove('is-exiting');
+      if (typeof overlay.setAttribute === 'function') {
+        overlay.setAttribute('aria-hidden', 'true');
+      }
+      scenes.forEach((el) => {
+        if (el.classList) {
+          el.classList.remove('is-active');
+          el.classList.remove('is-previous');
+        }
+      });
+      dots.forEach((dot) => {
+        if (dot.classList) {
+          dot.classList.remove('is-active');
+          dot.classList.remove('is-complete');
+        }
+      });
+      if (fallback) fallback.style.display = 'none';
+    }
+
+    const wasPlaying = this.state.isPlaying;
+    const cb = this.state._onComplete;
+    const resolver = this.state._resolveActive;
+    const reason = this.state.lastReason;
+
+    this.state.isPlaying = false;
+    this.state.currentScene = 0;
+    this.state._onComplete = null;
+    this.state._resolveActive = null;
+    this.state.activePromise = null;
+
+    if (typeof cb === 'function') {
+      try { cb(); } catch (_) {}
+    }
+    if (typeof resolver === 'function') {
+      resolver({ played: wasPlaying, reason });
+    }
+  },
+
+  abort() {
+    this.releaseLaunchCurtain();
+    if (this.state.isPlaying || this.state.timers.length > 0) {
+      this.finish();
+    }
+  },
+
+  resetForSignOut() {
+    this.abort();
+    this.state.hasPlayedInCurrentRuntime = false;
+    this.state.lastReason = null;
+  },
+
+  resetForTests() {
+    this.abort();
+    this.state.hasPlayedInCurrentRuntime = false;
+    this.state.isFreshLaunchSession = false;
+    this.state.launchEvaluated = false;
+    this.state.launchSource = null;
+    this.state.nativeLaunchId = null;
+    this.state.wasBackgrounded = false;
+    this.state.lastResumeAt = 0;
+    this.state.lifecycleBound = false;
+    this.state.lastReason = null;
+    this.state.preloaded = false;
+    this.state.failedAssets.clear();
+  }
+};
+
+if (typeof window !== 'undefined') {
+  window.TasklyLaunchAnimation = TasklyLaunchAnimation;
+}
+
+// ==========================================================================
 // Initialization
 // ==========================================================================
 if (typeof document !== 'undefined') {
   document.addEventListener('DOMContentLoaded', async () => {
     loadStoredPreferences();
     ThemeManager.init();
+    TasklyLaunchAnimation.bindLifecycleListeners();
 
-    try {
-      const deviceProfile = await DeviceInfoService.getProfile();
-      ResponsiveLayoutManager.init(deviceProfile);
-    } catch (_) {}
+    const isFreshLaunch = await TasklyLaunchAnimation.evaluateLaunchContext();
+    if (isFreshLaunch) {
+      TasklyLaunchAnimation.preloadAssets();
+      if (isAuthenticated()) {
+        TasklyLaunchAnimation.prepareLaunchCurtain();
+      }
+    }
 
     setupEventListeners();
     setupAndroidKeyboardAndViewportHandlers();
     initAddTaskDateTime();
 
-    // Fast synchronous initial route layout to prevent flash of onboarding
+    // Fast synchronous initial route layout underneath any launch curtain
     initialRouteFastSync();
 
-    await TasklyNotifications.init();
-    await TasklyUpdateManager.init();
-    renderQuickNotes();
-    await initSupabaseAuth();
-    if (typeof SmartListsManager !== 'undefined') {
-      await SmartListsManager.init();
+    // Restore Supabase authentication session & device safe-area profile BEFORE deciding screen
+    await Promise.allSettled([
+      initSupabaseAuth(),
+      (async () => {
+        const deviceProfile = await DeviceInfoService.getProfile();
+        ResponsiveLayoutManager.init(deviceProfile);
+      })()
+    ]);
+
+    // Restore active screen/route based on validated authentication state
+    restoreActiveRoute();
+
+    // Trigger borderless pet-themed welcome sequence immediately on genuine fresh launch
+    // with a valid authenticated session (never duplicating an OAuth login animation)
+    if (
+      isFreshLaunch &&
+      isAuthenticated() &&
+      state.flow === 'main' &&
+      !TasklyLaunchAnimation.state.hasPlayedInCurrentRuntime
+    ) {
+      TasklyLaunchAnimation.play({ reason: 'fresh_launch' });
+    } else if (!TasklyLaunchAnimation.state.isPlaying) {
+      TasklyLaunchAnimation.releaseLaunchCurtain();
     }
+
+    // Load dashboard data & platform services concurrently while welcome sequence plays
     updatePreviewUI();
     if (isLocalPreview() && state.isPreviewSession) {
       initPreviewData();
     } else if (isAuthenticated()) {
       fetchTodos();
     }
+
+    renderQuickNotes();
+    if (typeof SmartListsManager !== 'undefined') {
+      await SmartListsManager.init();
+    }
+    await TasklyNotifications.init();
+    await TasklyUpdateManager.init();
 
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', updateCalendarTimelineRope);
@@ -1222,9 +1797,6 @@ if (typeof document !== 'undefined') {
 
     // Register PWA Service Worker for web/Safari environments
     registerServiceWorker();
-
-    // Restore the active screen/route on reload or initial visit
-    restoreActiveRoute();
   });
 }
 
@@ -7414,11 +7986,11 @@ const TasklyUpdateManager = {
     localFallbackUrl: '/version-manifest.json',
     previewManifestUrl: '/preview-manifest.json',
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
-    fallbackVersionName: '2.6.0',
-    fallbackVersionCode: 190,
-    webVersionName: '2.6.0',
-    webVersionCode: 190,
-    webDisplayBuild: '19',
+    fallbackVersionName: '2.7.0',
+    fallbackVersionCode: 200,
+    webVersionName: '2.7.0',
+    webVersionCode: 200,
+    webDisplayBuild: '20',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     expectedPackageName: 'com.taskly.app',
@@ -7427,11 +7999,11 @@ const TasklyUpdateManager = {
   },
 
   state: {
-    installedVersionName: '2.6.0',
-    installedVersionCode: 190,
-    webVersionName: '2.6.0',
-    webVersionCode: 190,
-    webDisplayBuild: '19',
+    installedVersionName: '2.7.0',
+    installedVersionCode: 200,
+    webVersionName: '2.7.0',
+    webVersionCode: 200,
+    webDisplayBuild: '20',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     isNative: false,
@@ -7891,11 +8463,45 @@ const TasklyUpdateManager = {
     ]
   },
 
+  // Locally bundled clean Build 20 release entry
+  build20Release: {
+    version: '2.7.0',
+    versionName: '2.7.0',
+    versionCode: 200,
+    displayBuild: '20',
+    buildLabel: 'Build 20',
+    releaseDate: '2026-12-01',
+    title: 'Taskly v2.7.0 — Pet-Themed Welcome Animation & Seamless Launch',
+    releaseNotes: 'Welcome back with Taskly\'s new borderless, pet-themed launch animation and smoother startup across Android and PWA.',
+    summary: 'Welcome back with Taskly\'s new borderless, pet-themed launch animation and smoother startup across Android and PWA.',
+    features: [
+      'New five-scene Taskly cat welcome animation that plays after login and when reopening the app.',
+      'Seamless, borderless full-screen warm ivory presentation matching Taskly\'s pet-themed design.'
+    ],
+    improvements: [
+      'Smarter fresh-launch detection on Android and installed PWA so the welcome animation plays on cold launches without replaying on app resume, tab switches, or refreshes.',
+      'Faster session restoration before startup so your dashboard opens smoothly right after the animation finishes.',
+      'Full support for reduced-motion accessibility preferences and offline cached launches.'
+    ],
+    performance: [],
+    fixes: [
+      'Prevented duplicate welcome triggers during Google sign-in and ensured expired sessions go straight to sign in.'
+    ],
+    security: [],
+    highlights: [
+      'New five-scene Taskly cat welcome animation that plays after login and when reopening the app.',
+      'Seamless, borderless full-screen warm ivory presentation matching Taskly\'s pet-themed design.',
+      'Smarter fresh-launch detection on Android and installed PWA without replaying on resume or navigation.',
+      'Full support for reduced-motion accessibility preferences and offline cached launches.'
+    ]
+  },
+
   formatBuildNumber(code, rel) {
     if (rel && (rel.webDisplayBuild || rel.displayBuild || rel.buildLabel)) {
       return String(rel.webDisplayBuild || rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, ''));
     }
     const num = parseInt(code, 10);
+    if (num === 200) return '20';
     if (num === 190) return '19';
     if (num === 180) return '18';
     if (num === 160) return '16';
@@ -8492,6 +9098,12 @@ const TasklyUpdateManager = {
       const exists = list.some(r => parseInt(r.versionCode, 10) === 190);
       if (!exists) {
         list = [this.build19Release, ...list];
+      }
+    }
+    if (installedCode >= 200 && this.build20Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 200);
+      if (!exists) {
+        list = [this.build20Release, ...list];
       }
     }
 
@@ -13950,6 +14562,9 @@ function setupEventListeners() {
               syncAuthSession(data.session);
               setOnboardingCompleted(true);
               showMainFlow('home');
+              if (typeof TasklyLaunchAnimation !== 'undefined') {
+                TasklyLaunchAnimation.play({ reason: 'login' });
+              }
             }
           }
         } else {
@@ -15727,6 +16342,7 @@ if (typeof module !== 'undefined' && module.exports) {
     handleChangePassword,
     wirePasswordToggle,
     TasklyUpdateManager,
+    TasklyLaunchAnimation,
     SmartListsManager,
     DeviceInfoService,
     ResponsiveLayoutManager,

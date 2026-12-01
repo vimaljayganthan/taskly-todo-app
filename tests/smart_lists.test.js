@@ -124,9 +124,9 @@ const app = require('../public/app');
 // =============================================================================
 describe('Part 1: Static Architecture and Gradle Configuration', () => {
 
-  test('1. android/app/build.gradle is configured for v2.6.0 Build 19 (or v2.5.0, v2.4.0, v2.3.3, v2.3.2, v2.3.1, v2.3.0, v2.2.0, v2.1.1)', () => {
-    assert.match(BUILD_GRADLE, /versionCode\s+(?:10|11|12|121|140|150|151|152|153|160|180|190)/);
-    assert.match(BUILD_GRADLE, /versionName\s+["'](?:1\.9\.0|2\.0\.0|2\.1\.0|2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0)["']/);
+  test('1. android/app/build.gradle is configured for v2.7.0 Build 20 (or v2.6.0, v2.5.0, v2.4.0, v2.3.3, v2.3.2, v2.3.1, v2.3.0, v2.2.0, v2.1.1)', () => {
+    assert.match(BUILD_GRADLE, /versionCode\s+(?:10|11|12|121|140|150|151|152|153|160|180|190|200)/);
+    assert.match(BUILD_GRADLE, /versionName\s+["'](?:1\.9\.0|2\.0\.0|2\.1\.0|2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0)["']/);
     assert.match(BUILD_GRADLE, /applicationId\s+["']com\.taskly\.app["']/);
   });
 
@@ -794,44 +794,44 @@ describe('Part 10: Build 10 Current Version History & What\'s New Integration Su
     updateMgr.state.updateStatus = 'idle';
   });
 
-  test('1. Production manifests releases/version-manifest.json and public/version-manifest.json are published to v2.6.0 Build 19', () => {
-    assert.strictEqual(PROD_MANIFEST.latestVersion, '2.6.0');
-    assert.strictEqual(PROD_MANIFEST.versionCode, 190);
-    assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.6.0');
-    assert.strictEqual(PUBLIC_MANIFEST.versionCode, 190);
+  test('1. Production manifests releases/version-manifest.json and public/version-manifest.json are published to v2.7.0 Build 20', () => {
+    assert.strictEqual(PROD_MANIFEST.latestVersion, '2.7.0');
+    assert.strictEqual(PROD_MANIFEST.versionCode, 200);
+    assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.7.0');
+    assert.strictEqual(PUBLIC_MANIFEST.versionCode, 200);
     assert.deepStrictEqual(PROD_MANIFEST, PUBLIC_MANIFEST);
   });
 
-  test('2. android/app/build.gradle configures versionName 2.6.0 (or 2.5.0, 2.4.0, 2.3.3, 2.3.2, 2.3.1, 2.3.0, 2.2.0, 2.1.1) and versionCode 190 (or 180, 160, 153, 152, 151, 150, 140, 121)', () => {
-    assert.ok(/versionCode\s+(?:121|140|150|151|152|153|160|180|190)\b/.test(BUILD_GRADLE), 'build.gradle defines versionCode 190, 180, 160, 153, 152, 151, 150, 140 or 121');
-    assert.ok(/versionName\s+["'](?:2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0)["']/.test(BUILD_GRADLE), 'build.gradle defines versionName');
+  test('2. android/app/build.gradle configures versionName 2.7.0 (or 2.6.0, 2.5.0, 2.4.0, 2.3.3, 2.3.2, 2.3.1, 2.3.0, 2.2.0, 2.1.1) and versionCode 200 (or 190, 180, 160, 153, 152, 151, 150, 140, 121)', () => {
+    assert.ok(/versionCode\s+(?:121|140|150|151|152|153|160|180|190|200)\b/.test(BUILD_GRADLE), 'build.gradle defines versionCode 200, 190, 180, 160, 153, 152, 151, 150, 140 or 121');
+    assert.ok(/versionName\s+["'](?:2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0)["']/.test(BUILD_GRADLE), 'build.gradle defines versionName');
   });
 
-  test('3. Decoupling: getApprovedReleaseHistory() strictly returns approved releases from manifest (19 releases, top is v2.6.0)', () => {
+  test('3. Decoupling: getApprovedReleaseHistory() strictly returns approved releases from manifest (20 releases, top is v2.7.0)', () => {
     const approved = updateMgr.getApprovedReleaseHistory();
-    assert.strictEqual(approved.length, 19);
-    assert.strictEqual(approved[0].versionCode, 190);
-    assert.strictEqual(approved[0].versionName, '2.6.0');
+    assert.strictEqual(approved.length, 20);
+    assert.strictEqual(approved[0].versionCode, 200);
+    assert.strictEqual(approved[0].versionName, '2.7.0');
   });
 
-  test('4. Decoupling: getLatestApprovedRelease() strictly returns v2.6.0 Build 19', () => {
+  test('4. Decoupling: getLatestApprovedRelease() strictly returns v2.7.0 Build 20', () => {
     const latestApproved = updateMgr.getLatestApprovedRelease();
-    assert.strictEqual(latestApproved.versionCode, 190);
-    assert.strictEqual(latestApproved.versionName, '2.6.0');
-    assert.ok(latestApproved.title.includes('Taskly v2.6.0'));
+    assert.strictEqual(latestApproved.versionCode, 200);
+    assert.strictEqual(latestApproved.versionName, '2.7.0');
+    assert.ok(latestApproved.title.includes('Taskly v2.7.0'));
   });
 
-  test('5. getReleaseHistory() returns all 19 releases without duplicates when installed is Build 19', () => {
-    updateMgr.state.installedVersionCode = 190;
-    updateMgr.state.installedVersionName = '2.6.0';
+  test('5. getReleaseHistory() returns all 20 releases without duplicates when installed is Build 20', () => {
+    updateMgr.state.installedVersionCode = 200;
+    updateMgr.state.installedVersionName = '2.7.0';
     const history = updateMgr.getReleaseHistory();
-    assert.strictEqual(history.length, 19, 'History contains 19 official releases');
-    assert.strictEqual(history[0].versionCode, 190);
-    assert.strictEqual(history[0].versionName, '2.6.0');
-    assert.strictEqual(history[1].versionCode, 180);
-    assert.strictEqual(history[1].versionName, '2.5.0');
-    assert.strictEqual(history[2].versionCode, 160);
-    assert.strictEqual(history[2].versionName, '2.4.0');
+    assert.strictEqual(history.length, 20, 'History contains 20 official releases');
+    assert.strictEqual(history[0].versionCode, 200);
+    assert.strictEqual(history[0].versionName, '2.7.0');
+    assert.strictEqual(history[1].versionCode, 190);
+    assert.strictEqual(history[1].versionName, '2.6.0');
+    assert.strictEqual(history[2].versionCode, 180);
+    assert.strictEqual(history[2].versionName, '2.5.0');
   });
 
   test('6. localInstalledRelease contains complete Smart Lists metadata and feature highlights', () => {
@@ -866,71 +866,71 @@ describe('Part 10: Build 10 Current Version History & What\'s New Integration Su
     assert.ok(Array.isArray(rel.security) && rel.security.length > 0);
   });
 
-  test('7. renderUI() displays v2.6.0 (Build 19) as Installed and v2.6.0 (Build 19) as Latest Approved', () => {
-    updateMgr.state.installedVersionCode = 190;
-    updateMgr.state.installedVersionName = '2.6.0';
+  test('7. renderUI() displays v2.7.0 (Build 20) as Installed and v2.7.0 (Build 20) as Latest Approved', () => {
+    updateMgr.state.installedVersionCode = 200;
+    updateMgr.state.installedVersionName = '2.7.0';
     const valInstalled = getMockElement('val-installed-version');
     const valLatest = getMockElement('val-latest-version');
     const whatsNewSub = getMockElement('whats-new-banner-subtitle');
 
     updateMgr.renderUI();
 
-    assert.strictEqual(valInstalled.textContent, 'v2.6.0 (Build 19)', 'Installed version is v2.6.0 (Build 19)');
-    assert.strictEqual(valLatest.textContent, 'v2.6.0 (Build 19)', 'Latest approved is v2.6.0 (Build 19)');
-    assert.ok(whatsNewSub.textContent.includes('v2.6.0'));
+    assert.strictEqual(valInstalled.textContent, 'v2.7.0 (Build 20)', 'Installed version is v2.7.0 (Build 20)');
+    assert.strictEqual(valLatest.textContent, 'v2.7.0 (Build 20)', 'Latest approved is v2.7.0 (Build 20)');
+    assert.ok(whatsNewSub.textContent.includes('v2.7.0'));
   });
 
-  test('8. Release History rendering labels Build 19 as "🌟 Latest & Installed" and lists all 19 releases', () => {
-    updateMgr.state.installedVersionCode = 190;
-    updateMgr.state.installedVersionName = '2.6.0';
+  test('8. Release History rendering labels Build 20 as "🌟 Latest & Installed" and lists all 20 releases', () => {
+    updateMgr.state.installedVersionCode = 200;
+    updateMgr.state.installedVersionName = '2.7.0';
     updateMgr.state.historyExpanded = true;
     const historyList = getMockElement('version-history-list');
 
     updateMgr.renderUI();
 
-    assert.strictEqual(historyList.children.length, 19, 'History renders 19 items');
-    const itemBuild190 = historyList.children[0];
-    const itemBuild180 = historyList.children[1];
+    assert.strictEqual(historyList.children.length, 20, 'History renders 20 items');
+    const itemBuild200 = historyList.children[0];
+    const itemBuild190 = historyList.children[1];
+
+    // Build 20 checks
+    assert.ok(itemBuild200.classList.contains('history-item-latest'));
+    assert.ok(itemBuild200.deepText.includes('v2.7.0 (Build 20)'));
+    assert.ok(itemBuild200.deepText.includes('🌟 Latest & Installed'));
 
     // Build 19 checks
-    assert.ok(itemBuild190.classList.contains('history-item-latest'));
+    assert.ok(!itemBuild190.classList.contains('history-item-latest'));
+    assert.ok(!itemBuild190.classList.contains('history-item-current-installed'));
     assert.ok(itemBuild190.deepText.includes('v2.6.0 (Build 19)'));
-    assert.ok(itemBuild190.deepText.includes('🌟 Latest & Installed'));
-
-    // Build 18 checks
-    assert.ok(!itemBuild180.classList.contains('history-item-latest'));
-    assert.ok(!itemBuild180.classList.contains('history-item-current-installed'));
-    assert.ok(itemBuild180.deepText.includes('v2.5.0 (Build 18)'));
   });
 
-  test('9. openWhatsNew() defaults to v2.6.0 Build 19 and renders release notes', () => {
-    updateMgr.state.installedVersionCode = 190;
-    updateMgr.state.installedVersionName = '2.6.0';
+  test('9. openWhatsNew() defaults to v2.7.0 Build 20 and renders release notes', () => {
+    updateMgr.state.installedVersionCode = 200;
+    updateMgr.state.installedVersionName = '2.7.0';
     updateMgr.openWhatsNew();
-    assert.strictEqual(updateMgr.state.activeWhatsNewVersionCode, 190);
+    assert.strictEqual(updateMgr.state.activeWhatsNewVersionCode, 200);
 
     const heroPill = getMockElement('whats-new-hero-version-pill');
     const heroTitle = getMockElement('whats-new-hero-title');
     const diffText = getMockElement('whats-new-diff-text');
 
-    assert.strictEqual(heroPill.textContent, 'Version 2.6.0 (Build 19)');
-    assert.ok(heroTitle.textContent.includes('Update Screen') || heroTitle.textContent.includes('Taskly'));
-    assert.ok(diffText.innerHTML.includes('You are running <strong>v2.6.0 (Build 19)</strong>'));
+    assert.strictEqual(heroPill.textContent, 'Version 2.7.0 (Build 20)');
+    assert.ok(heroTitle.textContent.includes('Welcome Animation') || heroTitle.textContent.includes('Taskly'));
+    assert.ok(diffText.innerHTML.includes('You are running <strong>v2.7.0 (Build 20)</strong>'));
   });
 
-  test('10. populateWhatsNewVersionSelect() labels Build 19 as top and lists all 19 releases', () => {
-    updateMgr.state.installedVersionCode = 190;
-    updateMgr.state.installedVersionName = '2.6.0';
+  test('10. populateWhatsNewVersionSelect() labels Build 20 as top and lists all 20 releases', () => {
+    updateMgr.state.installedVersionCode = 200;
+    updateMgr.state.installedVersionName = '2.7.0';
     const select = getMockElement('select-whats-new-version');
     updateMgr.populateWhatsNewVersionSelect();
 
-    assert.strictEqual(select.children.length, 19, 'Select has 19 options');
-    assert.strictEqual(select.children[0].value, '190');
-    assert.ok(select.children[0].textContent.includes('v2.6.0 (Build 19)'));
-    assert.strictEqual(select.children[1].value, '180');
-    assert.ok(select.children[1].textContent.includes('v2.5.0 (Build 18)'));
-    assert.strictEqual(select.children[2].value, '160');
-    assert.ok(select.children[2].textContent.includes('v2.4.0 (Build 16) — The BIRTHDAY Update 🎂'));
+    assert.strictEqual(select.children.length, 20, 'Select has 20 options');
+    assert.strictEqual(select.children[0].value, '200');
+    assert.ok(select.children[0].textContent.includes('v2.7.0 (Build 20)'));
+    assert.strictEqual(select.children[1].value, '190');
+    assert.ok(select.children[1].textContent.includes('v2.6.0 (Build 19)'));
+    assert.strictEqual(select.children[2].value, '180');
+    assert.ok(select.children[2].textContent.includes('v2.5.0 (Build 18)'));
   });
 
   test('11. What\'s New navigation: user can switch from latest build to Build 9 and view v1.8.0 notes', () => {
@@ -969,32 +969,32 @@ describe('Part 10: Build 10 Current Version History & What\'s New Integration Su
     assert.strictEqual(history[0].versionName, '1.8.0');
   });
 
-  test('13. Future-proofing: when simulated manifest includes future Build 20 (code 200), no duplicate Build 200 entries appear', () => {
+  test('13. Future-proofing: when simulated manifest includes future Build 21 (code 210), no duplicate Build 210 entries appear', () => {
     const futureManifest = {
-      latestVersion: '2.7.0',
-      versionCode: 200,
+      latestVersion: '2.8.0',
+      versionCode: 210,
       history: [
-        { version: '2.7.0', versionName: '2.7.0', versionCode: 200, title: 'Future Release' },
+        { version: '2.8.0', versionName: '2.8.0', versionCode: 210, title: 'Future Release' },
         ...PROD_MANIFEST.history
       ]
     };
     updateMgr.setCachedManifest(futureManifest);
 
     const history = updateMgr.getReleaseHistory();
-    const futureEntries = history.filter(r => parseInt(r.versionCode, 10) === 200);
+    const futureEntries = history.filter(r => parseInt(r.versionCode, 10) === 210);
     assert.strictEqual(futureEntries.length, 1, 'Exactly one future entry exists (no duplicate)');
-    assert.strictEqual(history.length, 20);
+    assert.strictEqual(history.length, 21);
   });
 
-  test('14. Update check safety: isUpdateAvailable(190, 190) returns false and app reports up to date', async () => {
+  test('14. Update check safety: isUpdateAvailable(200, 200) returns false and app reports up to date', async () => {
     const prevPlatform = global.__TEST_FORCE_PLATFORM__;
     global.__TEST_FORCE_PLATFORM__ = 'android_native';
     try {
-      const hasUpdate = updateMgr.isUpdateAvailable(190, 190);
-      assert.strictEqual(hasUpdate, false, 'No update available since installed 190 == remote 190');
+      const hasUpdate = updateMgr.isUpdateAvailable(200, 200);
+      assert.strictEqual(hasUpdate, false, 'No update available since installed 200 == remote 200');
 
-      updateMgr.state.installedVersionCode = 190;
-      updateMgr.state.latestVersionCode = 190;
+      updateMgr.state.installedVersionCode = 200;
+      updateMgr.state.latestVersionCode = 200;
       updateMgr.setCachedManifest(PROD_MANIFEST);
 
       // Mock fetch for local update check

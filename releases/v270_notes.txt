@@ -1,0 +1,16 @@
+# Taskly v2.7.0 (Build 20) — Pet-Themed Welcome Animation & Seamless Launch
+
+## What's New
+- **Pet-Themed Welcome Animation:** A short, cheerful five-scene Taskly cat welcome sequence that plays after signing in and when reopening the app.
+- **Borderless Full-Screen Design:** Seamless warm ivory presentation with zero borders or frames, centered cleanly across phones, tablets, desktops, and safe areas.
+- **Smarter Fresh-Launch Detection:** Reliable native Android cold-launch and PWA fresh-launch detection that plays on login and fresh app launches without replaying on background resume, tab switching, or refreshes.
+- **Smoother Startup & Accessibility:** Restores your session before launch so your dashboard appears immediately after the animation, with full support for reduced-motion preferences and offline cached launches.
+
+## Release Verification Details
+- **Version:** 2.7.0 (Build 20 / versionCode 200)
+- **Package ID:** `com.taskly.app`
+- **APK File Name:** `taskly-v2.7.0.apk`
+- **File Size:** 18.0 MB (18,900,764 bytes)
+- **SHA-256:** `44c99a777a8c5d137dc50c2cfbc75a57876ff17003fc22816761aa8c99d5756a`
+- **Minimum Android SDK:** 24 (Android 7.0+)
+- **Production Web & PWA URL:** https://taskly-todo-app-4z1c.vercel.app
