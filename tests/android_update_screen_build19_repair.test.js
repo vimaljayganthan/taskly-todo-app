@@ -205,15 +205,22 @@ describe('Taskly Android Update Screen — Build 19 Repair Regression Suite', ()
     });
 
     test('scripts/release-manager.js rejects polluted releaseNotes containing Markdown or internal metadata', () => {
-      assert.throws(() => {
-        releaseManager.prepareRelease({
-          version: '9.9.9',
-          build: 999,
-          title: 'Test Polluted Release',
-          notes: '# Heading\n\n### Release Identity\n- **SHA-256:** `abc`',
-          apk: path.join(ROOT_DIR, 'releases', 'taskly-v2.5.0.apk')
-        });
-      }, /must contain concise, plain-text user-facing summary only/);
+      const os = require('os');
+      const tmpApk = path.join(os.tmpdir(), `taskly-ci-validation-${Date.now()}.apk`);
+      fs.writeFileSync(tmpApk, 'placeholder');
+      try {
+        assert.throws(() => {
+          releaseManager.prepareRelease({
+            version: '9.9.9',
+            build: 999,
+            title: 'Test Polluted Release',
+            notes: '# Heading\n\n### Release Identity\n- **SHA-256:** `abc`',
+            apk: tmpApk
+          });
+        }, /must contain concise, plain-text user-facing summary only/);
+      } finally {
+        if (fs.existsSync(tmpApk)) fs.unlinkSync(tmpApk);
+      }
     });
   });
 
