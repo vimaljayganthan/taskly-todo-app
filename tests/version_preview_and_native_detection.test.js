@@ -257,7 +257,7 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
   // --------------------------------------------------------------------------
   // Scenario 2: Production Web Browser Detection & Update Protection
   // --------------------------------------------------------------------------
-  test('2. Production web browser: detects production_web on taskly-todo-app-4z1c.vercel.app, blocks APK update checks, displays v2.4.0 (Build 16)', async () => {
+  test('2. Production web browser: detects production_web on taskly-todo-app-4z1c.vercel.app, blocks APK update checks, displays v2.6.0 (Build 19)', async () => {
     global.window.location.hostname = 'taskly-todo-app-4z1c.vercel.app';
     global.window.Capacitor = undefined;
 
@@ -291,7 +291,7 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
 
     assert.strictEqual(platformLabel.textContent, 'Web Application');
     assert.strictEqual(labelInstalled.textContent, 'Web Version');
-    assert.strictEqual(valInstalled.textContent, 'v2.4.0 (Build 16)');
+    assert.strictEqual(valInstalled.textContent, 'v2.6.0 (Build 19)');
 
     // Ensure installed Android version is NOT falsely set on web
     assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null);

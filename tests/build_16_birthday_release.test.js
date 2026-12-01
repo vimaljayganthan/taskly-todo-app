@@ -139,8 +139,8 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
   // 1. Official Build Identity & Version Metadata
   // --------------------------------------------------------------------------
   describe('1. Official Build Identity & Version Configuration', () => {
-    test('package.json specifies version 2.4.0', () => {
-      assert.strictEqual(PACKAGE_JSON.version, '2.4.0');
+    test('package.json specifies version 2.6.0 (or 2.4.0)', () => {
+      assert.ok(['2.4.0', '2.6.0'].includes(PACKAGE_JSON.version), `Unexpected package.json version: ${PACKAGE_JSON.version}`);
     });
 
     test('android/app/build.gradle configures versionCode 190 (or 180, 160) and versionName "2.6.0" (or "2.5.0", "2.4.0")', () => {

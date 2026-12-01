@@ -7414,24 +7414,26 @@ const TasklyUpdateManager = {
     localFallbackUrl: '/version-manifest.json',
     previewManifestUrl: '/preview-manifest.json',
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
-    fallbackVersionName: '2.4.0',
-    fallbackVersionCode: 160,
-    webVersionName: '2.4.0',
-    webVersionCode: 160,
-    previewVersionName: '2.4.0',
-    previewVersionCode: 160,
+    fallbackVersionName: '2.6.0',
+    fallbackVersionCode: 190,
+    webVersionName: '2.6.0',
+    webVersionCode: 190,
+    webDisplayBuild: '19',
+    previewVersionName: '2.2.0',
+    previewVersionCode: 140,
     expectedPackageName: 'com.taskly.app',
     autoCheckIntervalMs: 15 * 60 * 1000, // 15 minutes between automatic checks
     storageKeyWhatsNewSeen: 'taskly_last_seen_whats_new_version'
   },
 
   state: {
-    installedVersionName: '2.4.0',
-    installedVersionCode: 160,
-    webVersionName: '2.4.0',
-    webVersionCode: 160,
-    previewVersionName: '2.4.0',
-    previewVersionCode: 160,
+    installedVersionName: '2.6.0',
+    installedVersionCode: 190,
+    webVersionName: '2.6.0',
+    webVersionCode: 190,
+    webDisplayBuild: '19',
+    previewVersionName: '2.2.0',
+    previewVersionCode: 140,
     isNative: false,
     platform: 'web',
     deploymentEnvironment: 'production_web',
@@ -7890,8 +7892,8 @@ const TasklyUpdateManager = {
   },
 
   formatBuildNumber(code, rel) {
-    if (rel && (rel.displayBuild || rel.buildLabel)) {
-      return rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, '');
+    if (rel && (rel.webDisplayBuild || rel.displayBuild || rel.buildLabel)) {
+      return String(rel.webDisplayBuild || rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, ''));
     }
     const num = parseInt(code, 10);
     if (num === 190) return '19';
@@ -7903,6 +7905,7 @@ const TasklyUpdateManager = {
     if (num === 150) return '15';
     if (num === 140) return '14';
     if (num === 121) return '12.1';
+    if (!isNaN(num) && num >= 160 && num % 10 === 0) return String(num / 10);
     return String(code != null ? code : '');
   },
 
@@ -8042,14 +8045,38 @@ const TasklyUpdateManager = {
     return deduped;
   },
 
+  /**
+   * Synchronize production web deployment version strictly from a valid release manifest.
+   * Never mutates Android installedVersionName / installedVersionCode.
+   */
+  syncWebVersionFromManifest(manifest) {
+    if (!manifest || typeof manifest !== 'object') return false;
+    const env = this.detectDeploymentEnvironment();
+    if (env === 'untrusted_web' || env === 'vercel_preview') return false;
+
+    const nextWebName = manifest.webVersion || manifest.latestVersion || null;
+    const rawCode = manifest.webVersionCode != null ? manifest.webVersionCode : manifest.versionCode;
+    const parsedCode = rawCode != null ? parseInt(rawCode, 10) : NaN;
+    const nextWebCode = !isNaN(parsedCode) ? parsedCode : null;
+    const nextWebDisplayBuild = manifest.webDisplayBuild != null
+      ? String(manifest.webDisplayBuild)
+      : (manifest.displayBuild != null
+          ? String(manifest.displayBuild)
+          : (nextWebCode != null ? this.formatBuildNumber(nextWebCode) : null));
+
+    if (nextWebName) this.state.webVersionName = String(nextWebName);
+    if (nextWebCode != null) this.state.webVersionCode = nextWebCode;
+    if (nextWebDisplayBuild) this.state.webDisplayBuild = nextWebDisplayBuild;
+    return Boolean(nextWebName || nextWebCode != null);
+  },
+
   setCachedManifest(newManifest) {
     if (!newManifest || newManifest.versionCode == null) return;
     const newCode = parseInt(newManifest.versionCode, 10);
-    const instCode = parseInt(this.state.installedVersionCode, 10) || 160;
+    const instCode = parseInt(this.state.installedVersionCode, 10) || 0;
     const currentCode = Math.max(
       parseInt(this.state.latestVersionCode, 10) || 0,
-      instCode,
-      parseInt(this.config.fallbackVersionCode, 10) || 0
+      instCode
     );
 
     // Anti-downgrade / anti-stale guard: never overwrite with an older manifest
@@ -8062,6 +8089,9 @@ const TasklyUpdateManager = {
     this.state.latestVersionName = String(newManifest.latestVersion);
     this.state.latestVersionCode = newCode;
 
+    // Synchronize production web version metadata from the loaded manifest
+    this.syncWebVersionFromManifest(newManifest);
+
     if (typeof localStorage !== 'undefined') {
       try {
         localStorage.setItem('taskly_cached_manifest', JSON.stringify(newManifest));
@@ -8069,6 +8099,11 @@ const TasklyUpdateManager = {
     }
 
     this.updateProfileBadge();
+
+    // Update version UI if modal is active or DOM elements are present on production_web
+    if (typeof document !== 'undefined' && this.detectDeploymentEnvironment() === 'production_web') {
+      this.renderUI();
+    }
   },
 
   detectDeploymentEnvironment() {
@@ -8319,17 +8354,22 @@ const TasklyUpdateManager = {
       this.state.installedVersionName = null;
       this.state.installedVersionCode = null;
     } else if (env === 'production_web') {
-      this.state.webVersionName = '2.4.0';
-      this.state.webVersionCode = 160;
-      if (!this.state.installedVersionName) {
-        this.state.installedVersionName = null;
-        this.state.installedVersionCode = null;
+      if (this.state.manifest) {
+        this.syncWebVersionFromManifest(this.state.manifest);
+      } else {
+        this.state.webVersionName = this.state.latestVersionName || this.config.webVersionName;
+        this.state.webVersionCode = this.state.latestVersionCode || this.config.webVersionCode;
+        this.state.webDisplayBuild = this.config.webDisplayBuild || this.formatBuildNumber(this.state.webVersionCode);
       }
+      // Never confuse web deployment version with Android installed APK version
+      this.state.installedVersionName = null;
+      this.state.installedVersionCode = null;
     } else if (env === 'untrusted_web') {
       this.state.previewVersionName = null;
       this.state.previewVersionCode = null;
       this.state.webVersionName = null;
       this.state.webVersionCode = null;
+      this.state.webDisplayBuild = null;
       this.state.installedVersionName = null;
       this.state.installedVersionCode = null;
     } else {
@@ -8346,22 +8386,23 @@ const TasklyUpdateManager = {
     if (badge) {
       const env = this.detectDeploymentEnvironment();
       if (env === 'vercel_preview') {
-        badge.textContent = `v${this.state.previewVersionName || '2.3.3'} (Preview)`;
-        badge.title = 'Web Browser Preview (Build 15.3)';
+        badge.textContent = `v${this.state.previewVersionName || '2.2.0'} (Preview)`;
+        badge.title = 'Web Browser Preview';
       } else if (env === 'local_dev') {
-        badge.textContent = 'v2.3.3 (Dev)';
+        badge.textContent = `v${this.state.webVersionName || this.config.webVersionName} (Dev)`;
         badge.title = 'Local Development Build';
       } else if (env === 'native_android') {
-        badge.textContent = `v${this.state.installedVersionName || '2.3.3'}`;
+        badge.textContent = `v${this.state.installedVersionName || this.config.fallbackVersionName}`;
         badge.title = 'Android Native Application';
       } else if (env === 'production_web') {
-        badge.textContent = this.state.installedVersionName ? `v${this.state.installedVersionName.replace(/^v/i, '')}` : (this.state.webVersionName ? `v${this.state.webVersionName}` : 'v2.3.3');
+        const webVer = this.state.webVersionName || (this.state.manifest && (this.state.manifest.webVersion || this.state.manifest.latestVersion)) || this.config.webVersionName;
+        badge.textContent = `v${String(webVer).replace(/^v/i, '')}`;
         badge.title = 'Taskly Production Web';
       } else if (env === 'untrusted_web') {
         badge.textContent = 'Untrusted';
         badge.title = 'Unrecognized / Unsupported Domain';
       } else {
-        badge.textContent = 'v2.3.3';
+        badge.textContent = `v${this.state.webVersionName || this.config.webVersionName}`;
         badge.title = 'Taskly Web';
       }
     }
@@ -8569,14 +8610,17 @@ const TasklyUpdateManager = {
   openWhatsNew(versionOrCode = null) {
     if (typeof document === 'undefined') return;
     const history = this.getReleaseHistory();
-    const installedCode = parseInt(this.state.installedVersionCode, 10) || 160;
     const latestApproved = this.getLatestApprovedRelease();
-    const latestApprovedCode = parseInt(latestApproved.versionCode, 10) || 160;
+    const latestApprovedCode = parseInt(latestApproved.versionCode, 10) || this.config.fallbackVersionCode;
+    const env = this.detectDeploymentEnvironment();
+    const activeCode = env === 'native_android'
+      ? (parseInt(this.state.installedVersionCode, 10) || latestApprovedCode)
+      : (parseInt(this.state.installedVersionCode, 10) || parseInt(this.state.webVersionCode, 10) || latestApprovedCode);
 
-    // If no version specified, default to currently installed version if it exists in history,
+    // If no version specified, default to active version if it exists in history,
     // otherwise fallback to latest approved release
-    let defaultCode = installedCode;
-    if (!history.some(r => parseInt(r.versionCode, 10) === installedCode)) {
+    let defaultCode = activeCode;
+    if (!history.some(r => parseInt(r.versionCode, 10) === activeCode)) {
       defaultCode = latestApprovedCode;
     }
 
@@ -8702,20 +8746,29 @@ const TasklyUpdateManager = {
     const diffText = document.getElementById('whats-new-diff-text');
     if (diffBanner && diffIcon && diffText) {
       diffBanner.className = 'whats-new-diff-banner';
-      const instBuild = this.formatBuildNumber(this.state.installedVersionCode);
+      const env = this.detectDeploymentEnvironment();
+      const activeCode = (env === 'production_web' && this.state.installedVersionCode == null)
+        ? (parseInt(this.state.webVersionCode, 10) || this.config.webVersionCode)
+        : (parseInt(this.state.installedVersionCode, 10) || this.config.fallbackVersionCode);
+      const activeName = (env === 'production_web' && !this.state.installedVersionName)
+        ? (this.state.webVersionName || this.config.webVersionName)
+        : (this.state.installedVersionName || this.config.fallbackVersionName);
+      const instBuild = (env === 'production_web' && this.state.installedVersionCode == null && this.state.webDisplayBuild)
+        ? this.state.webDisplayBuild
+        : this.formatBuildNumber(activeCode);
       const relBuild = this.formatBuildNumber(rel.versionCode, rel);
-      if (rel.versionCode > this.state.installedVersionCode) {
+      if (rel.versionCode > activeCode) {
         diffBanner.classList.add('diff-upgrade-available');
         diffIcon.textContent = '📥';
-        diffText.innerHTML = `<strong>Upgrade Available:</strong> You are currently on <strong>v${this.state.installedVersionName} (Build ${instBuild})</strong>. Upgrading to <strong>v${rel.versionName || rel.version}</strong> brings the improvements shown below.`;
-      } else if (rel.versionCode === this.state.installedVersionCode) {
+        diffText.innerHTML = `<strong>Upgrade Available:</strong> You are currently on <strong>v${activeName} (Build ${instBuild})</strong>. Upgrading to <strong>v${rel.versionName || rel.version}</strong> brings the improvements shown below.`;
+      } else if (rel.versionCode === activeCode) {
         diffBanner.classList.add('diff-current-installed');
         diffIcon.textContent = '✓';
-        diffText.innerHTML = `<strong>Installed Version:</strong> You are running <strong>v${this.state.installedVersionName} (Build ${instBuild})</strong>. All features below are active on your device.`;
+        diffText.innerHTML = `<strong>Installed Version:</strong> You are running <strong>v${activeName} (Build ${instBuild})</strong>. All features below are active on your device.`;
       } else {
         diffBanner.classList.add('diff-older-version');
         diffIcon.textContent = '⏮️';
-        diffText.innerHTML = `<strong>Historical Release:</strong> Showing notes for <strong>v${rel.versionName || rel.version} (Build ${relBuild})</strong>. Your device is running newer <strong>v${this.state.installedVersionName} (Build ${instBuild})</strong>.`;
+        diffText.innerHTML = `<strong>Historical Release:</strong> Showing notes for <strong>v${rel.versionName || rel.version} (Build ${relBuild})</strong>. Your device is running newer <strong>v${activeName} (Build ${instBuild})</strong>.`;
       }
     }
 
@@ -9329,9 +9382,12 @@ const TasklyUpdateManager = {
       if (valInstalled) valInstalled.textContent = `v${prevName} (Build ${prevBuild})`;
     } else if (env === 'production_web') {
       if (labelInstalled) labelInstalled.textContent = 'Web Version';
-      const webName = this.state.webVersionName || (this.state.manifest && this.state.manifest.latestVersion) || '2.4.0';
-      const webCode = this.state.webVersionCode || (this.state.manifest && this.state.manifest.versionCode) || 160;
-      const webBuild = this.formatBuildNumber(webCode) || '16';
+      if (this.state.manifest) {
+        this.syncWebVersionFromManifest(this.state.manifest);
+      }
+      const webName = this.state.webVersionName || (this.state.manifest && (this.state.manifest.webVersion || this.state.manifest.latestVersion)) || this.config.webVersionName;
+      const webCode = this.state.webVersionCode || (this.state.manifest && (this.state.manifest.webVersionCode != null ? this.state.manifest.webVersionCode : this.state.manifest.versionCode)) || this.config.webVersionCode;
+      const webBuild = this.state.webDisplayBuild || (this.state.manifest && (this.state.manifest.webDisplayBuild || this.state.manifest.displayBuild)) || this.formatBuildNumber(webCode);
       if (valInstalled) valInstalled.textContent = `v${webName} (Build ${webBuild})`;
     } else if (env === 'local_dev') {
       if (labelInstalled) labelInstalled.textContent = 'Local Build';
@@ -9588,7 +9644,8 @@ const TasklyUpdateManager = {
       if (env === 'untrusted_web') {
         whatsNewBannerSub.textContent = 'Updates and release details are unavailable on untrusted domains.';
       } else {
-        const installedRel = this.getReleaseByVersion(this.state.installedVersionCode);
+        const activeVerCode = this.state.installedVersionCode || this.state.webVersionCode || this.state.latestVersionCode;
+        const installedRel = this.getReleaseByVersion(activeVerCode);
         const latestRel = this.getLatestApprovedRelease();
         const displayRel = installedRel || latestRel;
         if (displayRel && (parseInt(displayRel.versionCode, 10) === 160 || displayRel.isBirthdayRelease)) {
@@ -14891,7 +14948,12 @@ function setupEventListeners() {
 
   if (btnOpenWhatsNew) {
     btnOpenWhatsNew.addEventListener('click', () => {
-      TasklyUpdateManager.openWhatsNew(TasklyUpdateManager.state.installedVersionCode || 160);
+      TasklyUpdateManager.openWhatsNew(
+        TasklyUpdateManager.state.installedVersionCode ||
+        TasklyUpdateManager.state.webVersionCode ||
+        TasklyUpdateManager.state.latestVersionCode ||
+        null
+      );
     });
   }
   if (btnCloseWhatsNew) {

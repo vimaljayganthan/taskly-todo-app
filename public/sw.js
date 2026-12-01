@@ -18,15 +18,15 @@
  * - Provides reliable offline fallback for the application shell.
  */
 
-const CACHE_NAME = 'taskly-pwa-v2.4.1';
+const CACHE_NAME = 'taskly-pwa-v2.6.0';
 
 const PRECACHE_STATIC_ASSETS = [
   '/',
   '/index.html',
   '/styles.css',
-  '/styles.css?v=2.7',
+  '/styles.css?v=2.6.0',
   '/app.js',
-  '/app.js?v=2.7',
+  '/app.js?v=2.6.0',
   '/manifest.webmanifest',
   '/manifest.json',
   '/favicon.png',
