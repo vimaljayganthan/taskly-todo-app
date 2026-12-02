@@ -1,0 +1,376 @@
+package com.taskly.app;
+
+import static org.junit.Assert.*;
+
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Rule;
+import org.junit.Test;
+import org.junit.rules.TemporaryFolder;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+public class ApkUpdaterValidatorTest {
+
+    @Rule
+    public TemporaryFolder tmpFolder = new TemporaryFolder();
+
+    private interface RouteHandler {
+        void handle(OutputStream out) throws Exception;
+    }
+
+    private ServerSocket serverSocket;
+    private Thread serverThread;
+    private volatile boolean running;
+    private int port;
+    private final Map<String, RouteHandler> routes = new ConcurrentHashMap<>();
+    private byte[] syntheticValidApkBytes;
+    private String syntheticValidApkSha256;
+
+    @Before
+    public void setUp() throws Exception {
+        File sample = tmpFolder.newFile("sample-valid.apk");
+        try (ZipOutputStream zos = new ZipOutputStream(new FileOutputStream(sample))) {
+            zos.putNextEntry(new ZipEntry("AndroidManifest.xml"));
+            zos.write("BINARY_MANIFEST_PLACEHOLDER_CONTENT".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("resources.arsc"));
+            zos.write("RESOURCES_TABLE_PLACEHOLDER".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+            zos.putNextEntry(new ZipEntry("classes.dex"));
+            zos.write("dex\n035\0PLACEHOLDER_DEX_BYTES".getBytes(StandardCharsets.UTF_8));
+            zos.closeEntry();
+        }
+        syntheticValidApkBytes = Files.readAllBytes(sample.toPath());
+        syntheticValidApkSha256 = ApkUpdaterValidator.sha256Hex(syntheticValidApkBytes);
+
+        serverSocket = new ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"));
+        port = serverSocket.getLocalPort();
+        running = true;
+        serverThread = new Thread(() -> {
+            while (running) {
+                try (Socket client = serverSocket.accept()) {
+                    BufferedReader reader = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
+                    String reqLine = reader.readLine();
+                    if (reqLine == null) continue;
+                    String[] parts = reqLine.split(" ");
+                    String path = parts.length >= 2 ? parts[1] : "/";
+                    String line;
+                    while ((line = reader.readLine()) != null && !line.isEmpty()) {
+                        // consume headers
+                    }
+                    OutputStream out = client.getOutputStream();
+                    RouteHandler handler = routes.get(path);
+                    if (handler != null) {
+                        handler.handle(out);
+                    } else {
+                        writeResponse(out, 404, "text/plain", "Not Found".getBytes(StandardCharsets.UTF_8));
+                    }
+                    out.flush();
+                } catch (Exception ignored) {
+                }
+            }
+        });
+        serverThread.setDaemon(true);
+        serverThread.start();
+    }
+
+    @After
+    public void tearDown() throws Exception {
+        running = false;
+        if (serverSocket != null) {
+            serverSocket.close();
+        }
+    }
+
+    private String baseUrl() {
+        return "http://127.0.0.1:" + port;
+    }
+
+    private static void writeResponse(OutputStream out, int status, String contentType, byte[] body) throws Exception {
+        StringBuilder hdr = new StringBuilder();
+        hdr.append("HTTP/1.1 ").append(status).append(" OK\r\n");
+        if (contentType != null) {
+            hdr.append("Content-Type: ").append(contentType).append("\r\n");
+        }
+        hdr.append("Content-Length: ").append(body.length).append("\r\n");
+        hdr.append("Connection: close\r\n\r\n");
+        out.write(hdr.toString().getBytes(StandardCharsets.UTF_8));
+        if (body.length > 0) {
+            out.write(body);
+        }
+    }
+
+    private static void writeRedirect(OutputStream out, int status, String location) throws Exception {
+        String hdr = "HTTP/1.1 " + status + " Found\r\n"
+            + "Location: " + location + "\r\n"
+            + "Content-Length: 0\r\n"
+            + "Connection: close\r\n\r\n";
+        out.write(hdr.getBytes(StandardCharsets.UTF_8));
+    }
+
+    @Test
+    public void validApkThroughRedirectDownloadsAndVerifiesCleanly() throws Exception {
+        routes.put("/releases/download/v2.8.0-b21/taskly-v2.8.0.apk",
+            out -> writeRedirect(out, 302, baseUrl() + "/cdn/taskly-v2.8.0.apk"));
+        routes.put("/cdn/taskly-v2.8.0.apk",
+            out -> writeResponse(out, 200, "application/vnd.android.package-archive", syntheticValidApkBytes));
+
+        File target = new File(tmpFolder.getRoot(), "updates/valid.apk");
+        ApkUpdaterValidator.DownloadResult res = ApkUpdaterValidator.downloadApkWithRetry(
+            baseUrl() + "/releases/download/v2.8.0-b21/taskly-v2.8.0.apk",
+            target,
+            syntheticValidApkSha256,
+            syntheticValidApkBytes.length,
+            3,
+            10L,
+            null,
+            null,
+            null
+        );
+
+        assertFalse(res.cancelled);
+        assertEquals(200, res.httpStatus);
+        assertEquals(1, res.redirectCount);
+        assertEquals(1, res.attemptsUsed);
+        assertEquals(syntheticValidApkBytes.length, res.downloadedBytes);
+        assertEquals(syntheticValidApkSha256, res.sha256);
+        assertTrue(target.exists());
+        assertFalse(new File(target.getParentFile(), target.getName() + ".part").exists());
+    }
+
+    @Test
+    public void htmlErrorPageWithHttp200IsRejectedImmediatelyAndCleanedUp() throws Exception {
+        byte[] html = "<!DOCTYPE html><html><body>GitHub Rate Limit / Captive Portal</body></html>".getBytes(StandardCharsets.UTF_8);
+        routes.put("/html-200.apk", out -> writeResponse(out, 200, "text/html; charset=utf-8", html));
+
+        File target = new File(tmpFolder.getRoot(), "updates/html.apk");
+        try {
+            ApkUpdaterValidator.downloadApkWithRetry(
+                baseUrl() + "/html-200.apk", target, null, 0L, 2, 10L, null, null, null
+            );
+            fail("Expected HTML response to be rejected");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("invalid_content", ex.category);
+            assertTrue(ex.getMessage().contains("HTML or text response"));
+            assertFalse(target.exists());
+        }
+    }
+
+    @Test
+    public void spoofedBinaryContentTypeContainingHtmlIsRejectedByZipMagicCheck() throws Exception {
+        byte[] html = "<html><body>Error Page</body></html>".getBytes(StandardCharsets.UTF_8);
+        routes.put("/spoofed-html.apk", out -> writeResponse(out, 200, "application/octet-stream", html));
+
+        File target = new File(tmpFolder.getRoot(), "updates/spoofed.apk");
+        try {
+            ApkUpdaterValidator.downloadApkWithRetry(
+                baseUrl() + "/spoofed-html.apk", target, null, 0L, 2, 10L, null, null, null
+            );
+            fail("Expected non-PK header response to be rejected");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("invalid_content", ex.category);
+            assertTrue(ex.getMessage().contains("not an APK/ZIP binary"));
+            assertFalse(target.exists());
+        }
+    }
+
+    @Test
+    public void emptyResponseIsRejectedAndDoesNotLeaveFile() throws Exception {
+        routes.put("/empty.apk", out -> writeResponse(out, 200, "application/vnd.android.package-archive", new byte[0]));
+
+        File target = new File(tmpFolder.getRoot(), "updates/empty.apk");
+        try {
+            ApkUpdaterValidator.downloadApkWithRetry(
+                baseUrl() + "/empty.apk", target, null, 0L, 1, 10L, null, null, null
+            );
+            fail("Expected empty response to be rejected");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("incomplete", ex.category);
+            assertTrue(ex.getMessage().contains("empty"));
+            assertFalse(target.exists());
+        }
+    }
+
+    @Test
+    public void truncatedOrInterruptedApkIsRejectedAndNeverLeftOnDisk() throws Exception {
+        byte[] truncated = Arrays.copyOf(syntheticValidApkBytes, syntheticValidApkBytes.length / 2);
+        routes.put("/truncated.apk", out -> writeResponse(out, 200, "application/vnd.android.package-archive", truncated));
+
+        // 1. Mid-stream interrupted connection (declares full Content-Length, cuts TCP halfway)
+        routes.put("/interrupted.apk", out -> {
+            String hdr = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: application/vnd.android.package-archive\r\n"
+                + "Content-Length: " + syntheticValidApkBytes.length + "\r\n"
+                + "Connection: close\r\n\r\n";
+            out.write(hdr.getBytes(StandardCharsets.UTF_8));
+            out.write(syntheticValidApkBytes, 0, 48);
+        });
+
+        File target = new File(tmpFolder.getRoot(), "updates/truncated.apk");
+        try {
+            ApkUpdaterValidator.downloadApkWithRetry(
+                baseUrl() + "/interrupted.apk", target, null, syntheticValidApkBytes.length, 1, 10L, null, null, null
+            );
+            fail("Expected interrupted stream to fail completeness validation");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("incomplete", ex.category);
+            assertTrue(ex.getMessage().contains("Download incomplete"));
+            assertFalse(target.exists());
+        }
+
+        // 2. Manifest expectedFileSize mismatch
+        try {
+            ApkUpdaterValidator.downloadApkWithRetry(
+                baseUrl() + "/truncated.apk", target, null, syntheticValidApkBytes.length, 1, 10L, null, null, null
+            );
+            fail("Expected truncated APK to fail size validation");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("incomplete", ex.category);
+            assertTrue(ex.getMessage().contains("Download size mismatch"));
+            assertFalse(target.exists());
+        }
+
+        // 3. Truncated ZIP without expectedFileSize (caught by ZipFile structural check)
+        try {
+            ApkUpdaterValidator.downloadApkWithRetry(
+                baseUrl() + "/truncated.apk", target, null, 0L, 1, 10L, null, null, null
+            );
+            fail("Expected truncated ZIP without EOCD to fail ZIP structure validation");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("invalid_archive", ex.category);
+            assertFalse(target.exists());
+        }
+    }
+
+    @Test
+    public void checksumMismatchRejectsAndDeletesFile() throws Exception {
+        routes.put("/mismatch.apk", out -> writeResponse(out, 200, "application/vnd.android.package-archive", syntheticValidApkBytes));
+
+        File target = new File(tmpFolder.getRoot(), "updates/mismatch.apk");
+        String wrongSha = "0000000000000000000000000000000000000000000000000000000000000000";
+        try {
+            ApkUpdaterValidator.downloadApkWithRetry(
+                baseUrl() + "/mismatch.apk", target, wrongSha, syntheticValidApkBytes.length, 1, 10L, null, null, null
+            );
+            fail("Expected SHA-256 mismatch to throw");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("checksum", ex.category);
+            assertTrue(ex.getMessage().contains("SHA-256 checksum verification failed"));
+            assertFalse(target.exists());
+        }
+    }
+
+    @Test
+    public void transientNetworkErrorsAnd503RecoverAutomaticallyViaRetry() throws Exception {
+        AtomicInteger callCount = new AtomicInteger(0);
+        routes.put("/flaky.apk", out -> {
+            int n = callCount.incrementAndGet();
+            if (n == 1) {
+                writeResponse(out, 503, "text/plain", "Service Unavailable".getBytes(StandardCharsets.UTF_8));
+                return;
+            }
+            if (n == 2) {
+                String hdr = "HTTP/1.1 200 OK\r\n"
+                    + "Content-Type: application/vnd.android.package-archive\r\n"
+                    + "Content-Length: " + syntheticValidApkBytes.length + "\r\n"
+                    + "Connection: close\r\n\r\n";
+                out.write(hdr.getBytes(StandardCharsets.UTF_8));
+                out.write(syntheticValidApkBytes, 0, 32);
+                return;
+            }
+            writeResponse(out, 200, "application/vnd.android.package-archive", syntheticValidApkBytes);
+        });
+
+        File target = new File(tmpFolder.getRoot(), "updates/flaky.apk");
+        ApkUpdaterValidator.DownloadResult res = ApkUpdaterValidator.downloadApkWithRetry(
+            baseUrl() + "/flaky.apk",
+            target,
+            syntheticValidApkSha256,
+            syntheticValidApkBytes.length,
+            3,
+            10L,
+            null,
+            null,
+            null
+        );
+
+        assertEquals(3, callCount.get());
+        assertEquals(3, res.attemptsUsed);
+        assertEquals(syntheticValidApkSha256, res.sha256);
+        assertTrue(target.exists());
+    }
+
+    @Test
+    public void signingCertificateVerificationRejectsMismatchAndEmptyAndAcceptsMatch() throws Exception {
+        String prodFp = ApkUpdaterValidator.EXPECTED_PROD_CERT_SHA256;
+        String wrongFp = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99";
+
+        ApkUpdaterValidator.verifySigningCertificates(
+            Collections.singletonList(prodFp),
+            Collections.singletonList(prodFp),
+            prodFp
+        );
+
+        try {
+            ApkUpdaterValidator.verifySigningCertificates(
+                Collections.singletonList(prodFp),
+                Collections.singletonList(wrongFp),
+                prodFp
+            );
+            fail("Expected signing certificate mismatch to fail");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("signature", ex.category);
+            assertTrue(ex.getMessage().contains("Signing certificate mismatch"));
+        }
+
+        try {
+            ApkUpdaterValidator.verifySigningCertificates(
+                Collections.singletonList(prodFp),
+                Collections.emptyList(),
+                prodFp
+            );
+            fail("Expected missing archive signing cert to fail");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("signature", ex.category);
+            assertTrue(ex.getMessage().contains("Unable to verify the signing certificate"));
+        }
+    }
+
+    @Test
+    public void realPublishedBuild21ApkPassesZipAndJarCertificateVerification() throws Exception {
+        File realBuild21Apk = new File("../../releases/taskly-v2.8.0.apk");
+        if (!realBuild21Apk.exists()) {
+            realBuild21Apk = new File("../releases/taskly-v2.8.0.apk");
+        }
+        if (!realBuild21Apk.exists()) {
+            realBuild21Apk = new File("releases/taskly-v2.8.0.apk");
+        }
+        assertTrue("Expected releases/taskly-v2.8.0.apk to exist for verification", realBuild21Apk.exists());
+
+        ApkUpdaterValidator.validateApkArchiveStructure(realBuild21Apk);
+        List<String> jarFps = ApkUpdaterValidator.extractJarCertificateFingerprints(realBuild21Apk);
+        assertFalse("JAR certificate fingerprint fallback must extract production cert", jarFps.isEmpty());
+        assertEquals(
+            ApkUpdaterValidator.normalizeFingerprint(ApkUpdaterValidator.EXPECTED_PROD_CERT_SHA256),
+            ApkUpdaterValidator.normalizeFingerprint(jarFps.get(0))
+        );
+    }
+}

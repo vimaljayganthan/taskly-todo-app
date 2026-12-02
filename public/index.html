@@ -22,11 +22,54 @@
   <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png">
   <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png">
 
+  <link rel="preload" as="image" href="/assets/welcome/scene-1-welcome.webp" type="image/webp" fetchpriority="high">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  
-  <link rel="stylesheet" href="/styles.css?v=2.8.0">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+  <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
+
+  <link rel="stylesheet" href="/styles.css?v=2.8.1">
+  <script>
+    /* Synchronous First-Frame Initial-Render Gate:
+       Prevents ANY dashboard flash on genuine cold launches before app.js executes.
+       Immediately activates the warm ivory #FFFAF5 launch gate when a returning
+       authenticated user opens Taskly cleanly (and respects prefers-reduced-motion). */
+    (function () {
+      try {
+        var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (reduced) return;
+        var navEntries = (window.performance && performance.getEntriesByType) ? performance.getEntriesByType('navigation') : [];
+        var navType = (navEntries && navEntries.length > 0 && navEntries[0].type) ? navEntries[0].type : 'navigate';
+        if (navType === 'reload' || navType === 'back_forward') return;
+
+        var isNative = !!(window.Capacitor && (typeof window.Capacitor.isNativePlatform === 'function' ? window.Capacitor.isNativePlatform() : true));
+        var sessionActive = false;
+        try { sessionActive = sessionStorage.getItem('taskly_launch_session_active') === '1'; } catch (_) {}
+        if (!isNative && sessionActive) return;
+
+        var hasAuthHint = false;
+        try {
+          var tok = localStorage.getItem('taskly_user_token');
+          if (tok && tok.indexOf('mock-user:') !== 0) {
+            hasAuthHint = true;
+          } else {
+            for (var i = 0; i < localStorage.length; i++) {
+              var k = localStorage.key(i);
+              if (k && k.indexOf('sb-') === 0 && k.indexOf('-auth-token') !== -1) {
+                hasAuthHint = true;
+                break;
+              }
+            }
+          }
+        } catch (_) {}
+
+        if (hasAuthHint) {
+          document.documentElement.classList.add('taskly-launch-gate-active');
+          window.__TASKLY_INITIAL_GATE_AT__ = (window.performance && performance.now) ? performance.now() : Date.now();
+        }
+      } catch (_) {}
+    })();
+  </script>
 </head>
 <body class="onboarding-active">
 
@@ -1845,7 +1888,7 @@
             <div class="version-update-card" id="version-update-details-card" style="display: none;">
               <div class="version-update-head">
                 <div class="update-head-top-row">
-                  <span class="update-version-badge" id="version-update-meta">v2.8.0 • Build 21</span>
+                  <span class="update-version-badge" id="version-update-meta">v2.8.1 • Build 22</span>
                   <span class="update-release-date" id="version-update-date"></span>
                 </div>
                 <div class="update-title-row">
@@ -3212,31 +3255,31 @@
 
     </div> <!-- /.app-viewport -->
 
-  <!-- Pet-Themed Welcome & App Launch Animation Overlay (2.5s 5-Scene Soft 3D Clay Sequence) -->
+  <!-- Pet-Themed Welcome & App Launch Animation Overlay (3.25s 5-Scene Soft 3D Clay Sequence) -->
   <div id="taskly-launch-animation" class="taskly-launch-overlay" role="status" aria-live="polite" aria-label="Taskly is getting ready" aria-hidden="true">
     <div class="taskly-launch-stage">
       <div class="taskly-launch-card" id="taskly-launch-card">
-        <!-- Scene 1: Welcome to Taskly (0–500 ms) -->
+        <!-- Scene 1: Welcome to Taskly (0–650 ms) -->
         <div class="taskly-launch-scene taskly-scene-1" data-scene="1">
-          <img src="/assets/welcome/scene-1-welcome.webp" alt="Welcome to Taskly with the Taskly cat mascot waving beside your daily tasks" width="1024" height="1024" class="taskly-launch-img" decoding="async">
+          <img src="/assets/welcome/scene-1-welcome.webp" alt="Welcome to Taskly with the Taskly cat mascot waving beside your daily tasks" width="1024" height="1024" class="taskly-launch-img" fetchpriority="high" decoding="sync">
         </div>
 
-        <!-- Scene 2: Organize Your Tasks (500–1,000 ms) -->
+        <!-- Scene 2: Organize Your Tasks (650–1,300 ms) -->
         <div class="taskly-launch-scene taskly-scene-2" data-scene="2">
           <img src="/assets/welcome/scene-2-organize.webp" alt="Taskly cat organizing your daily checklist, calendar, and priorities" width="1024" height="1024" class="taskly-launch-img" decoding="async">
         </div>
 
-        <!-- Scene 3: Stay Focused (1,000–1,500 ms) -->
+        <!-- Scene 3: Stay Focused (1,300–1,950 ms) -->
         <div class="taskly-launch-scene taskly-scene-3" data-scene="3">
           <img src="/assets/welcome/scene-3-focus.webp" alt="Taskly cat wearing headphones working on a laptop with a Pomodoro focus timer" width="1024" height="1024" class="taskly-launch-img" decoding="async">
         </div>
 
-        <!-- Scene 4: Tasks Completed (1,500–2,000 ms) -->
+        <!-- Scene 4: Tasks Completed (1,950–2,600 ms) -->
         <div class="taskly-launch-scene taskly-scene-4" data-scene="4">
           <img src="/assets/welcome/scene-4-complete.webp" alt="Taskly cat celebrating completed tasks with green checkmarks and 100% progress" width="1024" height="1024" class="taskly-launch-img" decoding="async">
         </div>
 
-        <!-- Scene 5: Ready (2,000–2,500 ms) -->
+        <!-- Scene 5: Ready (2,600–3,250 ms) -->
         <div class="taskly-launch-scene taskly-scene-5" data-scene="5">
           <img src="/assets/welcome/scene-5-ready.webp" alt="Taskly is ready while the cat sleeps peacefully beside your completed daily checklist" width="1024" height="1024" class="taskly-launch-img" decoding="async">
         </div>
@@ -3263,6 +3306,6 @@
   </div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=2.8.0"></script>
+  <script src="/app.js?v=2.8.1"></script>
 </body>
 </html>

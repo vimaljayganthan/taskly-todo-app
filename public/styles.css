@@ -15481,16 +15481,43 @@ body:not(.platform-android-native) #modal-update-announcement {
   box-sizing: border-box;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
+}
+
+/* First-Frame Initial-Render Gate: Strictly hides dashboard & onboarding from frame 0
+   on genuine cold launches until the 5-scene animation completes or auth resolves signed-out. */
+html.taskly-launch-gate-active,
+html.taskly-launch-gate-active body {
+  background-color: #FFFAF5 !important;
+}
+
+html.taskly-launch-gate-active #main-flow,
+html.taskly-launch-gate-active #onboarding-flow {
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+html.taskly-launch-gate-active #taskly-launch-animation {
+  display: flex !important;
+  opacity: 1 !important;
+  pointer-events: auto !important;
+  background: #FFFAF5 !important;
+  transition: none !important;
+}
+
+html.taskly-launch-gate-active #taskly-launch-animation:not(.active) .taskly-launch-stage {
+  opacity: 0;
 }
 
 .taskly-launch-overlay.is-preparing {
   display: flex;
   opacity: 1;
   pointer-events: auto;
+  transition: none;
 }
 
 .taskly-launch-overlay.is-preparing .taskly-launch-stage {
@@ -15508,8 +15535,9 @@ body:not(.platform-android-native) #modal-update-announcement {
 }
 
 .taskly-launch-overlay.is-exiting {
-  opacity: 0;
-  pointer-events: none;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  transition: opacity 240ms cubic-bezier(0.22, 1, 0.36, 1) !important;
 }
 
 .taskly-launch-stage {
@@ -15525,7 +15553,7 @@ body:not(.platform-android-native) #modal-update-announcement {
   outline: none;
   box-shadow: none;
   border-radius: 0;
-  transition: opacity 160ms ease-out;
+  transition: opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .taskly-launch-card {
@@ -15538,6 +15566,7 @@ body:not(.platform-android-native) #modal-update-announcement {
   outline: none;
   box-shadow: none;
   overflow: visible;
+  contain: layout style;
 }
 
 .taskly-launch-scene {
@@ -15545,25 +15574,33 @@ body:not(.platform-android-native) #modal-update-announcement {
   inset: 0;
   opacity: 0;
   visibility: hidden;
+  transform: translate3d(0, 0, 0) scale(0.992);
   background: transparent;
   border: none;
   outline: none;
   box-shadow: none;
   border-radius: 0;
-  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 220ms cubic-bezier(0.22, 1, 0.36, 1), transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
   will-change: opacity, transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
 }
 
 .taskly-launch-scene.is-active {
   opacity: 1;
   visibility: visible;
+  transform: translate3d(0, 0, 0) scale(1);
   z-index: 2;
 }
 
+/* Keep previous scene fully visible underneath during the 220ms incoming crossfade
+   so there is NEVER a blank or dimmed frame between consecutive scenes. */
 .taskly-launch-scene.is-previous {
-  opacity: 0;
+  opacity: 1;
   visibility: visible;
+  transform: translate3d(0, 0, 0) scale(1);
   z-index: 1;
+  transition: none;
 }
 
 .taskly-launch-img {

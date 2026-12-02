@@ -1,0 +1,17 @@
+## Taskly v2.8.1 (Build 22) — Instant Cold-Start Animation & Reliable Android Updater
+
+### What's New & Fixed
+- **Zero Dashboard Flash on Cold Start**: Added a synchronous frame-0 launch gate and aligned the native Android launch surface and WebView to warm ivory (`#FFFAF5`) so the five-scene Soft 3D Clay welcome animation plays seamlessly before revealing the dashboard.
+- **Faster Android Startup Performance**: Removed the fixed 1.8s native splash hold, made external fonts non-blocking, cached public startup configuration locally, preloaded Scene 1 with high priority, and deferred non-essential dashboard sync until after the animation completes.
+- **Smooth Five-Scene Soft 3D Clay Choreography**: Tuned `Welcome → Organize → Focus → Complete → Ready` to a balanced 3.25s sequence with zero-dip crossfades, pre-decoded WebP illustrations, and strict lifecycle guards preventing replay on background resume or screen rotation.
+- **Hardened Android In-App Updater**: Fixed in-app update validation failures with manual cross-host redirect handling (`301/302/303/307/308`), 3-attempt download retries, atomic file staging with `fsync()`, strict ZIP/APK + SHA-256 + package + `v1/v2/v3` signing-certificate verification, and one-tap retry from error states.
+- **Desktop Dashboard & PWA Preservation**: Preserved the spacious centered 1440px desktop dashboard layout, mobile/tablet responsiveness, and updated offline service worker caching (`taskly-pwa-v2.8.1`).
+
+### Release Verification Metadata
+- **Version**: `2.8.1` (`versionCode: 220`, Build 22)
+- **Package ID**: `com.taskly.app`
+- **APK Filename**: `taskly-v2.8.1.apk`
+- **APK Size**: `19,226,535` bytes (`18.3 MB`)
+- **APK SHA-256**: `93a8c59e0c2c02367c5fa9599b20141952f6c0e46b3926a8e98736be4ed6a394`
+- **Signing Schemes**: APK Signature Scheme v1, v2, and v3
+- **Production Signing Certificate SHA-256**: `D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE`

@@ -981,15 +981,82 @@ async function handleAuthDeepLink(rawUrl) {
   }
 }
 
-async function initSupabaseAuth() {
+const SUPABASE_CONFIG_CACHE_KEY = 'taskly_supabase_config_cache';
+
+function getCachedSupabaseConfig() {
   try {
-    const res = await fetch(`${getApiBaseUrl()}/api/config`);
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(SUPABASE_CONFIG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.supabaseUrl === 'string' && typeof parsed.supabaseAnonKey === 'string') {
+      return parsed;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function saveCachedSupabaseConfig(config) {
+  try {
+    if (typeof localStorage === 'undefined' || !config) return;
+    if (config.supabaseUrl && config.supabaseAnonKey) {
+      localStorage.setItem(SUPABASE_CONFIG_CACHE_KEY, JSON.stringify({
+        supabaseUrl: config.supabaseUrl,
+        supabaseAnonKey: config.supabaseAnonKey,
+        previewMode: Boolean(config.previewMode),
+        savedAt: Date.now()
+      }));
+    }
+  } catch (_) {}
+}
+
+async function fetchConfigWithTimeout(timeoutMs = 2000) {
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  let timer = null;
+  if (controller) {
+    timer = setTimeout(() => {
+      try { controller.abort(); } catch (_) {}
+    }, timeoutMs);
+  }
+  try {
+    const res = await fetch(`${getApiBaseUrl()}/api/config`, controller ? { signal: controller.signal } : undefined);
     if (!res.ok) throw new Error('Failed to load server config');
     const config = await res.json();
+    saveCachedSupabaseConfig(config);
+    return config;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function initSupabaseAuth() {
+  try {
+    let config = getCachedSupabaseConfig();
+    let usedCachedConfig = Boolean(config && config.supabaseUrl && config.supabaseAnonKey);
+
+    if (!usedCachedConfig) {
+      config = await fetchConfigWithTimeout(2000);
+    } else {
+      // Refresh public config silently after startup so cold start never blocks on a remote serverless round-trip
+      const refreshBg = () => {
+        fetchConfigWithTimeout(4000).then((fresh) => {
+          if (fresh) {
+            state.config = fresh;
+            updatePreviewUI();
+          }
+        }).catch(() => {});
+      };
+      if (typeof TasklyLaunchAnimation !== 'undefined' && TasklyLaunchAnimation.state.isPlaying) {
+        TasklyLaunchAnimation.runAfterAnimation(refreshBg);
+      } else {
+        setTimeout(refreshBg, 1500);
+      }
+    }
+
     state.config = config;
     updatePreviewUI();
 
-    if (window.supabase && config.supabaseUrl && config.supabaseAnonKey) {
+    if (window.supabase && config && config.supabaseUrl && config.supabaseAnonKey) {
       supabaseClient = window.supabase.createClient(config.supabaseUrl, config.supabaseAnonKey, {
         auth: {
           flowType: 'pkce',
@@ -1116,9 +1183,21 @@ function syncAuthSession(session) {
   saveUserPreferences();
   updatePreviewUI();
   renderProfile();
-  fetchTodos();
-  if (typeof SmartListsManager !== 'undefined') {
-    SmartListsManager.syncAll().catch(err => console.warn('[SmartLists] Session sync error:', err));
+
+  // During cold-launch welcome animation playback, defer heavy background data fetches
+  // and analytics syncs until after the animation finishes so frames stay 60fps smooth
+  // and no redundant Supabase queries compete with startup decoding.
+  const launchAnimActive = (
+    typeof TasklyLaunchAnimation !== 'undefined' &&
+    (TasklyLaunchAnimation.state.isPlaying || TasklyLaunchAnimation.state.isPreparing)
+  );
+  if (launchAnimActive) {
+    TasklyLaunchAnimation.state.deferredSyncNeeded = true;
+  } else {
+    fetchTodos();
+    if (typeof SmartListsManager !== 'undefined') {
+      SmartListsManager.syncAll().catch(err => console.warn('[SmartLists] Session sync error:', err));
+    }
   }
 }
 
@@ -1191,18 +1270,19 @@ function formatDateFriendly(dateStr) {
 const TasklyLaunchAnimation = {
   SESSION_ACTIVE_KEY: 'taskly_launch_session_active',
   LAST_CONSUMED_NATIVE_LAUNCH_KEY: 'taskly_last_consumed_native_launch_id',
-  SCENE_DURATION_MS: 500,
-  TOTAL_DURATION_MS: 2500,
-  FADE_OUT_MS: 260,
-  WATCHDOG_TIMEOUT_MS: 3400,
-  CURTAIN_WATCHDOG_MS: 3000,
+  SCENE_DURATION_MS: 650,
+  TOTAL_DURATION_MS: 3250,
+  TRANSITION_MS: 220,
+  FADE_OUT_MS: 240,
+  WATCHDOG_TIMEOUT_MS: 4800,
+  CURTAIN_WATCHDOG_MS: 4200,
 
   SCENES: [
     { id: 1, name: 'Welcome', asset: '/assets/welcome/scene-1-welcome.webp', caption: 'Welcome to Taskly', startMs: 0 },
-    { id: 2, name: 'Organize', asset: '/assets/welcome/scene-2-organize.webp', caption: 'Organize your tasks', startMs: 500 },
-    { id: 3, name: 'Focus', asset: '/assets/welcome/scene-3-focus.webp', caption: 'Stay focused', startMs: 1000 },
-    { id: 4, name: 'Complete', asset: '/assets/welcome/scene-4-complete.webp', caption: 'Tasks completed!', startMs: 1500 },
-    { id: 5, name: 'Ready', asset: '/assets/welcome/scene-5-ready.webp', caption: 'Ready!', startMs: 2000 }
+    { id: 2, name: 'Organize', asset: '/assets/welcome/scene-2-organize.webp', caption: 'Organize your tasks', startMs: 650 },
+    { id: 3, name: 'Focus', asset: '/assets/welcome/scene-3-focus.webp', caption: 'Stay focused', startMs: 1300 },
+    { id: 4, name: 'Complete', asset: '/assets/welcome/scene-4-complete.webp', caption: 'Tasks completed!', startMs: 1950 },
+    { id: 5, name: 'Ready', asset: '/assets/welcome/scene-5-ready.webp', caption: 'Ready!', startMs: 2600 }
   ],
 
   state: {
@@ -1221,26 +1301,171 @@ const TasklyLaunchAnimation = {
     timers: [],
     curtainTimer: null,
     preloaded: false,
+    imageCache: new Map(),
+    allScenesReadyPromise: null,
     failedAssets: new Set(),
     activePromise: null,
     _resolveActive: null,
-    _onComplete: null
+    _onComplete: null,
+    postAnimationQueue: [],
+    deferredSyncNeeded: false,
+    nativeSplashHidden: false,
+    metrics: {
+      activityCreateElapsedMs: null,
+      webViewInitDurationMs: null,
+      nativeElapsedAtContextMs: null,
+      firstWebViewFrameMs: null,
+      firstAnimationFrameMs: null,
+      authRestoredMs: null,
+      allScenesReadyMs: null,
+      animationCompleteMs: null,
+      dashboardVisibleMs: null,
+      sceneTimestamps: {}
+    }
+  },
+
+  _nowMs() {
+    try {
+      if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
+        return Math.round(performance.now());
+      }
+    } catch (_) {}
+    return Date.now();
+  },
+
+  _setLaunchGate(active) {
+    try {
+      if (typeof document !== 'undefined' && document.documentElement && document.documentElement.classList) {
+        document.documentElement.classList.toggle('taskly-launch-gate-active', Boolean(active));
+      }
+    } catch (_) {}
+  },
+
+  _hideNativeSplash() {
+    if (this.state.nativeSplashHidden) return;
+    this.state.nativeSplashHidden = true;
+    try {
+      if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.SplashScreen?.hide) {
+        window.Capacitor.Plugins.SplashScreen.hide({ fadeOutDuration: 140 }).catch(() => {});
+      }
+    } catch (_) {}
+  },
+
+  runAfterAnimation(fn) {
+    if (typeof fn !== 'function') return;
+    if (this.state.isPlaying || this.state.isPreparing) {
+      this.state.postAnimationQueue.push(fn);
+    } else {
+      try { fn(); } catch (_) {}
+    }
+  },
+
+  _flushPostAnimationQueue() {
+    const queue = this.state.postAnimationQueue.splice(0, this.state.postAnimationQueue.length);
+    queue.forEach((fn) => {
+      try { fn(); } catch (_) {}
+    });
+  },
+
+  getPerformanceMetrics() {
+    return {
+      ...this.state.metrics,
+      sceneTimestamps: { ...this.state.metrics.sceneTimestamps },
+      sceneDurationMs: this.SCENE_DURATION_MS,
+      totalDurationMs: this.TOTAL_DURATION_MS,
+      transitionMs: this.TRANSITION_MS,
+      fadeOutMs: this.FADE_OUT_MS,
+      launchSource: this.state.launchSource,
+      nativeLaunchId: this.state.nativeLaunchId
+    };
   },
 
   preloadAssets() {
-    if (this.state.preloaded) return;
+    if (this.state.preloaded) return this.state.allScenesReadyPromise || Promise.resolve();
     this.state.preloaded = true;
-    if (typeof Image !== 'function') return;
-    this.SCENES.forEach((scene) => {
-      try {
-        const img = new Image();
-        img.decoding = 'async';
-        img.onerror = () => {
-          this.state.failedAssets.add(scene.id);
-        };
-        img.src = scene.asset;
-      } catch (_) {}
+    if (typeof Image !== 'function') {
+      this.state.allScenesReadyPromise = Promise.resolve();
+      return this.state.allScenesReadyPromise;
+    }
+
+    const decodeOne = (scene, highPriority) => {
+      const existing = this.state.imageCache.get(scene.id);
+      if (existing) return existing.promise;
+
+      const entry = { img: null, ready: false, promise: null };
+      entry.promise = new Promise((resolve) => {
+        try {
+          const img = new Image();
+          entry.img = img;
+          img.decoding = highPriority ? 'sync' : 'async';
+          if (highPriority) {
+            try { img.fetchPriority = 'high'; } catch (_) {}
+          }
+          const done = (ok) => {
+            if (!ok) this.state.failedAssets.add(scene.id);
+            entry.ready = true;
+            resolve(ok);
+          };
+          img.onload = () => {
+            if (typeof img.decode === 'function') {
+              img.decode().then(() => done(true)).catch(() => done(true));
+            } else {
+              done(true);
+            }
+          };
+          img.onerror = () => done(false);
+          img.src = scene.asset;
+          if (img.complete && img.naturalWidth > 0) {
+            if (typeof img.decode === 'function') {
+              img.decode().then(() => done(true)).catch(() => done(true));
+            } else {
+              done(true);
+            }
+          }
+        } catch (_) {
+          entry.ready = true;
+          resolve(false);
+        }
+      });
+
+      this.state.imageCache.set(scene.id, entry);
+      return entry.promise;
+    };
+
+    // Prioritize Scene 1 decode immediately, then preload Scenes 2–5 asynchronously in parallel
+    const scene1Promise = decodeOne(this.SCENES[0], true);
+    const restPromises = this.SCENES.slice(1).map((scene) => decodeOne(scene, false));
+    this.state.allScenesReadyPromise = Promise.all([scene1Promise, ...restPromises]).then(() => {
+      if (this.state.metrics.allScenesReadyMs === null) {
+        this.state.metrics.allScenesReadyMs = this._nowMs();
+      }
     });
+    return this.state.allScenesReadyPromise;
+  },
+
+  ensureSceneReady(sceneId, timeoutMs = 260) {
+    this.preloadAssets();
+    const cached = this.state.imageCache.get(sceneId);
+    if (!cached || cached.ready) return Promise.resolve(true);
+    return Promise.race([
+      cached.promise,
+      new Promise((resolve) => setTimeout(() => resolve(true), timeoutMs))
+    ]);
+  },
+
+  hasStoredAuthHint() {
+    if (isAuthenticated()) return true;
+    try {
+      if (typeof localStorage !== 'undefined') {
+        const tok = localStorage.getItem('taskly_user_token');
+        if (tok && !tok.startsWith('mock-user:')) return true;
+        for (let i = 0; i < localStorage.length; i++) {
+          const k = localStorage.key(i);
+          if (k && k.startsWith('sb-') && k.includes('-auth-token')) return true;
+        }
+      }
+    } catch (_) {}
+    return false;
   },
 
   prefersReducedMotion() {
@@ -1322,6 +1547,15 @@ const TasklyLaunchAnimation = {
           this.state.launchEvaluated = true;
           this.state.launchSource = 'native_android';
           this.state.nativeLaunchId = String(ctx.launchId);
+          if (ctx.activityCreateElapsedMs != null) {
+            this.state.metrics.activityCreateElapsedMs = Number(ctx.activityCreateElapsedMs);
+          }
+          if (ctx.webViewInitDurationMs != null) {
+            this.state.metrics.webViewInitDurationMs = Number(ctx.webViewInitDurationMs);
+          }
+          if (ctx.elapsedSinceActivityCreateMs != null) {
+            this.state.metrics.nativeElapsedAtContextMs = Number(ctx.elapsedSinceActivityCreateMs);
+          }
 
           let alreadyConsumedLocally = false;
           try {
@@ -1412,6 +1646,7 @@ const TasklyLaunchAnimation = {
     if (this.state.isPlaying || this.state.hasPlayedInCurrentRuntime || this.prefersReducedMotion()) {
       return false;
     }
+    this._setLaunchGate(true);
     const elements = this._getOverlayElements();
     if (!elements) return false;
     const { overlay } = elements;
@@ -1437,8 +1672,11 @@ const TasklyLaunchAnimation = {
       clearTimeout(this.state.curtainTimer);
       this.state.curtainTimer = null;
     }
-    if (!this.state.isPreparing) return;
     this.state.isPreparing = false;
+    if (!this.state.isPlaying) {
+      this._setLaunchGate(false);
+      this._hideNativeSplash();
+    }
     const elements = this._getOverlayElements();
     if (!elements) return;
     const { overlay } = elements;
@@ -1508,6 +1746,10 @@ const TasklyLaunchAnimation = {
     const { scenes, dots, caption, fallback } = elements;
     const prevScene = this.state.currentScene;
     this.state.currentScene = sceneNumber;
+    this.state.metrics.sceneTimestamps[sceneNumber] = this._nowMs();
+    if (sceneNumber === 1 && this.state.metrics.firstAnimationFrameMs === null) {
+      this.state.metrics.firstAnimationFrameMs = this.state.metrics.sceneTimestamps[1];
+    }
 
     scenes.forEach((el, idx) => {
       const num = parseInt(el.getAttribute?.('data-scene') || String(idx + 1), 10);
@@ -1565,14 +1807,8 @@ const TasklyLaunchAnimation = {
       return Promise.resolve({ played: false, missingDom: true, reason });
     }
 
+    this._setLaunchGate(true);
     this.preloadAssets();
-
-    // Hide native Capacitor splash screen if still visible so animation displays cleanly
-    try {
-      if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.SplashScreen?.hide) {
-        window.Capacitor.Plugins.SplashScreen.hide().catch(() => {});
-      }
-    } catch (_) {}
 
     const { overlay, scenes, fallback } = elements;
 
@@ -1612,21 +1848,37 @@ const TasklyLaunchAnimation = {
       this.state._resolveActive = resolve;
     });
 
-    // Scene 1 (0 ms) -> Scene 2 (500 ms) -> Scene 3 (1,000 ms) -> Scene 4 (1,500 ms) -> Scene 5 (2,000 ms)
+    // Activate Scene 1 immediately (already preloaded/decoded in <head>), then reveal cleanly from native splash
     this._activateScene(1, elements);
-    this._schedule(() => this._activateScene(2, elements), 500);
-    this._schedule(() => this._activateScene(3, elements), 1000);
-    this._schedule(() => this._activateScene(4, elements), 1500);
-    this._schedule(() => this._activateScene(5, elements), 2000);
+    this._hideNativeSplash();
 
-    // Smooth fade out at 2,500 ms and full cleanup at 2,760 ms
-    this._schedule(() => {
-      overlay.classList.add('is-exiting');
-    }, this.TOTAL_DURATION_MS);
+    const scheduleRemainingScenes = () => {
+      if (!this.state.isPlaying) return;
+      // Smooth 3.25s balanced 5-scene choreography (650 ms per scene, 220 ms crossfades)
+      this._schedule(() => this._activateScene(2, elements), this.SCENES[1].startMs);
+      this._schedule(() => this._activateScene(3, elements), this.SCENES[2].startMs);
+      this._schedule(() => this._activateScene(4, elements), this.SCENES[3].startMs);
+      this._schedule(() => this._activateScene(5, elements), this.SCENES[4].startMs);
 
-    this._schedule(() => {
-      this.finish();
-    }, this.TOTAL_DURATION_MS + this.FADE_OUT_MS);
+      // Reveal dashboard underneath right as Scene 5 begins its smooth 240 ms exit fade
+      this._schedule(() => {
+        this._setLaunchGate(false);
+        this.state.metrics.dashboardVisibleMs = this._nowMs();
+        overlay.classList.add('is-exiting');
+      }, this.TOTAL_DURATION_MS);
+
+      this._schedule(() => {
+        this.finish();
+      }, this.TOTAL_DURATION_MS + this.FADE_OUT_MS);
+    };
+
+    // Wait briefly for Scene 1 decode only if still decoding in a real browser, never stalling Node tests
+    const scene1Cache = this.state.imageCache.get(1);
+    if (scene1Cache && !scene1Cache.ready) {
+      this.ensureSceneReady(1, 220).then(() => scheduleRemainingScenes());
+    } else {
+      scheduleRemainingScenes();
+    }
 
     // Failsafe watchdog so dashboard access can never be blocked
     this._schedule(() => {
@@ -1645,6 +1897,9 @@ const TasklyLaunchAnimation = {
       this.state.curtainTimer = null;
     }
     this.state.isPreparing = false;
+    this._setLaunchGate(false);
+    this._hideNativeSplash();
+
     const elements = this._getOverlayElements();
     if (elements) {
       const { overlay, scenes, dots, fallback } = elements;
@@ -1680,9 +1935,20 @@ const TasklyLaunchAnimation = {
     this.state._resolveActive = null;
     this.state.activePromise = null;
 
+    if (wasPlaying) {
+      this.state.metrics.animationCompleteMs = this._nowMs();
+      if (this.state.metrics.dashboardVisibleMs === null) {
+        this.state.metrics.dashboardVisibleMs = this.state.metrics.animationCompleteMs;
+      }
+      try {
+        console.log('[TasklyStartupMetrics]', JSON.stringify(this.getPerformanceMetrics()));
+      } catch (_) {}
+    }
+
     if (typeof cb === 'function') {
       try { cb(); } catch (_) {}
     }
+    this._flushPostAnimationQueue();
     if (typeof resolver === 'function') {
       resolver({ played: wasPlaying, reason });
     }
@@ -1699,6 +1965,7 @@ const TasklyLaunchAnimation = {
     this.abort();
     this.state.hasPlayedInCurrentRuntime = false;
     this.state.lastReason = null;
+    this.state.deferredSyncNeeded = false;
   },
 
   resetForTests() {
@@ -1713,7 +1980,24 @@ const TasklyLaunchAnimation = {
     this.state.lifecycleBound = false;
     this.state.lastReason = null;
     this.state.preloaded = false;
+    this.state.imageCache.clear();
+    this.state.allScenesReadyPromise = null;
     this.state.failedAssets.clear();
+    this.state.postAnimationQueue = [];
+    this.state.deferredSyncNeeded = false;
+    this.state.nativeSplashHidden = false;
+    this.state.metrics = {
+      activityCreateElapsedMs: null,
+      webViewInitDurationMs: null,
+      nativeElapsedAtContextMs: null,
+      firstWebViewFrameMs: null,
+      firstAnimationFrameMs: null,
+      authRestoredMs: null,
+      allScenesReadyMs: null,
+      animationCompleteMs: null,
+      dashboardVisibleMs: null,
+      sceneTimestamps: {}
+    };
   }
 };
 
@@ -1726,28 +2010,45 @@ if (typeof window !== 'undefined') {
 // ==========================================================================
 if (typeof document !== 'undefined') {
   document.addEventListener('DOMContentLoaded', async () => {
+    TasklyLaunchAnimation.state.metrics.firstWebViewFrameMs = TasklyLaunchAnimation._nowMs();
     loadStoredPreferences();
     ThemeManager.init();
     TasklyLaunchAnimation.bindLifecycleListeners();
 
     const isFreshLaunch = await TasklyLaunchAnimation.evaluateLaunchContext();
-    if (isFreshLaunch) {
+    const hasAuthHint = TasklyLaunchAnimation.hasStoredAuthHint();
+
+    // Fast synchronous initial route layout (kept strictly hidden underneath launch gate when active)
+    initialRouteFastSync();
+
+    // Zero-flash startup gate:
+    // 1. If genuine cold launch with an already-verified cached session & completed onboarding:
+    //    begin preloading and start Scene 1 IMMEDIATELY without waiting for slow network round-trips.
+    //    Authentication is still validated concurrently; if invalid/expired, syncAuthSignOut() immediately
+    //    aborts the animation and redirects to sign-in without ever exposing dashboard data.
+    // 2. If genuine cold launch with an unverified auth hint (e.g., sb-*-auth-token), hold the warm
+    //    ivory launch curtain until auth resolves so dashboard never flashes before animation starts.
+    // 3. Otherwise (signed-out, reload, rotation, resume, reduced-motion), release gate immediately.
+    if (isFreshLaunch && hasAuthHint && !TasklyLaunchAnimation.prefersReducedMotion()) {
       TasklyLaunchAnimation.preloadAssets();
-      if (isAuthenticated()) {
+      if (isAuthenticated() && isOnboardingCompleted() && state.flow === 'main') {
+        TasklyLaunchAnimation.play({ reason: 'fresh_launch' });
+      } else {
         TasklyLaunchAnimation.prepareLaunchCurtain();
       }
+    } else {
+      TasklyLaunchAnimation.releaseLaunchCurtain();
     }
 
     setupEventListeners();
     setupAndroidKeyboardAndViewportHandlers();
     initAddTaskDateTime();
 
-    // Fast synchronous initial route layout underneath any launch curtain
-    initialRouteFastSync();
-
-    // Restore Supabase authentication session & device safe-area profile BEFORE deciding screen
+    // Restore/validate Supabase authentication session & device safe-area profile concurrently
     await Promise.allSettled([
-      initSupabaseAuth(),
+      initSupabaseAuth().finally(() => {
+        TasklyLaunchAnimation.state.metrics.authRestoredMs = TasklyLaunchAnimation._nowMs();
+      }),
       (async () => {
         const deviceProfile = await DeviceInfoService.getProfile();
         ResponsiveLayoutManager.init(deviceProfile);
@@ -1757,8 +2058,8 @@ if (typeof document !== 'undefined') {
     // Restore active screen/route based on validated authentication state
     restoreActiveRoute();
 
-    // Trigger borderless pet-themed welcome sequence immediately on genuine fresh launch
-    // with a valid authenticated session (never duplicating an OAuth login animation)
+    // If session became valid via Supabase/OAuth restoration and animation hasn't started yet,
+    // play it now BEFORE releasing the launch gate; otherwise release curtain cleanly.
     if (
       isFreshLaunch &&
       isAuthenticated() &&
@@ -1770,20 +2071,35 @@ if (typeof document !== 'undefined') {
       TasklyLaunchAnimation.releaseLaunchCurtain();
     }
 
-    // Load dashboard data & platform services concurrently while welcome sequence plays
-    updatePreviewUI();
-    if (isLocalPreview() && state.isPreviewSession) {
-      initPreviewData();
-    } else if (isAuthenticated()) {
-      fetchTodos();
-    }
+    // Defer non-essential dashboard data, Smart Lists analytics, notifications, and update checks
+    // until after the welcome animation finishes so UI/GPU frames remain smooth and uncontended.
+    const runPostStartupServices = async () => {
+      updatePreviewUI();
+      if (isLocalPreview() && state.isPreviewSession) {
+        initPreviewData();
+      } else if (isAuthenticated()) {
+        fetchTodos();
+      }
 
-    renderQuickNotes();
-    if (typeof SmartListsManager !== 'undefined') {
-      await SmartListsManager.init();
+      renderQuickNotes();
+      if (typeof SmartListsManager !== 'undefined') {
+        await SmartListsManager.init();
+        if (TasklyLaunchAnimation.state.deferredSyncNeeded && isAuthenticated()) {
+          TasklyLaunchAnimation.state.deferredSyncNeeded = false;
+          SmartListsManager.syncAll().catch(err => console.warn('[SmartLists] Deferred sync error:', err));
+        }
+      }
+      await TasklyNotifications.init();
+      await TasklyUpdateManager.init();
+    };
+
+    if (TasklyLaunchAnimation.state.isPlaying) {
+      TasklyLaunchAnimation.runAfterAnimation(() => {
+        runPostStartupServices().catch(() => {});
+      });
+    } else {
+      await runPostStartupServices();
     }
-    await TasklyNotifications.init();
-    await TasklyUpdateManager.init();
 
     if (typeof window !== 'undefined') {
       window.addEventListener('resize', updateCalendarTimelineRope);
@@ -7986,24 +8302,25 @@ const TasklyUpdateManager = {
     localFallbackUrl: '/version-manifest.json',
     previewManifestUrl: '/preview-manifest.json',
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
-    fallbackVersionName: '2.8.0',
-    fallbackVersionCode: 210,
-    webVersionName: '2.8.0',
-    webVersionCode: 210,
-    webDisplayBuild: '21',
+    fallbackVersionName: '2.8.1',
+    fallbackVersionCode: 220,
+    webVersionName: '2.8.1',
+    webVersionCode: 220,
+    webDisplayBuild: '22',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     expectedPackageName: 'com.taskly.app',
+    expectedCertSha256: 'D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE',
     autoCheckIntervalMs: 15 * 60 * 1000, // 15 minutes between automatic checks
     storageKeyWhatsNewSeen: 'taskly_last_seen_whats_new_version'
   },
 
   state: {
-    installedVersionName: '2.8.0',
-    installedVersionCode: 210,
-    webVersionName: '2.8.0',
-    webVersionCode: 210,
-    webDisplayBuild: '21',
+    installedVersionName: '2.8.1',
+    installedVersionCode: 220,
+    webVersionName: '2.8.1',
+    webVersionCode: 220,
+    webDisplayBuild: '22',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     isNative: false,
@@ -8528,11 +8845,47 @@ const TasklyUpdateManager = {
     ]
   },
 
+  // Locally bundled clean Build 22 release entry
+  build22Release: {
+    version: '2.8.1',
+    versionName: '2.8.1',
+    versionCode: 220,
+    displayBuild: '22',
+    buildLabel: 'Build 22',
+    releaseDate: '2026-12-02',
+    title: 'Taskly v2.8.1 — Instant Cold-Start Animation & Reliable Android Updater',
+    releaseNotes: 'Eliminated the dashboard flash before the welcome animation on Android cold starts, made app launch dramatically faster, and hardened in-app Android update downloads and verification.',
+    summary: 'Eliminated the dashboard flash before the welcome animation on Android cold starts, made app launch dramatically faster, and hardened in-app Android update downloads and verification.',
+    features: [
+      'Instant first-frame launch gate keeps the five-scene Soft 3D Clay welcome animation seamless from the first painted frame until dashboard reveal.',
+      'Hardened Android in-app updater with reliable redirect handling, automatic download retries, and full archive and signing verification.'
+    ],
+    improvements: [
+      'Tuned the five-scene Soft 3D Clay welcome animation to a smooth 3.25s sequence with zero-dip crossfades and pre-decoded illustrations.',
+      'Aligned the native Android launch surface to warm ivory (#FFFAF5) and deferred non-essential dashboard sync until after the animation finishes.'
+    ],
+    performance: [
+      'Removed the fixed 1.8s native splash delay, made external fonts non-blocking, cached public startup config locally, and preloaded Scene 1 with high priority.'
+    ],
+    fixes: [
+      'Fixed the dashboard briefly flashing before the welcome animation on genuine cold launches while preventing unwanted replays on background resume or screen rotation.',
+      'Fixed Android in-app updater validation errors caused by cross-host download redirects, incomplete downloads, and older Android package-inspection APIs.'
+    ],
+    security: [],
+    highlights: [
+      'Zero dashboard flash on Android cold launches with instant warm-ivory handoff into Scene 1.',
+      'Significantly faster cold-start performance on both online and offline launches.',
+      'Reliable Android in-app updates with automatic retries and strict archive and certificate checks.',
+      'Desktop responsive dashboard layout and offline PWA caching preserved.'
+    ]
+  },
+
   formatBuildNumber(code, rel) {
     if (rel && (rel.webDisplayBuild || rel.displayBuild || rel.buildLabel)) {
       return String(rel.webDisplayBuild || rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, ''));
     }
     const num = parseInt(code, 10);
+    if (num === 220) return '22';
     if (num === 210) return '21';
     if (num === 200) return '20';
     if (num === 190) return '19';
@@ -9143,6 +9496,12 @@ const TasklyUpdateManager = {
       const exists = list.some(r => parseInt(r.versionCode, 10) === 210);
       if (!exists) {
         list = [this.build21Release, ...list];
+      }
+    }
+    if (installedCode >= 220 && this.build22Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 220);
+      if (!exists) {
+        list = [this.build22Release, ...list];
       }
     }
 
@@ -9907,11 +10266,28 @@ const TasklyUpdateManager = {
       return;
     }
 
-    if (this.state.updateStatus !== 'update_available' || !this.state.manifest) {
+    if ((this.state.updateStatus !== 'update_available' && this.state.updateStatus !== 'error') || !this.state.manifest) {
       return;
     }
 
     const manifest = this.state.manifest;
+    const downloadUrl = typeof manifest.apkDownloadUrl === 'string' ? manifest.apkDownloadUrl.trim() : '';
+    const expectedSha256 = typeof manifest.sha256 === 'string' ? manifest.sha256.trim().toLowerCase() : '';
+    const expectedFileSize = parseInt(manifest.fileSizeBytes, 10) || 0;
+
+    if (!downloadUrl || (!downloadUrl.startsWith('https://') && !downloadUrl.startsWith('http://10.0.2.2') && !downloadUrl.startsWith('http://localhost') && !downloadUrl.startsWith('http://127.0.0.1'))) {
+      this.state.updateStatus = 'error';
+      this.state.errorMessage = 'Update manifest is missing a valid HTTPS APK download URL. Please check for updates again.';
+      this.renderUI();
+      return;
+    }
+
+    if (expectedSha256 && !/^[a-f0-9]+$/i.test(expectedSha256)) {
+      this.state.updateStatus = 'error';
+      this.state.errorMessage = 'Update manifest contains an invalid SHA-256 checksum. Please check for updates again.';
+      this.renderUI();
+      return;
+    }
 
     // A. Native Android In-App APK Download and Installation
     if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.ApkInstaller) {
@@ -9947,10 +10323,12 @@ const TasklyUpdateManager = {
 
       try {
         const installResult = await plugin.downloadAndInstall({
-          url: manifest.apkDownloadUrl,
-          sha256: manifest.sha256,
+          url: downloadUrl,
+          sha256: expectedSha256 || null,
           expectedPackageName: this.config.expectedPackageName,
-          expectedVersionCode: manifest.versionCode
+          expectedVersionCode: manifest.versionCode,
+          expectedFileSize: expectedFileSize,
+          expectedCertSha256: this.config.expectedCertSha256
         });
 
         if (installResult && installResult.cancelled) {

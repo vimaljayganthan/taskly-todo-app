@@ -1,27 +1,44 @@
 package com.taskly.app;
 
 import android.content.Intent;
+import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Process;
+import android.os.SystemClock;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 import java.util.UUID;
 
 public class MainActivity extends BridgeActivity {
+    private static final int LAUNCH_IVORY_BG = Color.parseColor("#FFFAF5");
+
     public static final class LaunchInfo {
         public final String launchId;
         public final int pid;
         public final long launchTimestampMs;
+        public final long activityCreateElapsedMs;
+        public final long webViewReadyElapsedMs;
         public final boolean isColdLaunch;
         public final boolean consumed;
         public final int sequence;
 
-        LaunchInfo(String launchId, int pid, long launchTimestampMs, boolean isColdLaunch, boolean consumed, int sequence) {
+        LaunchInfo(
+            String launchId,
+            int pid,
+            long launchTimestampMs,
+            long activityCreateElapsedMs,
+            long webViewReadyElapsedMs,
+            boolean isColdLaunch,
+            boolean consumed,
+            int sequence
+        ) {
             this.launchId = launchId;
             this.pid = pid;
             this.launchTimestampMs = launchTimestampMs;
+            this.activityCreateElapsedMs = activityCreateElapsedMs;
+            this.webViewReadyElapsedMs = webViewReadyElapsedMs;
             this.isColdLaunch = isColdLaunch;
             this.consumed = consumed;
             this.sequence = sequence;
@@ -32,6 +49,8 @@ public class MainActivity extends BridgeActivity {
     private static volatile String currentLaunchId = null;
     private static volatile int currentLaunchPid = 0;
     private static volatile long currentLaunchTimestampMs = 0L;
+    private static volatile long currentActivityCreateElapsedMs = 0L;
+    private static volatile long currentWebViewReadyElapsedMs = 0L;
     private static volatile boolean isColdLaunch = false;
     private static volatile boolean launchConsumed = false;
     private static volatile int coldLaunchSequence = 0;
@@ -42,12 +61,15 @@ public class MainActivity extends BridgeActivity {
                 int pid = Process.myPid();
                 currentLaunchPid = pid;
                 currentLaunchTimestampMs = System.currentTimeMillis();
+                currentActivityCreateElapsedMs = SystemClock.elapsedRealtime();
                 currentLaunchId = pid + "-" + currentLaunchTimestampMs + "-init";
             }
             return new LaunchInfo(
                 currentLaunchId,
                 currentLaunchPid,
                 currentLaunchTimestampMs,
+                currentActivityCreateElapsedMs,
+                currentWebViewReadyElapsedMs,
                 isColdLaunch,
                 launchConsumed,
                 coldLaunchSequence
@@ -71,6 +93,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        final long createElapsedMs = SystemClock.elapsedRealtime();
         synchronized (LAUNCH_LOCK) {
             int pid = Process.myPid();
             if (savedInstanceState == null) {
@@ -79,6 +102,8 @@ public class MainActivity extends BridgeActivity {
                 coldLaunchSequence += 1;
                 currentLaunchPid = pid;
                 currentLaunchTimestampMs = System.currentTimeMillis();
+                currentActivityCreateElapsedMs = createElapsedMs;
+                currentWebViewReadyElapsedMs = 0L;
                 currentLaunchId = pid + "-" + currentLaunchTimestampMs + "-" + coldLaunchSequence + "-" + UUID.randomUUID().toString();
                 isColdLaunch = true;
                 launchConsumed = false;
@@ -87,6 +112,7 @@ public class MainActivity extends BridgeActivity {
                 if (currentLaunchId == null) {
                     currentLaunchPid = pid;
                     currentLaunchTimestampMs = System.currentTimeMillis();
+                    currentActivityCreateElapsedMs = createElapsedMs;
                     currentLaunchId = pid + "-restored-" + currentLaunchTimestampMs;
                 }
                 isColdLaunch = false;
@@ -96,15 +122,28 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(ApkInstallerPlugin.class);
         registerPlugin(DeviceCompatPlugin.class);
         super.onCreate(savedInstanceState);
+
+        // Paint window and WebView surface with seamless warm ivory (#FFFAF5) from frame 0
+        // so there is never a white/black/dashboard flash while the WebView initializes.
         try {
-            WebView webView = this.bridge.getWebView();
+            if (getWindow() != null && getWindow().getDecorView() != null) {
+                getWindow().getDecorView().setBackgroundColor(LAUNCH_IVORY_BG);
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            WebView webView = this.bridge != null ? this.bridge.getWebView() : null;
             if (webView != null) {
+                webView.setBackgroundColor(LAUNCH_IVORY_BG);
                 WebSettings settings = webView.getSettings();
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     settings.setForceDark(WebSettings.FORCE_DARK_OFF);
                 }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     settings.setAlgorithmicDarkeningAllowed(false);
+                }
+                synchronized (LAUNCH_LOCK) {
+                    currentWebViewReadyElapsedMs = SystemClock.elapsedRealtime();
                 }
             }
         } catch (Exception e) {

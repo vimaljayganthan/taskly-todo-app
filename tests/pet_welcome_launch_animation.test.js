@@ -251,17 +251,18 @@ describe('Taskly — Pet-Themed Welcome & App Launch Animation Suite', () => {
       assert.match(DEVICE_COMPAT_JAVA, /@PluginMethod[\s\S]*?public void consumeLaunchContext\(PluginCall call\)/);
     });
 
-    test('Animation defines exact 5-scene 2.5s choreography: Welcome -> Organize -> Focus -> Complete -> Ready', () => {
-      assert.strictEqual(TasklyLaunchAnimation.TOTAL_DURATION_MS, 2500);
-      assert.strictEqual(TasklyLaunchAnimation.SCENE_DURATION_MS, 500);
+    test('Animation defines exact 5-scene smooth 3.25s choreography: Welcome -> Organize -> Focus -> Complete -> Ready', () => {
+      assert.strictEqual(TasklyLaunchAnimation.TOTAL_DURATION_MS, 3250);
+      assert.strictEqual(TasklyLaunchAnimation.SCENE_DURATION_MS, 650);
+      assert.strictEqual(TasklyLaunchAnimation.TRANSITION_MS, 220);
       assert.deepStrictEqual(
         TasklyLaunchAnimation.SCENES.map(s => [s.id, s.name, s.startMs]),
         [
           [1, 'Welcome', 0],
-          [2, 'Organize', 500],
-          [3, 'Focus', 1000],
-          [4, 'Complete', 1500],
-          [5, 'Ready', 2000]
+          [2, 'Organize', 650],
+          [3, 'Focus', 1300],
+          [4, 'Complete', 1950],
+          [5, 'Ready', 2600]
         ]
       );
     });

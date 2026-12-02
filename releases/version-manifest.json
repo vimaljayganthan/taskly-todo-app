@@ -1,48 +1,108 @@
 {
-  "latestVersion": "2.8.0",
-  "versionCode": 210,
-  "displayBuild": "21",
-  "buildLabel": "Build 21",
-  "webVersion": "2.8.0",
-  "webVersionCode": 210,
-  "webDisplayBuild": "21",
-  "title": "Taskly v2.8.0 — Soft 3D Clay Welcome Animation & Desktop Dashboard Polish",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.0-b21/taskly-v2.8.0.apk",
-  "releaseNotes": "Enjoy Taskly's new five-scene Soft 3D Clay welcome animation on login and fresh launches, plus a spacious, balanced two-column desktop dashboard layout.",
+  "latestVersion": "2.8.1",
+  "versionCode": 220,
+  "displayBuild": "22",
+  "buildLabel": "Build 22",
+  "webVersion": "2.8.1",
+  "webVersionCode": 220,
+  "webDisplayBuild": "22",
+  "title": "Taskly v2.8.1 — Instant Cold-Start Animation & Reliable Android Updater",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.1-b22/taskly-v2.8.1.apk",
+  "releaseNotes": "Eliminated the dashboard flash before the welcome animation on Android cold starts, made app launch dramatically faster, and hardened in-app Android update downloads and verification.",
   "features": [
-    "Upgraded five-scene Soft 3D Clay cat welcome animation (Welcome, Organize, Focus, Complete, Ready) with seamless borderless ivory styling.",
-    "Redesigned desktop dashboard with a centered 1440px workspace, spacious task and summary column, and an aligned right sidebar."
+    "Instant first-frame launch gate keeps the five-scene Soft 3D Clay welcome animation seamless from the first painted frame until dashboard reveal.",
+    "Hardened Android in-app updater with reliable HTTP redirect handling, automatic download retries, and full archive and signing-certificate verification."
   ],
   "improvements": [
-    "Improved desktop productivity summary into a clean four-across metric row with Quick Capture, Pinned Quick Share, Smart Notes, Weekly Completion, and Quick Actions grouped cohesively.",
-    "Offline precaching of all five Soft 3D Clay welcome scenes for smooth launches without waiting on network requests."
+    "Tuned the five-scene Soft 3D Clay welcome animation (Welcome, Organize, Focus, Complete, Ready) to a smooth 3.25s sequence with zero-dip crossfades and pre-decoded illustrations.",
+    "Aligned the native Android launch surface to warm ivory (#FFFAF5) and deferred non-essential dashboard sync until after the animation finishes.",
+    "Preserved the responsive 1440px desktop dashboard layout and offline PWA caching."
+  ],
+  "performance": [
+    "Removed the fixed 1.8s native splash delay, made external fonts non-blocking, cached public startup config locally, and preloaded Scene 1 with high priority."
   ],
   "fixes": [
-    "Fixed compressed desktop dashboard columns, vertical widget gaps, and stranded Quick Actions on wide Mac and desktop displays while preserving mobile and tablet layouts unchanged."
+    "Fixed the dashboard briefly flashing before the welcome animation on genuine Android cold launches while keeping background resume and screen rotation free of unwanted replays.",
+    "Fixed Android in-app updater validation errors caused by cross-host redirects, incomplete downloads, and older Android package-inspection APIs."
   ],
   "highlights": [
-    "Upgraded five-scene Soft 3D Clay cat welcome animation across Android, PWA, and Web.",
-    "Spacious centered 1440px two-column desktop dashboard layout with zero detached widgets.",
-    "Offline precaching for all five welcome scenes with full reduced-motion support.",
-    "Mobile and tablet layouts preserved without regressions."
+    "Zero dashboard flash on Android cold launches with instant warm-ivory handoff into Scene 1.",
+    "Dramatically faster cold-start performance across both online and offline launches.",
+    "Hardened Android in-app updater with automatic retries and strict archive and certificate checks.",
+    "Responsive desktop dashboard layout and offline PWA caching preserved."
   ],
-  "releaseDate": "2026-12-01",
+  "releaseDate": "2026-12-02",
   "minimumSupportedVersion": "1.0.0",
   "fileSize": "18.3 MB",
-  "fileSizeBytes": 19211455,
-  "sha256": "6e953d24349586fb9fbd760df4b72ccf8b39c996ce148fe2ff4b7f76acbedb22",
+  "fileSizeBytes": 19226535,
+  "sha256": "93a8c59e0c2c02367c5fa9599b20141952f6c0e46b3926a8e98736be4ed6a394",
+  "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
   "mandatoryUpdate": false,
   "internalReleaseMetadata": {
     "packageId": "com.taskly.app",
-    "apkFileName": "taskly-v2.8.0.apk",
+    "apkFileName": "taskly-v2.8.1.apk",
     "fileSize": "18.3 MB",
-    "fileSizeBytes": 19211455,
-    "sha256": "6e953d24349586fb9fbd760df4b72ccf8b39c996ce148fe2ff4b7f76acbedb22",
-    "signatureScheme": "APK Signature Scheme v2/v3",
+    "fileSizeBytes": 19226535,
+    "sha256": "93a8c59e0c2c02367c5fa9599b20141952f6c0e46b3926a8e98736be4ed6a394",
+    "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+    "signatureScheme": "APK Signature Scheme v1/v2/v3",
     "minSdkVersion": "24",
     "targetSdkVersion": "36"
   },
   "history": [
+    {
+      "version": "2.8.1",
+      "versionName": "2.8.1",
+      "versionCode": 220,
+      "releaseDate": "2026-12-02",
+      "displayBuild": "22",
+      "buildLabel": "Build 22",
+      "title": "Taskly v2.8.1 — Instant Cold-Start Animation & Reliable Android Updater",
+      "releaseNotes": "Eliminated the dashboard flash before the welcome animation on Android cold starts, made app launch dramatically faster, and hardened in-app Android update downloads and verification.",
+      "summary": "Eliminated the dashboard flash before the welcome animation on Android cold starts, made app launch dramatically faster, and hardened in-app Android update downloads and verification.",
+      "features": [
+        "Instant first-frame launch gate keeps the five-scene Soft 3D Clay welcome animation seamless from the first painted frame until dashboard reveal.",
+        "Hardened Android in-app updater with reliable HTTP redirect handling, automatic download retries, and full archive and signing-certificate verification."
+      ],
+      "improvements": [
+        "Tuned the five-scene Soft 3D Clay welcome animation (Welcome, Organize, Focus, Complete, Ready) to a smooth 3.25s sequence with zero-dip crossfades and pre-decoded illustrations.",
+        "Aligned the native Android launch surface to warm ivory (#FFFAF5) and deferred non-essential dashboard sync until after the animation finishes.",
+        "Preserved the responsive 1440px desktop dashboard layout and offline PWA caching."
+      ],
+      "performance": [
+        "Removed the fixed 1.8s native splash delay, made external fonts non-blocking, cached public startup config locally, and preloaded Scene 1 with high priority."
+      ],
+      "fixes": [
+        "Fixed the dashboard briefly flashing before the welcome animation on genuine Android cold launches while keeping background resume and screen rotation free of unwanted replays.",
+        "Fixed Android in-app updater validation errors caused by cross-host redirects, incomplete downloads, and older Android package-inspection APIs."
+      ],
+      "security": [],
+      "highlights": [
+        "Zero dashboard flash on Android cold launches with instant warm-ivory handoff into Scene 1.",
+        "Dramatically faster cold-start performance across both online and offline launches.",
+        "Hardened Android in-app updater with automatic retries and strict archive and certificate checks.",
+        "Responsive desktop dashboard layout and offline PWA caching preserved."
+      ],
+      "apkFileName": "taskly-v2.8.1.apk",
+      "fileSize": "18.3 MB",
+      "fileSizeBytes": 19226535,
+      "sha256": "93a8c59e0c2c02367c5fa9599b20141952f6c0e46b3926a8e98736be4ed6a394",
+      "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.1-b22/taskly-v2.8.1.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.8.1.apk",
+        "fileSize": "18.3 MB",
+        "fileSizeBytes": 19226535,
+        "sha256": "93a8c59e0c2c02367c5fa9599b20141952f6c0e46b3926a8e98736be4ed6a394",
+        "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+        "signatureScheme": "APK Signature Scheme v1/v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36"
+      }
+    },
     {
       "version": "2.8.0",
       "versionName": "2.8.0",

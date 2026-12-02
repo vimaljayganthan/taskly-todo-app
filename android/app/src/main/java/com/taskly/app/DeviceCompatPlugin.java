@@ -62,10 +62,16 @@ public class DeviceCompatPlugin extends Plugin {
     public void getLaunchContext(PluginCall call) {
         try {
             MainActivity.LaunchInfo info = MainActivity.getLaunchInfo();
+            long nowElapsed = android.os.SystemClock.elapsedRealtime();
             JSObject ret = new JSObject();
             ret.put("launchId", info.launchId);
             ret.put("pid", info.pid);
             ret.put("launchTimestampMs", info.launchTimestampMs);
+            ret.put("activityCreateElapsedMs", info.activityCreateElapsedMs);
+            ret.put("webViewReadyElapsedMs", info.webViewReadyElapsedMs);
+            ret.put("elapsedSinceActivityCreateMs", Math.max(0L, nowElapsed - info.activityCreateElapsedMs));
+            ret.put("webViewInitDurationMs", info.webViewReadyElapsedMs >= info.activityCreateElapsedMs
+                ? (info.webViewReadyElapsedMs - info.activityCreateElapsedMs) : 0L);
             ret.put("isColdLaunch", info.isColdLaunch);
             ret.put("consumed", info.consumed);
             ret.put("sequence", info.sequence);

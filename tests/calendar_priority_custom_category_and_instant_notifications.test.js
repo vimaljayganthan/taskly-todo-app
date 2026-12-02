@@ -280,8 +280,8 @@ describe('Taskly Priority Intelligence, Custom Category, Android Logo & Instant 
       });
     });
 
-    test('capacitor.config.json specifies #FCEFDF splash screen background color', () => {
-      assert.equal(CAPACITOR_CONFIG.plugins.SplashScreen.backgroundColor.toLowerCase(), '#fcefdf');
+    test('capacitor.config.json specifies #FFFAF5 warm ivory splash screen background color', () => {
+      assert.equal(CAPACITOR_CONFIG.plugins.SplashScreen.backgroundColor.toLowerCase(), '#fffaf5');
     });
   });
 
