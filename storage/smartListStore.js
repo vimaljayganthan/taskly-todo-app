@@ -3,6 +3,11 @@ const fsPromises = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const HabitStreakService = require('../services/habitStreakService');
+const { createScopedSupabaseClient } = require('./taskStore');
+const {
+  SupabaseSmartListAdapter,
+  computeReportFields
+} = require('./supabaseSmartListAdapter');
 const {
   validateStatusTransition,
   toYmdString,
@@ -11,6 +16,21 @@ const {
   getLocalYmdInTimezone,
   getLocalTimeInTimezone
 } = HabitStreakService;
+
+function getSupabaseAnonKey() {
+  const raw = process.env.SUPABASE_ANON_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  const key = typeof raw === 'string' ? raw.trim() : '';
+  if (!key || key === 'your_supabase_anon_key' || key.length < 20) return null;
+  return key;
+}
+
+function getSupabaseUrl() {
+  const raw = process.env.SUPABASE_URL;
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
+let customSmartListAdapter = null;
+let activeSmartListStoreType = 'json';
 
 function isTestExecution() {
   if (process.env.NODE_ENV === 'test') return true;
@@ -616,7 +636,7 @@ const SmartListStore = {
       }
 
       routine = {
-        id: targetRoutineId || crypto.randomUUID(),
+        id: crypto.randomUUID(),
         userId,
         user_id: userId,
         title: trimmedTitle,
@@ -1299,5 +1319,98 @@ const SmartListStore = {
     inMemoryData = null;
   }
 };
+
+/**
+ * Resolves the authoritative request-scoped Smart Lists storage adapter.
+ *
+ * Production (NODE_ENV === 'production' || VERCEL || VERCEL_ENV):
+ *   - NEVER falls back to local JSON (data/smart_lists.json) to prevent split-brain
+ *     writes on read-only serverless filesystems or cross-user state leakage.
+ *   - Requires SUPABASE_URL + SUPABASE_ANON_KEY + authenticated req.userToken and
+ *     creates a dedicated per-request JWT-scoped SupabaseSmartListAdapter.
+ *   - Fails closed if Supabase configuration or authentication is missing.
+ *
+ * Non-production (development & test):
+ *   - Honors injected test adapter when set via setSmartListStore(adapter).
+ *   - Uses request-scoped SupabaseSmartListAdapter when Supabase is configured,
+ *     req.userToken is a real JWT, SMART_LISTS_STORAGE_BACKEND !== 'json', and
+ *     no isolated SMART_LISTS_DATA_FILE override is active.
+ *   - Safely falls back to the local JSON SmartListStore otherwise.
+ */
+function getScopedSmartListStore(req = null) {
+  const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  const isProduction = process.env.NODE_ENV === 'production' || isVercel;
+
+  if (isProduction) {
+    const supabaseUrl = getSupabaseUrl();
+    const supabaseAnonKey = getSupabaseAnonKey();
+
+    if (!supabaseUrl || !supabaseAnonKey) {
+      const err = new Error(
+        'Missing public Supabase configuration (SUPABASE_URL and SUPABASE_ANON_KEY) in production. ' +
+        'Smart Lists operations fail closed rather than falling back to local JSON.'
+      );
+      err.statusCode = 503;
+      throw err;
+    }
+
+    if (req && req.userToken) {
+      const scopedClient = createScopedSupabaseClient(req.userToken);
+      activeSmartListStoreType = 'supabase';
+      return new SupabaseSmartListAdapter(scopedClient);
+    }
+
+    const err = new Error('Unauthenticated Smart Lists storage access is prohibited in production.');
+    err.statusCode = 401;
+    throw err;
+  }
+
+  // Non-production: honor injected test adapter if explicitly set
+  if (customSmartListAdapter) {
+    return customSmartListAdapter;
+  }
+
+  // Non-production: use request-scoped Supabase adapter when real JWT + Supabase configured
+  const forceJson = process.env.SMART_LISTS_STORAGE_BACKEND === 'json' || Boolean(process.env.SMART_LISTS_DATA_FILE);
+  const supabaseUrl = getSupabaseUrl();
+  const supabaseAnonKey = getSupabaseAnonKey();
+  if (
+    !forceJson &&
+    supabaseUrl &&
+    supabaseAnonKey &&
+    req &&
+    req.userToken &&
+    typeof req.userToken === 'string' &&
+    !req.userToken.startsWith('mock-user:')
+  ) {
+    const scopedClient = createScopedSupabaseClient(req.userToken);
+    activeSmartListStoreType = 'supabase';
+    return new SupabaseSmartListAdapter(scopedClient);
+  }
+
+  activeSmartListStoreType = 'json';
+  return SmartListStore;
+}
+
+function setSmartListStore(adapter, type = 'custom') {
+  customSmartListAdapter = adapter || null;
+  activeSmartListStoreType = adapter ? type : 'json';
+}
+
+function resetSmartListStore() {
+  customSmartListAdapter = null;
+  activeSmartListStoreType = 'json';
+}
+
+function getSmartListStoreType() {
+  return activeSmartListStoreType;
+}
+
+SmartListStore.SupabaseSmartListAdapter = SupabaseSmartListAdapter;
+SmartListStore.getScopedSmartListStore = getScopedSmartListStore;
+SmartListStore.setSmartListStore = setSmartListStore;
+SmartListStore.resetSmartListStore = resetSmartListStore;
+SmartListStore.getSmartListStoreType = getSmartListStoreType;
+SmartListStore.computeReportFields = computeReportFields;
 
 module.exports = SmartListStore;

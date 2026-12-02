@@ -1,0 +1,16 @@
+## Taskly v2.8.2 — Build 23
+
+### What's New & Fixed
+- **Fixed Android Release History Selector Overlay Bug**: Removed the legacy view-level `@drawable/splash` background from `AppTheme.NoActionBarLaunch` in `styles.xml` and switched `MainActivity` onto `AppTheme.NoActionBar` before UI inflation so WebView `<select>` `AlertDialog` popups never inherit `@drawable/splash` into full-screen ivory cat-logo rows.
+- **Dedicated Android AlertDialog Theme Isolation**: Added `AppTheme.AlertDialog` (`Theme.AppCompat.Light.Dialog.Alert` with disabled force-dark on API 29+) and wired `android:alertDialogTheme` / `alertDialogTheme` in both `AppTheme.NoActionBar` and `AppTheme.NoActionBarLaunch`.
+- **Multi-Theme Release Selector Polish**: Added matching `color-scheme` and `<option>` contrast styling for `#select-whats-new-version` in light mode and `[data-theme="dark"]`.
+- **Profile Menu Refinement & Reliability Hardening**: Includes the reorganized Profile menu structure, single desktop notification bell, hardened server/storage validation, and expanded automated regression coverage (`39` What's New & release selector tests + full test suite).
+
+### Release Verification Metadata
+- **Version**: `2.8.2` (`versionCode: 230`, Build 23)
+- **Package ID**: `com.taskly.app`
+- **APK Filename**: `taskly-v2.8.2.apk`
+- **APK Size**: `19,233,034` bytes (`18.3 MB`)
+- **APK SHA-256**: `9e137c2d143f65b56b55d072d560608fa76c0abbc016d0bfd72b728f233bac88`
+- **Signing Schemes**: APK Signature Scheme v2 & v3 (verified by `apksigner`)
+- **Production Signing Certificate SHA-256**: `D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE`

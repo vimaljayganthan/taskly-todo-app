@@ -28,7 +28,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 
-  <link rel="stylesheet" href="/styles.css?v=2.8.1">
+  <link rel="stylesheet" href="/styles.css?v=2.8.2">
   <script>
     /* Synchronous First-Frame Initial-Render Gate:
        Prevents ANY dashboard flash on genuine cold launches before app.js executes.
@@ -898,131 +898,149 @@
               <!-- Thin Blue Divider -->
               <div class="profile-divider"></div>
 
-              <!-- 8 Profile Menu Items -->
+              <!-- Grouped Profile Menu Items -->
               <div class="profile-menu-list">
-                <!-- 1. Track Tasks -->
-                <button type="button" class="profile-menu-item" id="menu-track-tasks">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-                    </div>
-                    <span class="menu-item-label">Track Tasks</span>
-                  </div>
-                  <span class="menu-chevron">›</span>
-                </button>
+                <!-- Group 1: Account & Productivity -->
+                <div class="profile-menu-group" role="group" aria-labelledby="profile-group-account">
+                  <div class="profile-menu-group-title" id="profile-group-account">Account &amp; Productivity</div>
+                  <div class="profile-menu-group-items">
+                    <!-- 1. Track Tasks -->
+                    <button type="button" class="profile-menu-item" id="menu-track-tasks">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+                        </div>
+                        <span class="menu-item-label">Track Tasks</span>
+                      </div>
+                      <span class="menu-chevron">›</span>
+                    </button>
 
-                <!-- 2. Appointments -->
-                <button type="button" class="profile-menu-item" id="menu-appointments">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    </div>
-                    <span class="menu-item-label">Appointments</span>
-                  </div>
-                  <span class="menu-chevron">›</span>
-                </button>
+                    <!-- 2. Appointments -->
+                    <button type="button" class="profile-menu-item" id="menu-appointments">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+                        </div>
+                        <span class="menu-item-label">Appointments</span>
+                      </div>
+                      <span class="menu-chevron">›</span>
+                    </button>
 
-                <!-- 3. Progress -->
-                <button type="button" class="profile-menu-item" id="menu-progress">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
-                    </div>
-                    <span class="menu-item-label">Progress</span>
+                    <!-- 3. Progress -->
+                    <button type="button" class="profile-menu-item" id="menu-progress">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+                        </div>
+                        <span class="menu-item-label">Progress</span>
+                      </div>
+                      <span class="menu-chevron">›</span>
+                    </button>
                   </div>
-                  <span class="menu-chevron">›</span>
-                </button>
+                </div>
 
-                <!-- 4. FAQ -->
-                <button type="button" class="profile-menu-item" id="menu-faq">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
-                    </div>
-                    <span class="menu-item-label">FAQs</span>
-                  </div>
-                  <span class="menu-chevron">›</span>
-                </button>
+                <!-- Group 2: Preferences & Security -->
+                <div class="profile-menu-group" role="group" aria-labelledby="profile-group-preferences">
+                  <div class="profile-menu-group-title" id="profile-group-preferences">Preferences &amp; Security</div>
+                  <div class="profile-menu-group-items">
+                    <!-- 4. Notification Settings -->
+                    <button type="button" class="profile-menu-item" id="menu-notifications" aria-label="Notification Settings">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+                        </div>
+                        <span class="menu-item-label">Notification Settings</span>
+                      </div>
+                      <div class="menu-item-right-wrap">
+                        <span class="menu-item-val" id="profile-notifications-badge">On</span>
+                        <span class="menu-chevron">›</span>
+                      </div>
+                    </button>
 
-                <!-- Change Password -->
-                <button type="button" class="profile-menu-item" id="menu-change-password">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
-                    </div>
-                    <span class="menu-item-label">Change Password</span>
-                  </div>
-                  <span class="menu-chevron">›</span>
-                </button>
+                    <!-- 5. Theme -->
+                    <button type="button" class="profile-menu-item" id="btn-toggle-theme" aria-label="Select Theme">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                        </div>
+                        <span class="menu-item-label">Theme</span>
+                      </div>
+                      <span class="menu-item-val" id="theme-display-val">Pet Theme ›</span>
+                    </button>
 
-                <!-- 6. Notifications (NEW) -->
-                <button type="button" class="profile-menu-item" id="menu-notifications" aria-label="Notification Settings">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
-                    </div>
-                    <span class="menu-item-label">Notification Settings</span>
+                    <!-- 6. Change Password -->
+                    <button type="button" class="profile-menu-item" id="menu-change-password">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+                        </div>
+                        <span class="menu-item-label">Change Password</span>
+                      </div>
+                      <span class="menu-chevron">›</span>
+                    </button>
                   </div>
-                  <div class="menu-item-right-wrap">
-                    <span class="menu-item-val" id="profile-notifications-badge">On</span>
-                    <span class="menu-chevron">›</span>
-                  </div>
-                </button>
+                </div>
 
-                <!-- Theme Selection Item -->
-                <button type="button" class="profile-menu-item" id="btn-toggle-theme" aria-label="Select Theme">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
-                    </div>
-                    <span class="menu-item-label">Theme</span>
-                  </div>
-                  <span class="menu-item-val" id="theme-display-val">Pet Theme ›</span>
-                </button>
+                <!-- Group 3: Information & Additional Features -->
+                <div class="profile-menu-group" role="group" aria-labelledby="profile-group-info">
+                  <div class="profile-menu-group-title" id="profile-group-info">Information &amp; Additional Features</div>
+                  <div class="profile-menu-group-items">
+                    <!-- 7. FAQs -->
+                    <button type="button" class="profile-menu-item" id="menu-faq">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>
+                        </div>
+                        <span class="menu-item-label">FAQs</span>
+                      </div>
+                      <span class="menu-chevron">›</span>
+                    </button>
 
-                <!-- 5. About Taskly -->
-                <button type="button" class="profile-menu-item" id="menu-about">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
-                    </div>
-                    <span class="menu-item-label">About Taskly</span>
-                  </div>
-                  <span class="menu-chevron">›</span>
-                </button>
+                    <!-- 8. About Taskly -->
+                    <button type="button" class="profile-menu-item" id="menu-about">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+                        </div>
+                        <span class="menu-item-label">About Taskly</span>
+                      </div>
+                      <span class="menu-chevron">›</span>
+                    </button>
 
-                <!-- 6. Version & Updates -->
-                <button type="button" class="profile-menu-item" id="menu-version" aria-label="Version & Updates">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
-                    </div>
-                    <span class="menu-item-label">Version</span>
-                  </div>
-                  <div class="menu-item-right-wrap">
-                    <span class="menu-item-val" id="profile-version-badge">v2.3.3</span>
-                    <span class="menu-chevron">›</span>
-                  </div>
-                </button>
+                    <!-- 9. Version -->
+                    <button type="button" class="profile-menu-item" id="menu-version" aria-label="Version & Updates">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+                        </div>
+                        <span class="menu-item-label">Version</span>
+                      </div>
+                      <div class="menu-item-right-wrap">
+                        <span class="menu-item-val" id="profile-version-badge">v2.8.2</span>
+                        <span class="menu-chevron">›</span>
+                      </div>
+                    </button>
 
-                <!-- 7. Smart Lists (NEW - Phase 2) -->
-                <button type="button" class="profile-menu-item profile-menu-smart-lists" id="menu-smart-lists" aria-label="Smart Lists">
-                  <div class="menu-item-left">
-                    <div class="menu-icon-box menu-icon-smart-lists">
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M9 11l3 3L22 4"/>
-                        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
-                        <path d="M9 7h4"/>
-                        <path d="M9 17h8"/>
-                      </svg>
-                    </div>
-                    <span class="menu-item-label">Smart Lists</span>
+                    <!-- 10. Smart Lists -->
+                    <button type="button" class="profile-menu-item profile-menu-smart-lists" id="menu-smart-lists" aria-label="Smart Lists">
+                      <div class="menu-item-left">
+                        <div class="menu-icon-box menu-icon-smart-lists">
+                          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M9 11l3 3L22 4"/>
+                            <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>
+                            <path d="M9 7h4"/>
+                            <path d="M9 17h8"/>
+                          </svg>
+                        </div>
+                        <span class="menu-item-label">Smart Lists</span>
+                      </div>
+                      <div class="menu-item-right-wrap">
+                        <span class="menu-item-val" id="profile-smart-lists-badge">Routines</span>
+                        <span class="menu-chevron">›</span>
+                      </div>
+                    </button>
                   </div>
-                  <div class="menu-item-right-wrap">
-                    <span class="menu-item-val" id="profile-smart-lists-badge">Routines</span>
-                    <span class="menu-chevron">›</span>
-                  </div>
-                </button>
+                </div>
 
                 <!-- Hidden bridge buttons to guarantee tour, about & version listeners work -->
                 <button type="button" id="btn-open-tour" style="display: none;"></button>
@@ -1888,7 +1906,7 @@
             <div class="version-update-card" id="version-update-details-card" style="display: none;">
               <div class="version-update-head">
                 <div class="update-head-top-row">
-                  <span class="update-version-badge" id="version-update-meta">v2.8.1 • Build 22</span>
+                  <span class="update-version-badge" id="version-update-meta">v2.8.2 • Build 23</span>
                   <span class="update-release-date" id="version-update-date"></span>
                 </div>
                 <div class="update-title-row">
@@ -3306,6 +3324,6 @@
   </div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=2.8.1"></script>
+  <script src="/app.js?v=2.8.2"></script>
 </body>
 </html>

@@ -1,55 +1,104 @@
 {
-  "latestVersion": "2.8.1",
-  "versionCode": 220,
-  "displayBuild": "22",
-  "buildLabel": "Build 22",
-  "webVersion": "2.8.1",
-  "webVersionCode": 220,
-  "webDisplayBuild": "22",
-  "title": "Taskly v2.8.1 — Instant Cold-Start Animation & Reliable Android Updater",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.1-b22/taskly-v2.8.1.apk",
-  "releaseNotes": "Eliminated the dashboard flash before the welcome animation on Android cold starts, made app launch dramatically faster, and hardened in-app Android update downloads and verification.",
+  "latestVersion": "2.8.2",
+  "versionCode": 230,
+  "displayBuild": "23",
+  "buildLabel": "Build 23",
+  "webVersion": "2.8.2",
+  "webVersionCode": 230,
+  "webDisplayBuild": "23",
+  "title": "Taskly v2.8.2 — Release History Selector & Profile Reliability Fix",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.2-b23/taskly-v2.8.2.apk",
+  "releaseNotes": "Fixed a critical Android WebView bug where tapping the Release Version selector opened a full-screen splash image dialog instead of the release list, plus profile UI polish and platform reliability hardening.",
   "features": [
-    "Instant first-frame launch gate keeps the five-scene Soft 3D Clay welcome animation seamless from the first painted frame until dashboard reveal.",
-    "Hardened Android in-app updater with reliable HTTP redirect handling, automatic download retries, and full archive and signing-certificate verification."
+    "Clean, scrollable release version selector dialog inside What's New across all Android devices and themes."
   ],
   "improvements": [
-    "Tuned the five-scene Soft 3D Clay welcome animation (Welcome, Organize, Focus, Complete, Ready) to a smooth 3.25s sequence with zero-dip crossfades and pre-decoded illustrations.",
-    "Aligned the native Android launch surface to warm ivory (#FFFAF5) and deferred non-essential dashboard sync until after the animation finishes.",
-    "Preserved the responsive 1440px desktop dashboard layout and offline PWA caching."
+    "Reorganized the Profile menu into logical sections with refined visual hierarchy and a cleaner single desktop notification bell.",
+    "Added matching light and dark color-scheme styling and option contrast for the release version selector."
   ],
   "performance": [
-    "Removed the fixed 1.8s native splash delay, made external fonts non-blocking, cached public startup config locally, and preloaded Scene 1 with high priority."
+    "Eliminated native theme drawable leakage into Android WebView AlertDialogs and hardened startup and storage reliability."
   ],
   "fixes": [
-    "Fixed the dashboard briefly flashing before the welcome animation on genuine Android cold launches while keeping background resume and screen rotation free of unwanted replays.",
-    "Fixed Android in-app updater validation errors caused by cross-host redirects, incomplete downloads, and older Android package-inspection APIs."
+    "Removed the legacy view-level splash drawable from AppTheme.NoActionBarLaunch and switched MainActivity onto AppTheme.NoActionBar before UI inflation so WebView select dialogs never stretch into a full-screen ivory logo overlay.",
+    "Added a dedicated AppTheme.AlertDialog style to isolate WebView popups across Android 12+ and legacy devices."
   ],
   "highlights": [
-    "Zero dashboard flash on Android cold launches with instant warm-ivory handoff into Scene 1.",
-    "Dramatically faster cold-start performance across both online and offline launches.",
-    "Hardened Android in-app updater with automatic retries and strict archive and certificate checks.",
-    "Responsive desktop dashboard layout and offline PWA caching preserved."
+    "Fixed Android Release Version selector opening a full-screen Taskly splash overlay.",
+    "Smoothly browse all historical releases from Build 23 back to Build 1.",
+    "Polished Profile menu organization and multi-theme selector contrast."
   ],
   "releaseDate": "2026-12-02",
   "minimumSupportedVersion": "1.0.0",
   "fileSize": "18.3 MB",
-  "fileSizeBytes": 19226535,
-  "sha256": "93a8c59e0c2c02367c5fa9599b20141952f6c0e46b3926a8e98736be4ed6a394",
+  "fileSizeBytes": 19233034,
+  "sha256": "9e137c2d143f65b56b55d072d560608fa76c0abbc016d0bfd72b728f233bac88",
   "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
   "mandatoryUpdate": false,
   "internalReleaseMetadata": {
     "packageId": "com.taskly.app",
-    "apkFileName": "taskly-v2.8.1.apk",
+    "apkFileName": "taskly-v2.8.2.apk",
     "fileSize": "18.3 MB",
-    "fileSizeBytes": 19226535,
-    "sha256": "93a8c59e0c2c02367c5fa9599b20141952f6c0e46b3926a8e98736be4ed6a394",
+    "fileSizeBytes": 19233034,
+    "sha256": "9e137c2d143f65b56b55d072d560608fa76c0abbc016d0bfd72b728f233bac88",
     "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
     "signatureScheme": "APK Signature Scheme v1/v2/v3",
     "minSdkVersion": "24",
     "targetSdkVersion": "36"
   },
   "history": [
+    {
+      "version": "2.8.2",
+      "versionName": "2.8.2",
+      "versionCode": 230,
+      "releaseDate": "2026-12-02",
+      "displayBuild": "23",
+      "buildLabel": "Build 23",
+      "title": "Taskly v2.8.2 — Release History Selector & Profile Reliability Fix",
+      "releaseNotes": "Fixed a critical Android WebView bug where tapping the Release Version selector opened a full-screen splash image dialog instead of the release list, plus profile UI polish and platform reliability hardening.",
+      "summary": "Fixed a critical Android WebView bug where tapping the Release Version selector opened a full-screen splash image dialog instead of the release list, plus profile UI polish and platform reliability hardening.",
+      "features": [
+        "Clean, scrollable release version selector dialog inside What's New across all Android devices and themes."
+      ],
+      "improvements": [
+        "Reorganized the Profile menu into logical sections with refined visual hierarchy and a cleaner single desktop notification bell.",
+        "Added matching light and dark color-scheme styling and option contrast for the release version selector."
+      ],
+      "performance": [
+        "Eliminated native theme drawable leakage into Android WebView AlertDialogs and hardened startup and storage reliability."
+      ],
+      "fixes": [
+        "Removed the legacy view-level splash drawable from AppTheme.NoActionBarLaunch and switched MainActivity onto AppTheme.NoActionBar before UI inflation so WebView select dialogs never stretch into a full-screen ivory logo overlay.",
+        "Added a dedicated AppTheme.AlertDialog style to isolate WebView popups across Android 12+ and legacy devices."
+      ],
+      "security": [
+        "Hardened server validation, Smart Lists user ownership handling, and regression test coverage."
+      ],
+      "highlights": [
+        "Fixed Android Release Version selector opening a full-screen Taskly splash overlay.",
+        "Smoothly browse all historical releases from Build 23 back to Build 1.",
+        "Polished Profile menu organization and multi-theme selector contrast."
+      ],
+      "apkFileName": "taskly-v2.8.2.apk",
+      "fileSize": "18.3 MB",
+      "fileSizeBytes": 19233034,
+      "sha256": "9e137c2d143f65b56b55d072d560608fa76c0abbc016d0bfd72b728f233bac88",
+      "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.2-b23/taskly-v2.8.2.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.8.2.apk",
+        "fileSize": "18.3 MB",
+        "fileSizeBytes": 19233034,
+        "sha256": "9e137c2d143f65b56b55d072d560608fa76c0abbc016d0bfd72b728f233bac88",
+        "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+        "signatureScheme": "APK Signature Scheme v1/v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36"
+      }
+    },
     {
       "version": "2.8.1",
       "versionName": "2.8.1",

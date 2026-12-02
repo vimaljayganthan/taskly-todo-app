@@ -359,9 +359,24 @@ class FirestoreStorageAdapter {
     this.collection = this.firestore.collection(collectionName);
   }
 
-  async getAllTasks() {
+  _resolveUserId(userId) {
+    if (typeof userId === 'string' && userId.trim()) {
+      return userId.trim();
+    }
+    const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+    if (isProd) {
+      throw new Error('Unauthorized: userId is required for Firestore task operations');
+    }
+    return null;
+  }
+
+  async getAllTasks(userId) {
+    const validUserId = this._resolveUserId(userId);
     try {
-      const snapshot = await this.collection.orderBy('createdAt', 'desc').get();
+      const query = validUserId
+        ? this.collection.where('user_id', '==', validUserId).orderBy('createdAt', 'desc')
+        : this.collection.orderBy('createdAt', 'desc');
+      const snapshot = await query.get();
       return snapshot.docs.map(doc => doc.data());
     } catch (err) {
       console.error('Firestore error fetching tasks:', err);
@@ -369,25 +384,37 @@ class FirestoreStorageAdapter {
     }
   }
 
-  async createTask(todo) {
+  async createTask(todo, userId) {
+    const validUserId = this._resolveUserId(userId || todo?.user_id || todo?.userId);
+    const scopedTodo = validUserId ? { ...todo, user_id: validUserId, userId: validUserId } : todo;
     try {
-      const docRef = this.collection.doc(todo.id);
-      await docRef.set(todo);
-      return todo;
+      const docRef = this.collection.doc(scopedTodo.id);
+      await docRef.set(scopedTodo);
+      return scopedTodo;
     } catch (err) {
-      console.error(`Firestore error creating task ${todo.id}:`, err);
+      console.error(`Firestore error creating task ${scopedTodo.id}:`, err);
       throw err;
     }
   }
 
-  async updateTask(id, fields) {
+  async updateTask(id, fields, userId) {
+    const validUserId = this._resolveUserId(userId);
     try {
       const docRef = this.collection.doc(id);
       const doc = await docRef.get();
       if (!doc.exists) {
         return null;
       }
-      await docRef.update(fields);
+      if (validUserId) {
+        const existing = doc.data() || {};
+        if ((existing.user_id || existing.userId) !== validUserId) {
+          return null;
+        }
+      }
+      const safeFields = { ...fields };
+      delete safeFields.user_id;
+      delete safeFields.userId;
+      await docRef.update(safeFields);
       const updatedDoc = await docRef.get();
       return updatedDoc.data();
     } catch (err) {
@@ -396,12 +423,19 @@ class FirestoreStorageAdapter {
     }
   }
 
-  async deleteTask(id) {
+  async deleteTask(id, userId) {
+    const validUserId = this._resolveUserId(userId);
     try {
       const docRef = this.collection.doc(id);
       const doc = await docRef.get();
       if (!doc.exists) {
         return false;
+      }
+      if (validUserId) {
+        const existing = doc.data() || {};
+        if ((existing.user_id || existing.userId) !== validUserId) {
+          return false;
+        }
       }
       await docRef.delete();
       return true;
@@ -411,9 +445,14 @@ class FirestoreStorageAdapter {
     }
   }
 
-  async clearCompleted() {
+  async clearCompleted(userId) {
+    const validUserId = this._resolveUserId(userId);
     try {
-      const snapshot = await this.collection.where('completed', '==', true).get();
+      let query = this.collection.where('completed', '==', true);
+      if (validUserId) {
+        query = query.where('user_id', '==', validUserId);
+      }
+      const snapshot = await query.get();
       if (snapshot.empty) {
         return 0;
       }
@@ -436,14 +475,21 @@ class FirestoreStorageAdapter {
 let activeAdapter = null;
 let activeStoreType = 'file';
 let isExplicitlySet = false;
+let storageInitialized = false;
 
 function getSupabaseAnonKey() {
   // Normal application storage must never use SUPABASE_SERVICE_ROLE_KEY
-  return process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || null;
+  const raw = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || null;
+  return typeof raw === 'string' ? raw.trim() : raw;
+}
+
+function getSupabaseUrl() {
+  const raw = process.env.SUPABASE_URL || '';
+  return typeof raw === 'string' ? raw.trim() : '';
 }
 
 async function initializeStorage() {
-  if (activeAdapter) {
+  if (activeAdapter || storageInitialized) {
     return activeAdapter;
   }
 
@@ -498,6 +544,7 @@ async function initializeStorage() {
 
       console.log('[Storage] Supabase PostgreSQL configuration verified.');
       activeStoreType = 'supabase';
+      storageInitialized = true;
 
       // In production, NEVER create a shared activeAdapter.
       // Every authenticated production request must use a request-scoped client created by getScopedStorage(req).
@@ -596,6 +643,7 @@ function resetStorage() {
   activeAdapter = null;
   activeStoreType = 'file';
   isExplicitlySet = false;
+  storageInitialized = false;
 }
 
 /**
@@ -604,7 +652,7 @@ function resetStorage() {
  * Normal application storage must never use SUPABASE_SERVICE_ROLE_KEY.
  */
 function createScopedSupabaseClient(userJwt) {
-  const supabaseUrl = process.env.SUPABASE_URL;
+  const supabaseUrl = getSupabaseUrl();
   const supabaseAnonKey = getSupabaseAnonKey();
 
   if (!supabaseUrl || !supabaseAnonKey) {
@@ -617,9 +665,16 @@ function createScopedSupabaseClient(userJwt) {
     headers.Authorization = `Bearer ${userJwt}`;
   }
 
+  const fetchWithTimeout = (url, opts = {}) => {
+    if (!opts.signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return fetch(url, { ...opts, signal: AbortSignal.timeout(8000) });
+    }
+    return fetch(url, opts);
+  };
+
   return createClient(supabaseUrl, supabaseAnonKey, {
     auth: { persistSession: false },
-    global: { headers }
+    global: { headers, fetch: fetchWithTimeout }
   });
 }
 

@@ -119,6 +119,9 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
+        // Switch off the launch splash theme onto AppTheme.NoActionBar before inflating the UI
+        // (launchShowDuration is 0 so SplashScreen.installSplashScreen() is skipped by Capacitor).
+        setTheme(R.style.AppTheme_NoActionBar);
         registerPlugin(ApkInstallerPlugin.class);
         registerPlugin(DeviceCompatPlugin.class);
         super.onCreate(savedInstanceState);
@@ -136,6 +139,10 @@ public class MainActivity extends BridgeActivity {
             if (webView != null) {
                 webView.setBackgroundColor(LAUNCH_IVORY_BG);
                 WebSettings settings = webView.getSettings();
+                settings.setAllowFileAccess(false);
+                settings.setAllowContentAccess(false);
+                settings.setGeolocationEnabled(false);
+                settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                     settings.setForceDark(WebSettings.FORCE_DARK_OFF);
                 }

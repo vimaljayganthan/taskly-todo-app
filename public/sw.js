@@ -18,15 +18,15 @@
  * - Provides reliable offline fallback for the application shell.
  */
 
-const CACHE_NAME = 'taskly-pwa-v2.8.1';
+const CACHE_NAME = 'taskly-pwa-v2.8.2';
 
 const PRECACHE_STATIC_ASSETS = [
   '/',
   '/index.html',
   '/styles.css',
-  '/styles.css?v=2.8.1',
+  '/styles.css?v=2.8.2',
   '/app.js',
-  '/app.js?v=2.8.1',
+  '/app.js?v=2.8.2',
   '/manifest.webmanifest',
   '/manifest.json',
   '/favicon.png',
@@ -106,12 +106,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 2. Strict Bypass: Supabase Auth & REST endpoints (NEVER CACHE)
+  // 2. Strict Bypass: Supabase Auth, REST, Storage, Realtime & Edge Functions (NEVER CACHE)
   if (
     url.hostname.includes('supabase.co') ||
     url.pathname.includes('/auth/v1/') ||
     url.pathname.includes('/rest/v1/') ||
-    url.pathname.includes('/storage/v1/')
+    url.pathname.includes('/storage/v1/') ||
+    url.pathname.includes('/realtime/v1/') ||
+    url.pathname.includes('/functions/v1/')
   ) {
     return;
   }
@@ -121,11 +123,15 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 4. Strict Bypass: OAuth callbacks, tokens, authorization codes, errors
+  // 4. Strict Bypass: OAuth callbacks, recovery/verification tokens, authorization codes, errors
   if (
     url.search.includes('code=') ||
     url.search.includes('access_token=') ||
     url.search.includes('refresh_token=') ||
+    url.search.includes('token_hash=') ||
+    url.search.includes('token=') ||
+    url.search.includes('type=') ||
+    url.search.includes('state=') ||
     url.search.includes('error=') ||
     url.search.includes('error_description=') ||
     url.pathname.startsWith('/auth/') ||
@@ -135,7 +141,16 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 5. Strict Bypass: Release manifests and downloadable APK binaries
-  if (url.pathname.startsWith('/releases/') || url.pathname.includes('-manifest.json')) {
+  if (
+    url.pathname.startsWith('/releases/') ||
+    url.pathname.includes('-manifest.json') ||
+    url.pathname.toLowerCase().endsWith('.apk')
+  ) {
+    return;
+  }
+
+  // 5b. Only intercept same-origin requests (avoid caching untrusted third-party responses)
+  if (self.location && url.origin !== self.location.origin) {
     return;
   }
 
@@ -154,9 +169,13 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
             const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            const cacheKey = (request.mode === 'navigate' || url.pathname === '/') ? '/index.html' : request;
+            const putPromise = caches.open(CACHE_NAME)
+              .then((cache) => cache.put(cacheKey, copy))
+              .catch(() => {});
+            if (typeof event.waitUntil === 'function') event.waitUntil(putPromise);
           }
           return networkResponse;
         })
@@ -178,7 +197,7 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 7. Static Assets (Icons, Images, Sounds): Stale-While-Revalidate with search fallback
+  // 7. Static Assets (Icons, Images, Sounds): Stale-While-Revalidate with safe offline fallback
   event.respondWith(
     caches.match(request).then(async (cachedResponse) => {
       const existingMatch = cachedResponse || (await caches.match(request, { ignoreSearch: true }));
@@ -188,14 +207,17 @@ self.addEventListener('fetch', (event) => {
           if (
             networkResponse &&
             networkResponse.status === 200 &&
-            (networkResponse.type === 'basic' || networkResponse.type === 'cors')
+            networkResponse.type === 'basic'
           ) {
             const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(request, copy));
+            const putPromise = caches.open(CACHE_NAME)
+              .then((cache) => cache.put(request, copy))
+              .catch(() => {});
+            if (typeof event.waitUntil === 'function') event.waitUntil(putPromise);
           }
           return networkResponse;
         })
-        .catch(() => existingMatch);
+        .catch(() => existingMatch || new Response('Offline', { status: 503, headers: { 'Content-Type': 'text/plain' } }));
 
       return existingMatch || fetchPromise;
     })

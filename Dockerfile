@@ -20,7 +20,9 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY server.js ./
 COPY public/ ./public/
 COPY storage/ ./storage/
+COPY services/ ./services/
 COPY scripts/ ./scripts/
+COPY releases/ ./releases/
 
 # Ensure runtime data directory exists with correct permissions for the non-root node user
 RUN mkdir -p /app/data && chown -R node:node /app

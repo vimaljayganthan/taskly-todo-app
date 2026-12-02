@@ -302,26 +302,26 @@ describe('Taskly v2.0.0 Build 11 — Productivity Analytics & Version History Su
       });
     });
 
-    test('getApprovedReleaseHistory strictly preserves all approved production releases including Build 22 (code 220), Build 21 (code 210), Build 20 (code 200), Build 19 (code 190), Build 18 (code 180), Build 16 (code 160), Build 15.3 (code 153), Build 15.2 (code 152) and Build 15.1 (code 151)', () => {
+    test('getApprovedReleaseHistory strictly preserves all approved production releases including Build 23 (code 230), Build 22 (code 220), Build 21 (code 210), Build 20 (code 200), Build 19 (code 190), Build 18 (code 180), Build 16 (code 160), Build 15.3 (code 153), Build 15.2 (code 152) and Build 15.1 (code 151)', () => {
       const updateMgr = clientApp.TasklyUpdateManager;
       const approved = updateMgr.getApprovedReleaseHistory();
-      assert.strictEqual(approved.length, 22, 'Must preserve Build 22 + Build 21 + Build 20 + Build 19 + Build 18 + Build 16 + Build 15.3 + Build 15.2 + Build 15.1 + Build 15 + Build 14 + Build 12.1 + all 10 previous releases');
+      assert.strictEqual(approved.length, 23, 'Must preserve Build 23 + Build 22 + Build 21 + Build 20 + Build 19 + Build 18 + Build 16 + Build 15.3 + Build 15.2 + Build 15.1 + Build 15 + Build 14 + Build 12.1 + all 10 previous releases');
 
-      const expectedVersionCodes = [220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
+      const expectedVersionCodes = [230, 220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
       const actualCodes = approved.map(r => parseInt(r.versionCode, 10));
       assert.deepStrictEqual(actualCodes, expectedVersionCodes);
     });
 
-    test('getReleaseHistory cleanly prepends v2.8.1 Build 22 when installed is 220 without duplicating', () => {
+    test('getReleaseHistory cleanly prepends v2.8.2 Build 23 when installed is 230 without duplicating', () => {
       const updateMgr = clientApp.TasklyUpdateManager;
-      updateMgr.state.installedVersionCode = 220;
-      updateMgr.state.installedVersionName = '2.8.1';
+      updateMgr.state.installedVersionCode = 230;
+      updateMgr.state.installedVersionName = '2.8.2';
 
       const history = updateMgr.getReleaseHistory();
-      assert.strictEqual(history.length, 22, 'History includes Build 22 + Build 21 + Build 20 + Build 19 + Build 18 + Build 16 + Build 15.3 + Build 15.2 + Build 15.1 + Build 15 + Build 14 + Build 12.1 + 10 previous releases');
-      assert.strictEqual(history[0].versionCode, 220);
-      assert.strictEqual(history[1].versionCode, 210);
-      assert.strictEqual(history[2].versionCode, 200);
+      assert.strictEqual(history.length, 23, 'History includes Build 23 + Build 22 + Build 21 + Build 20 + Build 19 + Build 18 + Build 16 + Build 15.3 + Build 15.2 + Build 15.1 + Build 15 + Build 14 + Build 12.1 + 10 previous releases');
+      assert.strictEqual(history[0].versionCode, 230);
+      assert.strictEqual(history[1].versionCode, 220);
+      assert.strictEqual(history[2].versionCode, 210);
     });
   });
 

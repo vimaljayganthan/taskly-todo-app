@@ -760,5 +760,95 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
       // Verify column fallback and flexible width for narrow screens
       assert.match(STYLES_CSS, /flex-direction:\s*column\s*!important/);
     });
+
+    test('public/styles.css sets color-scheme and option contrast for light and dark release selectors', () => {
+      assert.match(STYLES_CSS, /\.whats-new-version-select\s*\{[\s\S]*color-scheme:\s*light;/);
+      assert.match(STYLES_CSS, /\.whats-new-version-select\s+option\s*\{/);
+      assert.match(STYLES_CSS, /\[data-theme="dark"\]\s+\.whats-new-version-select\s*\{[\s\S]*color-scheme:\s*dark;/);
+      assert.match(STYLES_CSS, /\[data-theme="dark"\]\s+\.whats-new-version-select\s+option\s*\{/);
+    });
+  });
+
+  describe('9. Android Release History Selector Theme & Multi-Switch Regression', () => {
+    test('Android styles.xml does not leak @drawable/splash via android:background into dialogs or views', () => {
+      const stylesXml = fs.readFileSync(
+        path.join(ROOT_DIR, 'android', 'app', 'src', 'main', 'res', 'values', 'styles.xml'),
+        'utf8'
+      );
+      assert.doesNotMatch(
+        stylesXml,
+        /<item\s+name="android:background"\s*>/,
+        'AppTheme styles must not set android:background globally because WebView select AlertDialogs inherit it'
+      );
+      assert.doesNotMatch(
+        stylesXml,
+        /@drawable\/splash/,
+        'styles.xml must not reference @drawable/splash inside global/dialog view attributes'
+      );
+      assert.match(stylesXml, /<style\s+name="AppTheme\.AlertDialog"/);
+      assert.match(stylesXml, /name="android:alertDialogTheme">@style\/AppTheme\.AlertDialog/);
+    });
+
+    test('MainActivity.java switches out of AppTheme.NoActionBarLaunch before super.onCreate', () => {
+      const mainActivityJava = fs.readFileSync(
+        path.join(ROOT_DIR, 'android', 'app', 'src', 'main', 'java', 'com', 'taskly', 'app', 'MainActivity.java'),
+        'utf8'
+      );
+      const setThemeIdx = mainActivityJava.indexOf('setTheme(R.style.AppTheme_NoActionBar);');
+      const superCreateIdx = mainActivityJava.indexOf('super.onCreate(savedInstanceState);');
+      assert.ok(setThemeIdx !== -1, 'MainActivity must call setTheme(R.style.AppTheme_NoActionBar)');
+      assert.ok(superCreateIdx !== -1, 'MainActivity must call super.onCreate(savedInstanceState)');
+      assert.ok(setThemeIdx < superCreateIdx, 'setTheme must run before super.onCreate');
+    });
+
+    test('switching across 3+ releases via #select-whats-new-version keeps modal active and preserves installed version', () => {
+      global.window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
+      TasklyUpdateManager.state.installedVersionCode = 230;
+      TasklyUpdateManager.state.installedVersionName = '2.8.2';
+
+      const modal = document.getElementById('modal-whats-new');
+      const select = document.getElementById('select-whats-new-version');
+      const scrollBody = createMockElement('', 'div');
+      scrollBody.classList.add('whats-new-scroll-body');
+      scrollBody.scrollTop = 180;
+      modal.querySelector = (sel) => (sel === '.whats-new-scroll-body' ? scrollBody : null);
+
+      TasklyUpdateManager.openWhatsNew(230);
+      assert.ok(modal.classList.contains('active'));
+      assert.strictEqual(String(select.value), '230');
+
+      const switches = [
+        { code: '220', pill: 'Version 2.8.1 (Build 22)', historical: true },
+        { code: '210', pill: 'Version 2.8.0 (Build 21)', historical: true },
+        { code: '160', pill: 'Version 2.4.0 (Build 16)', historical: true },
+        { code: '153', pill: 'Version 2.3.3 (Build 15.3)', historical: true },
+        { code: '230', pill: 'Version 2.8.2 (Build 23)', historical: false }
+      ];
+
+      for (const step of switches) {
+        scrollBody.scrollTop = 140;
+        select.value = step.code;
+        TasklyUpdateManager.renderWhatsNew(select.value);
+
+        assert.ok(modal.classList.contains('active'), `Modal must stay open on build ${step.code}`);
+        assert.strictEqual(String(select.value), step.code);
+        assert.strictEqual(scrollBody.scrollTop, 0);
+        assert.strictEqual(document.getElementById('whats-new-hero-version-pill').textContent, step.pill);
+
+        const diffHtml = document.getElementById('whats-new-diff-text').innerHTML;
+        assert.ok(diffHtml.includes('v2.8.2 (Build 23)'), 'Installed version badge must remain Build 23');
+        if (step.historical) {
+          assert.ok(diffHtml.includes('Historical Release:'));
+        } else {
+          assert.ok(diffHtml.includes('Installed Version:'));
+        }
+      }
+
+      TasklyUpdateManager.closeWhatsNew();
+      assert.ok(!modal.classList.contains('active'));
+      TasklyUpdateManager.openWhatsNew();
+      assert.ok(modal.classList.contains('active'));
+      assert.strictEqual(String(select.value), '230');
+    });
   });
 });

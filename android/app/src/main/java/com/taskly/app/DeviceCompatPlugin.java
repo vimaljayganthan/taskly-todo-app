@@ -113,7 +113,19 @@ public class DeviceCompatPlugin extends Plugin {
             return;
         }
         try {
-            Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+            Uri parsed = Uri.parse(url.trim());
+            String scheme = parsed.getScheme();
+            String host = parsed.getHost();
+            if (scheme == null || (!"https".equalsIgnoreCase(scheme) && !"http".equalsIgnoreCase(scheme)) || host == null || host.trim().isEmpty()) {
+                call.reject("Only valid HTTP(S) URLs are permitted");
+                return;
+            }
+            if (getContext() == null) {
+                call.reject("Context unavailable");
+                return;
+            }
+            Intent intent = new Intent(Intent.ACTION_VIEW, parsed);
+            intent.addCategory(Intent.CATEGORY_BROWSABLE);
             intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(intent);
             JSObject ret = new JSObject();

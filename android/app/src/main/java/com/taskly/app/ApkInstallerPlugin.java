@@ -43,7 +43,20 @@ public class ApkInstallerPlugin extends Plugin {
     private static final long MIN_STORAGE_REQUIRED_BYTES = 45L * 1024 * 1024; // 45 MB minimum free cache space
 
     private volatile boolean isCancelled = false;
-    private Thread activeDownloadThread = null;
+    private volatile Thread activeDownloadThread = null;
+    private final java.util.concurrent.atomic.AtomicBoolean downloadInProgress = new java.util.concurrent.atomic.AtomicBoolean(false);
+
+    @Override
+    protected void handleOnDestroy() {
+        isCancelled = true;
+        Thread t = activeDownloadThread;
+        if (t != null && t.isAlive()) {
+            t.interrupt();
+        }
+        activeDownloadThread = null;
+        downloadInProgress.set(false);
+        super.handleOnDestroy();
+    }
 
     /**
      * Return currently installed application version and package info.
@@ -135,7 +148,10 @@ public class ApkInstallerPlugin extends Plugin {
         int expectedVersionCode = expectedVersionCodeObj != null ? expectedVersionCodeObj : 0;
         Long expectedFileSizeObj = call.getLong("expectedFileSize");
         long expectedFileSize = expectedFileSizeObj != null ? expectedFileSizeObj : 0L;
-        String expectedCertSha256 = call.getString("expectedCertSha256", ApkUpdaterValidator.EXPECTED_PROD_CERT_SHA256);
+        String rawExpectedCert = call.getString("expectedCertSha256");
+        String expectedCertSha256 = (rawExpectedCert != null && !rawExpectedCert.trim().isEmpty())
+            ? rawExpectedCert.trim()
+            : ApkUpdaterValidator.EXPECTED_PROD_CERT_SHA256;
 
         if (urlString == null || urlString.trim().isEmpty()) {
             call.reject("Download URL is required.");
@@ -148,9 +164,14 @@ public class ApkInstallerPlugin extends Plugin {
             return;
         }
 
+        if (!downloadInProgress.compareAndSet(false, true)) {
+            call.reject("An update download is already in progress. Please wait or cancel the current download.");
+            return;
+        }
+
         isCancelled = false;
 
-        activeDownloadThread = new Thread(() -> {
+        Thread worker = new Thread(() -> {
             File apkFile = null;
             try {
                 Context ctx = getContext();
@@ -278,7 +299,15 @@ public class ApkInstallerPlugin extends Plugin {
                 installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
-                ctx.startActivity(installIntent);
+                if (getActivity() != null && !getActivity().isFinishing()) {
+                    getActivity().runOnUiThread(() -> {
+                        try {
+                            ctx.startActivity(installIntent);
+                        } catch (Exception ignored) {}
+                    });
+                } else {
+                    ctx.startActivity(installIntent);
+                }
 
                 JSObject success = new JSObject();
                 success.put("status", "installer_launched");
@@ -299,10 +328,14 @@ public class ApkInstallerPlugin extends Plugin {
                     apkFile.delete();
                 }
                 call.reject("Update installation failed: " + ex.getMessage());
+            } finally {
+                activeDownloadThread = null;
+                downloadInProgress.set(false);
             }
         });
 
-        activeDownloadThread.start();
+        activeDownloadThread = worker;
+        worker.start();
     }
 
     static class ArchiveInspectionResult {

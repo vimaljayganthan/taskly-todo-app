@@ -373,4 +373,31 @@ public class ApkUpdaterValidatorTest {
             ApkUpdaterValidator.normalizeFingerprint(jarFps.get(0))
         );
     }
+
+    @Test
+    public void isAllowedDownloadUrlRejectsPrefixSpoofedHttpHostsAndAllowsHttps() {
+        assertTrue(ApkUpdaterValidator.isAllowedDownloadUrl("https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.1-b22/taskly-v2.8.1.apk"));
+        assertTrue(ApkUpdaterValidator.isAllowedDownloadUrl("http://127.0.0.1:8080/test.apk"));
+        assertTrue(ApkUpdaterValidator.isAllowedDownloadUrl("http://localhost:8080/test.apk"));
+        assertFalse(ApkUpdaterValidator.isAllowedDownloadUrl("http://localhost.attacker.com/evil.apk"));
+        assertFalse(ApkUpdaterValidator.isAllowedDownloadUrl("http://127.0.0.1.evil.com/evil.apk"));
+        assertFalse(ApkUpdaterValidator.isAllowedDownloadUrl("http://example.com/taskly.apk"));
+        assertFalse(ApkUpdaterValidator.isAllowedDownloadUrl("file:///sdcard/evil.apk"));
+    }
+
+    @Test
+    public void verifySigningCertificatesFailsClosedWhenNoTrustAnchorExists() {
+        String anyCert = "AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99";
+        try {
+            ApkUpdaterValidator.verifySigningCertificates(
+                Collections.emptyList(),
+                Collections.singletonList(anyCert),
+                ""
+            );
+            fail("Expected fail-closed signature rejection when both installed and pinned fingerprints are empty");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("signature", ex.category);
+            assertTrue(ex.getMessage().contains("trust anchor"));
+        }
+    }
 }

@@ -78,6 +78,10 @@ class DailyReportScheduler {
    * customer accounts directly against Supabase. Otherwise falls back to local SmartListStore.
    */
   async processTick({ now = new Date(), userId = null, forceToday = false } = {}) {
+    if (this.isTickInProgress && !userId) {
+      return { success: true, skipped: true, processedUsersCount: 0, reconciledReports: 0 };
+    }
+    this.isTickInProgress = true;
     try {
       const supabase = this.getSupabaseAdminClient();
       if (supabase) {
@@ -90,6 +94,8 @@ class DailyReportScheduler {
         success: false,
         error: err.message
       };
+    } finally {
+      this.isTickInProgress = false;
     }
   }
 
@@ -239,18 +245,30 @@ class DailyReportScheduler {
 
       while (cursor <= maxEndDate) {
         if (!existingDates.has(cursor)) {
-          // Fetch completions for this date
+          // Fetch completions for this date; skip date on transient DB error instead of writing a false 0% report
           let completions = [];
+          let completionFetchFailed = false;
           try {
-            const { data: completionRows } = await supabase
+            const { data: completionRows, error: compErr } = await supabase
               .from('smart_routine_completions')
               .select('*')
               .eq('user_id', targetUserId)
               .eq('date', cursor);
-            if (Array.isArray(completionRows)) {
+            if (compErr) {
+              console.warn(`[DailyReportScheduler] Skipping ${cursor} for user ${targetUserId} due to completions fetch error:`, compErr.message || compErr);
+              completionFetchFailed = true;
+            } else if (Array.isArray(completionRows)) {
               completions = completionRows;
             }
-          } catch (_) {}
+          } catch (compCatchErr) {
+            console.warn(`[DailyReportScheduler] Skipping ${cursor} for user ${targetUserId} due to exception:`, compCatchErr.message);
+            completionFetchFailed = true;
+          }
+
+          if (completionFetchFailed) {
+            cursor = addDays(cursor, 1);
+            continue;
+          }
 
           const compMap = new Map();
           completions.forEach(c => {

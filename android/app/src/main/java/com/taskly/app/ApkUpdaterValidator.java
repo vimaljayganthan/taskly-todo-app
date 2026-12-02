@@ -109,13 +109,33 @@ public final class ApkUpdaterValidator {
         }
     }
 
+    public static final long MAX_APK_SIZE_BYTES = 200L * 1024 * 1024; // 200 MB hard upper bound
+
     public static boolean isAllowedDownloadUrl(String urlString) {
         if (urlString == null) return false;
         String trimmed = urlString.trim();
-        return trimmed.startsWith("https://")
-            || trimmed.startsWith("http://10.0.2.2")
-            || trimmed.startsWith("http://localhost")
-            || trimmed.startsWith("http://127.0.0.1");
+        if (trimmed.isEmpty()) return false;
+        try {
+            URL parsed = new URL(trimmed);
+            String protocol = parsed.getProtocol();
+            String host = parsed.getHost();
+            if (protocol == null || host == null || host.trim().isEmpty()) {
+                return false;
+            }
+            String lowerHost = host.toLowerCase(Locale.ROOT);
+            if ("https".equalsIgnoreCase(protocol)) {
+                return true;
+            }
+            if ("http".equalsIgnoreCase(protocol)) {
+                // Exact loopback/emulator host match only (prevents http://localhost.attacker.com prefix bypass)
+                return "localhost".equals(lowerHost)
+                    || "127.0.0.1".equals(lowerHost)
+                    || "10.0.2.2".equals(lowerHost);
+            }
+            return false;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     public static boolean isTextOrHtmlContentType(String contentType) {
@@ -367,7 +387,7 @@ public final class ApkUpdaterValidator {
                         System.arraycopy(buffer, 0, magicBuf, magicFilled, copyLen);
                         magicFilled += copyLen;
                         if (magicFilled == magicBuf.length && !hasZipMagicHeader(magicBuf, magicFilled)) {
-                            String asciiPreview = buildSafeHeaderPreview(buffer, bytesRead);
+                            String asciiPreview = buildSafeHeaderPreview(magicBuf, magicFilled);
                             throw new UpdaterException(
                                 "invalid_content",
                                 "Download Error: Downloaded response is not an APK/ZIP binary (header mismatch: " + asciiPreview + ").",
@@ -379,6 +399,13 @@ public final class ApkUpdaterValidator {
                     out.write(buffer, 0, bytesRead);
                     digest.update(buffer, 0, bytesRead);
                     downloadedBytes += bytesRead;
+                    if (downloadedBytes > MAX_APK_SIZE_BYTES) {
+                        throw new UpdaterException(
+                            "size_limit",
+                            "Download Error: Update archive exceeds maximum permitted size (" + (MAX_APK_SIZE_BYTES / (1024 * 1024)) + " MB).",
+                            false
+                        );
+                    }
 
                     if (progressCallback != null) {
                         long now = System.currentTimeMillis();
@@ -637,7 +664,17 @@ public final class ApkUpdaterValidator {
             );
         }
 
-        if (installedFingerprints != null && !installedFingerprints.isEmpty()) {
+        boolean hasInstalled = installedFingerprints != null && !installedFingerprints.isEmpty();
+        boolean hasPinned = expectedPinnedFingerprint != null && !expectedPinnedFingerprint.trim().isEmpty();
+        if (!hasInstalled && !hasPinned) {
+            throw new UpdaterException(
+                "signature",
+                "Security Error: Unable to verify signing certificate trust anchor for downloaded APK.",
+                false
+            );
+        }
+
+        if (hasInstalled) {
             boolean matchesInstalled = false;
             for (String instFp : installedFingerprints) {
                 if (normalizedArchive.contains(normalizeFingerprint(instFp))) {

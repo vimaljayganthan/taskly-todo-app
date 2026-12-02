@@ -55,11 +55,15 @@ function toYmdString(dateInput) {
 }
 
 function parseYmd(ymdStr) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymdStr)) {
+  if (typeof ymdStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(ymdStr)) {
     throw new ValidationError(`Invalid YYYY-MM-DD date format: ${ymdStr}`);
   }
   const [y, m, d] = ymdStr.split('-').map(Number);
-  return new Date(y, m - 1, d);
+  const dt = new Date(y, m - 1, d);
+  if (dt.getFullYear() !== y || (dt.getMonth() + 1) !== m || dt.getDate() !== d) {
+    throw new ValidationError(`Invalid calendar date: ${ymdStr}`);
+  }
+  return dt;
 }
 
 function addDays(ymdStr, days) {
@@ -514,15 +518,39 @@ function calculateConsistency({ routines = [], completions = [], date = new Date
 // ==============================================================================
 
 function getHistoricalPerformance({ routines = [], completions = [], startDate, endDate, limit = 30 }) {
+  const numericLimit = Number(limit);
+  if (!Number.isFinite(numericLimit) || numericLimit < 1 || numericLimit > 366) {
+    throw new ValidationError('limit must be between 1 and 366 days');
+  }
   const endStr = endDate ? toYmdString(endDate) : toYmdString(new Date());
-  const startStr = startDate ? toYmdString(startDate) : addDays(endStr, -(Number(limit) - 1));
+  const startStr = startDate ? toYmdString(startDate) : addDays(endStr, -(Math.floor(numericLimit) - 1));
+
+  if (startStr > endStr) {
+    throw new ValidationError('startDate cannot be after endDate');
+  }
+  const spanDays = diffDays(endStr, startStr) + 1;
+  if (spanDays > 366) {
+    throw new ValidationError('Date range cannot exceed 366 days');
+  }
+
+  // Group completions by YYYY-MM-DD once (O(completions + days) instead of O(days * completions))
+  const completionsByDate = new Map();
+  for (const c of completions) {
+    try {
+      const key = toYmdString(c.date);
+      if (!completionsByDate.has(key)) completionsByDate.set(key, []);
+      completionsByDate.get(key).push(c);
+    } catch (_) {
+      // Skip malformed completion dates safely
+    }
+  }
 
   const days = [];
   let cur = startStr;
   while (cur <= endStr) {
     const dayStats = calculateDayStatistics({
       routines,
-      completions: completions.filter(c => toYmdString(c.date) === cur),
+      completions: completionsByDate.get(cur) || [],
       date: cur
     });
     days.push(dayStats);

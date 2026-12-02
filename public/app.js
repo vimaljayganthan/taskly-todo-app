@@ -9,11 +9,17 @@ function getApiBaseUrl() {
     return window.TASKLY_API_URL.replace(/\/+$/, '');
   }
   if (typeof window !== 'undefined') {
-    // 1. Check for runtime custom API override (useful for developer testing or custom staging)
+    // 1. Check for runtime custom API override (restricted to HTTPS or localhost to prevent token exfiltration)
     try {
       const customUrl = localStorage.getItem('taskly_custom_api_url') || localStorage.getItem('taskly_api_url');
       if (customUrl && typeof customUrl === 'string' && customUrl.trim()) {
-        return customUrl.trim().replace(/\/+$/, '');
+        const trimmedCustom = customUrl.trim().replace(/\/+$/, '');
+        const parsedCustom = new URL(trimmedCustom);
+        const isSafeProtocol = parsedCustom.protocol === 'https:' ||
+          (parsedCustom.protocol === 'http:' && (parsedCustom.hostname === 'localhost' || parsedCustom.hostname === '127.0.0.1' || parsedCustom.hostname === '10.0.2.2'));
+        if (isSafeProtocol) {
+          return trimmedCustom;
+        }
       }
     } catch (_) {}
 
@@ -74,8 +80,8 @@ const state = {
   carouselIndex: 0,
   activeTab: 'home', // 'home' | 'calendar' | 'add' | 'progress' | 'profile'
 
-  // Calendar State
-  calCurrentDate: new Date(),
+  // Calendar State (always anchor to day 1 so setMonth never rolls over on Jan 31 / Mar 31)
+  calCurrentDate: new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   selectedDateStr: toYmdString(new Date()),
   calendarViewMode: 'month', // 'month' (default dynamic heatmap grid) | 'strip'
   previousTab: null,
@@ -1181,6 +1187,16 @@ function syncAuthSession(session) {
   }
 
   saveUserPreferences();
+  // Reload user-scoped quick notes, notification history, and custom categories on session sync
+  if (typeof loadQuickNotesFromStorage === 'function') {
+    loadQuickNotesFromStorage();
+  }
+  if (typeof TasklyNotifications !== 'undefined' && typeof TasklyNotifications.loadHistory === 'function') {
+    TasklyNotifications.loadHistory();
+  }
+  if (typeof syncCustomCategoriesToDOM === 'function') {
+    syncCustomCategoriesToDOM();
+  }
   updatePreviewUI();
   renderProfile();
 
@@ -1209,7 +1225,12 @@ function syncAuthSignOut() {
   state.userToken = null;
   state.isPreviewSession = false;
   state.todos = [];
+  state.todosLoaded = false;
+  state.notifications = [];
+  state.unreadNotificationsCount = 0;
   state.user.id = null;
+  state.user.name = 'User';
+  state.user.age = null;
   state.user.email = '';
   state.user.onboarded = false;
   // NOTE: Device-level onboarding completion status persists across logout/sign-out
@@ -1221,6 +1242,7 @@ function syncAuthSignOut() {
   ];
   try {
     localStorage.removeItem('taskly_user_token');
+    localStorage.removeItem('taskly_user');
     localStorage.removeItem('taskly_active_flow');
     localStorage.removeItem('taskly_active_tab');
     localStorage.removeItem('taskly_quick_notes');
@@ -1228,6 +1250,9 @@ function syncAuthSignOut() {
       localStorage.removeItem(`taskly_quick_notes_${previousUserId}`);
     }
   } catch (_) {}
+  if (typeof TasklyNotifications !== 'undefined' && typeof TasklyNotifications.updateBadges === 'function') {
+    TasklyNotifications.updateBadges();
+  }
   if (typeof syncCustomCategoriesToDOM === 'function') {
     syncCustomCategoriesToDOM('Personal');
   }
@@ -2102,7 +2127,13 @@ if (typeof document !== 'undefined') {
     }
 
     if (typeof window !== 'undefined') {
-      window.addEventListener('resize', updateCalendarTimelineRope);
+      let resizeRafId = null;
+      window.addEventListener('resize', () => {
+        if (resizeRafId !== null) return;
+        resizeRafId = (typeof requestAnimationFrame === 'function')
+          ? requestAnimationFrame(() => { resizeRafId = null; updateCalendarTimelineRope(); })
+          : setTimeout(() => { resizeRafId = null; updateCalendarTimelineRope(); }, 16);
+      });
     }
 
     document.addEventListener('visibilitychange', () => {
@@ -2116,11 +2147,14 @@ if (typeof document !== 'undefined') {
   });
 }
 
+let __tasklySwRegistered = false;
 function registerServiceWorker() {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return;
   if (!('serviceWorker' in navigator)) return;
   // Strictly avoid registering service worker in native Capacitor (Android/iOS) apps
   if (isNativeApp()) return;
+  if (__tasklySwRegistered && !(typeof module !== 'undefined' && module.exports && process?.env?.NODE_ENV === 'test')) return;
+  __tasklySwRegistered = true;
 
   // Guarded one-time reload on controllerchange when new service worker takes control
   let refreshing = false;
@@ -4537,16 +4571,10 @@ const TasklyNotifications = {
     }
 
     if (actionId === 'COMPLETE_TASK' && taskId) {
-      await handleToggleComplete(taskId);
-      this.notifyImmediate({
-        title: 'Taskly · Task Completed',
-        headline: 'Task completed! 🎉',
-        description: 'Great job staying productive!',
-        type: 'task_completed',
-        largeIcon: 'notif_cat_created',
-        sourceId: taskId,
-        sourceType: 'task'
-      });
+      const task = (state.todos || []).find(t => String(t.id) === String(taskId));
+      if (task && !task.completed) {
+        await handleToggleComplete(task.id);
+      }
       return;
     }
 
@@ -4575,6 +4603,9 @@ const TasklyNotifications = {
         await this.cancelQuickNoteReminder(noteId);
         const snoozeDate = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
         note.reminderDate = snoozeDate.toISOString();
+        if (typeof formatDateTimeFriendly === 'function') {
+          note.reminderTimeStr = formatDateTimeFriendly(snoozeDate);
+        }
         saveQuickNotesToStorage();
         renderQuickNotes();
         await this.scheduleQuickNoteReminder(note, snoozeDate);
@@ -5057,8 +5088,8 @@ function openQuickReminderPicker(noteId) {
   if (targetIdInput) targetIdInput.value = noteId;
 
   const now = new Date();
-  if (dateInput) dateInput.value = toYmdString(now);
   const nextHour = new Date(now.getTime() + 60 * 60 * 1000);
+  if (dateInput) dateInput.value = toYmdString(nextHour);
   const hh = String(nextHour.getHours()).padStart(2, '0');
   const mm = String(nextHour.getMinutes()).padStart(2, '0');
   if (timeInput) timeInput.value = `${hh}:${mm}`;
@@ -5527,6 +5558,10 @@ function updateCarouselSlide(idx) {
 // ==========================================================================
 // API Operations (User-Scoped & Authenticated)
 // ==========================================================================
+let __todosFetchSeq = 0;
+const __inFlightToggleTasks = new Set();
+const __inFlightDeleteTasks = new Set();
+
 async function fetchTodos() {
   if (isLocalPreview() && state.isPreviewSession) {
     initPreviewData();
@@ -5538,6 +5573,8 @@ async function fetchTodos() {
     renderAll();
     return;
   }
+  const fetchSeq = ++__todosFetchSeq;
+  const reqUserId = state.user?.id || null;
   try {
     let rawTodos = null;
 
@@ -5590,6 +5627,11 @@ async function fetchTodos() {
       }
       if (!res.ok) throw new Error('Failed to load tasks');
       rawTodos = await res.json();
+    }
+
+    // Discard stale out-of-order responses or responses after sign-out / account switch
+    if (fetchSeq !== __todosFetchSeq || !state.userToken || (reqUserId && state.user?.id && state.user.id !== reqUserId)) {
+      return;
     }
 
     state.todos = Array.isArray(rawTodos) ? rawTodos.map(t => {
@@ -5873,13 +5915,32 @@ async function handleAddTask(e) {
 
 async function handleToggleComplete(id) {
   if (!state.userToken && !(isLocalPreview() && state.isPreviewSession)) return;
+  if (__inFlightToggleTasks.has(id)) return;
   const task = state.todos.find(t => t.id === id);
   if (!task) return;
 
+  __inFlightToggleTasks.add(id);
   const prevStatus = task.completed;
+  const prevUpdatedAt = task.updatedAt;
+  const prevCompletedAt = task.completedAt;
   const nextStatus = !prevStatus;
+  const nowIso = new Date().toISOString();
   task.completed = nextStatus;
+  task.updatedAt = nowIso;
+  task.completedAt = nextStatus ? nowIso : null;
   renderAll();
+
+  const restoreOnFailure = () => {
+    task.completed = prevStatus;
+    task.updatedAt = prevUpdatedAt;
+    task.completedAt = prevCompletedAt;
+    if (prevStatus) {
+      TasklyNotifications.cancelTaskReminders(id);
+    } else if (task.reminder === true) {
+      TasklyNotifications.scheduleTaskDeadlines(task);
+    }
+    renderAll();
+  };
 
   if (nextStatus) {
     TasklyNotifications.cancelTaskReminders(id);
@@ -5902,6 +5963,7 @@ async function handleToggleComplete(id) {
   };
 
   if ((isLocalPreview() && state.isPreviewSession) || !state.userToken) {
+    __inFlightToggleTasks.delete(id);
     triggerCompletionNotification();
     return;
   }
@@ -5911,7 +5973,7 @@ async function handleToggleComplete(id) {
       try {
         const { error: sbErr } = await supabaseClient
           .from('todos')
-          .update({ completed: nextStatus, updated_at: new Date().toISOString() })
+          .update({ completed: nextStatus, updated_at: nowIso })
           .eq('id', id)
           .eq('user_id', state.user.id);
         if (!sbErr) {
@@ -5941,16 +6003,16 @@ async function handleToggleComplete(id) {
     if (res.ok) {
       triggerCompletionNotification();
     } else {
-      task.completed = prevStatus;
-      renderAll();
+      restoreOnFailure();
     }
   } catch (err) {
     const isInvalidUrlInNode = (err.code === 'ERR_INVALID_URL' || (typeof err.message === 'string' && err.message.includes('Failed to parse URL')));
     if (!isInvalidUrlInNode) {
       console.warn('Update completion warning:', err);
-      task.completed = prevStatus;
-      renderAll();
+      restoreOnFailure();
     }
+  } finally {
+    __inFlightToggleTasks.delete(id);
   }
 }
 
@@ -5959,13 +6021,26 @@ async function handleDeleteTask(event, id) {
     event.stopPropagation();
   }
   if (!state.userToken && !(isLocalPreview() && state.isPreviewSession)) return;
-  const taskToDelete = state.todos.find(t => t.id === id);
+  if (__inFlightDeleteTasks.has(id)) return;
+  const taskIndex = state.todos.findIndex(t => t.id === id);
+  const taskToDelete = taskIndex !== -1 ? state.todos[taskIndex] : null;
   const taskTitle = taskToDelete ? taskToDelete.title : 'Task';
+  __inFlightDeleteTasks.add(id);
   TasklyNotifications.cancelTaskReminders(id);
 
-  const rollbackTodos = [...state.todos];
   state.todos = state.todos.filter(t => t.id !== id);
   renderAll();
+
+  const restoreDeletedTask = () => {
+    if (taskToDelete && !state.todos.some(t => t.id === id)) {
+      const insertIdx = Math.min(Math.max(taskIndex, 0), state.todos.length);
+      state.todos.splice(insertIdx, 0, taskToDelete);
+      if (taskToDelete.reminder === true && !taskToDelete.completed) {
+        TasklyNotifications.scheduleTaskDeadlines(taskToDelete);
+      }
+      renderAll();
+    }
+  };
 
   const triggerDeleteNotification = () => {
     const opSuccessAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -5982,6 +6057,7 @@ async function handleDeleteTask(event, id) {
   };
 
   if ((isLocalPreview() && state.isPreviewSession) || !state.userToken) {
+    __inFlightDeleteTasks.delete(id);
     triggerDeleteNotification();
     return;
   }
@@ -6019,16 +6095,16 @@ async function handleDeleteTask(event, id) {
     if (res.ok) {
       triggerDeleteNotification();
     } else {
-      state.todos = rollbackTodos;
-      renderAll();
+      restoreDeletedTask();
     }
   } catch (err) {
     const isInvalidUrlInNode = (err.code === 'ERR_INVALID_URL' || (typeof err.message === 'string' && err.message.includes('Failed to parse URL')));
     if (!isInvalidUrlInNode) {
       console.warn('Delete task warning:', err);
-      state.todos = rollbackTodos;
-      renderAll();
+      restoreDeletedTask();
     }
+  } finally {
+    __inFlightDeleteTasks.delete(id);
   }
 }
 
@@ -6406,10 +6482,11 @@ function renderTaskItemHtml(t) {
     t.priority === 'High' ? 'badge-high' :
     t.priority === 'Low' ? 'badge-low' : 'badge-medium'
   );
-  const badgeLabel = t.completed ? 'Done' : (t.priority || 'Medium');
-  const dueLabel = formatDateFriendly(t.dueDate);
-  const timeLabel = t.time ? ` • ${t.time}` : '';
+  const badgeLabel = escapeHtml(t.completed ? 'Done' : (t.priority || 'Medium'));
+  const dueLabel = escapeHtml(formatDateFriendly(t.dueDate));
+  const timeLabel = t.time ? ` • ${escapeHtml(t.time)}` : '';
   const descHtml = t.description ? `<div class="task-desc">${escapeHtml(t.description)}</div>` : '';
+  const safeId = escapeHtml(t.id);
 
   const cat = t.category || 'Work';
   let catClass = 'cat-badge cat-general';
@@ -6439,9 +6516,9 @@ function renderTaskItemHtml(t) {
   }
 
   return `
-    <div class="task-item ${pastelClass} ${isChecked ? 'completed' : ''}" data-id="${t.id}" data-task-id="${t.id}">
+    <div class="task-item ${pastelClass} ${isChecked ? 'completed' : ''}" data-id="${safeId}" data-task-id="${safeId}">
       <div class="task-item-left">
-        <button type="button" class="custom-checkbox ${isChecked ? 'checked' : ''}" onclick="handleToggleComplete('${t.id}')" aria-label="Toggle task completed">
+        <button type="button" class="custom-checkbox ${isChecked ? 'checked' : ''}" onclick="handleToggleComplete('${safeId}')" aria-label="Toggle task completed">
           ${isChecked ? '✓' : ''}
         </button>
         <div class="task-info">
@@ -6452,13 +6529,13 @@ function renderTaskItemHtml(t) {
       </div>
       <div class="task-item-right">
         <span class="badge-pill ${priorityClass}">${badgeLabel}</span>
-        <button type="button" class="btn-task-edit" onclick="handleOpenEditTaskModal(event, '${t.id}')" title="Edit Task" aria-label="Edit Task">
+        <button type="button" class="btn-task-edit" onclick="handleOpenEditTaskModal(event, '${safeId}')" title="Edit Task" aria-label="Edit Task">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 20h9"></path>
             <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
           </svg>
         </button>
-        <button type="button" class="btn-task-delete" onclick="handleDeleteTask(event, '${t.id}')" title="Delete Task" aria-label="Delete Task">
+        <button type="button" class="btn-task-delete" onclick="handleDeleteTask(event, '${safeId}')" title="Delete Task" aria-label="Delete Task">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="3 6 5 6 21 6"></polyline>
             <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
@@ -6898,23 +6975,24 @@ function deleteCustomCategory(name) {
 
   // Reassign any tasks currently having this category to 'Personal'
   if (Array.isArray(state.todos)) {
-    let remapped = false;
+    const remappedIds = [];
     state.todos.forEach(t => {
       if (t && t.category && t.category.trim().toLowerCase() === trimmed.toLowerCase()) {
         t.category = 'Personal';
-        remapped = true;
+        if (t.id) remappedIds.push(t.id);
       }
     });
-    if (remapped) {
+    if (remappedIds.length > 0) {
       if (typeof saveTodosLocally === 'function') {
         saveTodosLocally();
       }
       if (supabaseClient && typeof supabaseClient.from === 'function' && state.user && state.user.id) {
         try {
+          const escapedLikeCategory = trimmed.replace(/([%_\\])/g, '\\$1');
           supabaseClient.from('todos')
             .update({ category: 'Personal' })
             .eq('user_id', state.user.id)
-            .ilike('category', trimmed)
+            .ilike('category', escapedLikeCategory)
             .then(() => {}, (e) => console.warn('Supabase category reassign error:', e));
         } catch (e) {
           console.warn('Supabase category reassign error:', e);
@@ -7024,12 +7102,16 @@ if (typeof window !== 'undefined') {
 
 function renderCalendarTimelineItemHtml(t) {
   const isChecked = Boolean(t.completed);
-  const timeDisplay = t.time ? escapeHtml(t.time) : 'All Day';
+  const rawTimeDisplay = t.time ? String(t.time) : 'All Day';
   let shortTime = 'All Day';
   if (t.time) {
-    const timeMatch = t.time.match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i);
-    shortTime = timeMatch ? timeMatch[1] : t.time;
+    const timeMatch = String(t.time).match(/(\d{1,2}(?::\d{2})?\s*(?:am|pm)?)/i);
+    shortTime = timeMatch ? timeMatch[1] : String(t.time);
   }
+  const safeTaskId = escapeHtml(t.id);
+  const safePriorityKey = ['high', 'medium', 'low'].includes(String(t.priority || 'medium').toLowerCase())
+    ? String(t.priority || 'medium').toLowerCase()
+    : 'medium';
   
   // Category configuration (Independent of Calendar Date-Cell Workload)
   const catConfig = getTaskCategoryConfig(t.category);
@@ -7041,9 +7123,9 @@ function renderCalendarTimelineItemHtml(t) {
   const nodeIcon = getTimelineCategoryIcon(t);
 
   return `
-    <div class="timeline-event-row cal-timeline-item ${isChecked ? 'completed' : ''}" data-id="${t.id}" data-task-id="${t.id}" data-category="${catConfig.name}">
+    <div class="timeline-event-row cal-timeline-item ${isChecked ? 'completed' : ''}" data-id="${safeTaskId}" data-task-id="${safeTaskId}" data-category="${escapeHtml(catConfig.name)}">
       <div class="timeline-time-col">
-        <span class="timeline-time-text timeline-time-label">${shortTime}</span>
+        <span class="timeline-time-text timeline-time-label">${escapeHtml(shortTime)}</span>
       </div>
       <div class="timeline-spine-col">
         <div class="timeline-marker-dot ${isChecked ? 'checked' : ''}" style="background: ${dotColor};"></div>
@@ -7055,19 +7137,19 @@ function renderCalendarTimelineItemHtml(t) {
           </div>
           <div class="tl-text-box timeline-content">
             <div class="tl-title timeline-title" style="${isChecked ? 'color: #065F46;' : ''}">${escapeHtml(t.title)}</div>
-            <div class="tl-sub timeline-sub" style="${isChecked ? 'color: #047857;' : ''}">${escapeHtml(t.description || timeDisplay)}</div>
+            <div class="tl-sub timeline-sub" style="${isChecked ? 'color: #047857;' : ''}">${escapeHtml(t.description || rawTimeDisplay)}</div>
             <div class="tl-badge-row">
-              <span class="priority-badge-pill p-${(t.priority || 'medium').toLowerCase()}">${escapeHtml(t.priority || 'Medium')}</span>
+              <span class="priority-badge-pill p-${safePriorityKey}">${escapeHtml(t.priority || 'Medium')}</span>
               <span class="tl-category-tag cat-badge-${catConfig.key}" style="background-color: ${catConfig.hex} !important; color: ${catConfig.badgeText} !important; font-weight: 700;">${escapeHtml(catConfig.name)}</span>
             </div>
           </div>
         </div>
         <div class="tl-status-col">
           <span class="tl-percent" style="${isChecked ? 'color: #047857;' : ''}">${pct}</span>
-          <button type="button" class="tl-check-round timeline-status-btn ${isChecked ? 'checked' : ''}" onclick="handleToggleComplete('${t.id}')" aria-label="Toggle task completed">
+          <button type="button" class="tl-check-round timeline-status-btn ${isChecked ? 'checked' : ''}" onclick="handleToggleComplete('${safeTaskId}')" aria-label="Toggle task completed">
             ${isChecked ? '✓' : ''}
           </button>
-          <button type="button" class="btn-task-edit" onclick="handleOpenEditTaskModal(event, '${t.id}')" title="Edit Task" aria-label="Edit Task" style="margin-top: 4px;">
+          <button type="button" class="btn-task-edit" onclick="handleOpenEditTaskModal(event, '${safeTaskId}')" title="Edit Task" aria-label="Edit Task" style="margin-top: 4px;">
             <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M12 20h9"></path>
               <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"></path>
@@ -7357,7 +7439,12 @@ function selectCalendarDate(dateStr) {
 
 function changeCalendarMonth(offset) {
   if (state.calendarViewMode === 'month') {
-    state.calCurrentDate.setMonth(state.calCurrentDate.getMonth() + offset);
+    // Construct on day 1 so Jan 31 + 1 never rolls over to March 3
+    state.calCurrentDate = new Date(
+      state.calCurrentDate.getFullYear(),
+      state.calCurrentDate.getMonth() + offset,
+      1
+    );
     const y = state.calCurrentDate.getFullYear();
     const m = String(state.calCurrentDate.getMonth() + 1).padStart(2, '0');
     state.selectedDateStr = `${y}-${m}-01`;
@@ -8302,11 +8389,11 @@ const TasklyUpdateManager = {
     localFallbackUrl: '/version-manifest.json',
     previewManifestUrl: '/preview-manifest.json',
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
-    fallbackVersionName: '2.8.1',
-    fallbackVersionCode: 220,
-    webVersionName: '2.8.1',
-    webVersionCode: 220,
-    webDisplayBuild: '22',
+    fallbackVersionName: '2.8.2',
+    fallbackVersionCode: 230,
+    webVersionName: '2.8.2',
+    webVersionCode: 230,
+    webDisplayBuild: '23',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     expectedPackageName: 'com.taskly.app',
@@ -8316,11 +8403,11 @@ const TasklyUpdateManager = {
   },
 
   state: {
-    installedVersionName: '2.8.1',
-    installedVersionCode: 220,
-    webVersionName: '2.8.1',
-    webVersionCode: 220,
-    webDisplayBuild: '22',
+    installedVersionName: '2.8.2',
+    installedVersionCode: 230,
+    webVersionName: '2.8.2',
+    webVersionCode: 230,
+    webDisplayBuild: '23',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     isNative: false,
@@ -8845,6 +8932,41 @@ const TasklyUpdateManager = {
     ]
   },
 
+  // Locally bundled clean Build 23 release entry
+  build23Release: {
+    version: '2.8.2',
+    versionName: '2.8.2',
+    versionCode: 230,
+    displayBuild: '23',
+    buildLabel: 'Build 23',
+    releaseDate: '2026-12-02',
+    title: 'Taskly v2.8.2 — Release History Selector & Profile Reliability Fix',
+    releaseNotes: 'Fixed a critical Android WebView bug where tapping the Release Version selector opened a full-screen splash image dialog instead of the release list, plus profile UI polish and platform reliability hardening.',
+    summary: 'Fixed a critical Android WebView bug where tapping the Release Version selector opened a full-screen splash image dialog instead of the release list, plus profile UI polish and platform reliability hardening.',
+    features: [
+      'Clean, scrollable release version selector dialog inside What\'s New across all Android devices and themes.'
+    ],
+    improvements: [
+      'Reorganized the Profile menu into logical sections with refined visual hierarchy and a cleaner single desktop notification bell.',
+      'Added matching light and dark color-scheme styling and option contrast for the release version selector.'
+    ],
+    performance: [
+      'Eliminated native theme drawable leakage into Android WebView AlertDialogs and hardened startup and storage reliability.'
+    ],
+    fixes: [
+      'Removed the legacy view-level splash drawable from AppTheme.NoActionBarLaunch and switched MainActivity onto AppTheme.NoActionBar before UI inflation so WebView select dialogs never stretch into a full-screen ivory logo overlay.',
+      'Added a dedicated AppTheme.AlertDialog style to isolate WebView popups across Android 12+ and legacy devices.'
+    ],
+    security: [
+      'Hardened server validation, Smart Lists user ownership handling, and regression test coverage.'
+    ],
+    highlights: [
+      'Fixed Android Release Version selector opening a full-screen Taskly splash overlay.',
+      'Smoothly browse all historical releases from Build 23 back to Build 1.',
+      'Polished Profile menu organization and multi-theme selector contrast.'
+    ]
+  },
+
   // Locally bundled clean Build 22 release entry
   build22Release: {
     version: '2.8.1',
@@ -8885,6 +9007,7 @@ const TasklyUpdateManager = {
       return String(rel.webDisplayBuild || rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, ''));
     }
     const num = parseInt(code, 10);
+    if (num === 230) return '23';
     if (num === 220) return '22';
     if (num === 210) return '21';
     if (num === 200) return '20';
@@ -9502,6 +9625,12 @@ const TasklyUpdateManager = {
       const exists = list.some(r => parseInt(r.versionCode, 10) === 220);
       if (!exists) {
         list = [this.build22Release, ...list];
+      }
+    }
+    if (installedCode >= 230 && this.build23Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 230);
+      if (!exists) {
+        list = [this.build23Release, ...list];
       }
     }
 
@@ -11122,6 +11251,16 @@ const SmartListsManager = {
     this.state.completions = {};
     this.state.reports = [];
     this.state.deletedReportDates = [];
+    this.state.tomorrowRoutines = [];
+    this.state.tomorrowDate = null;
+    this.state.tomorrowError = null;
+    this.state.settings = {
+      dailySummaryEnabled: true,
+      dailySummaryTime: '22:00',
+      timezone: 'UTC',
+      streakThreshold: 80,
+      streakResetAt: null
+    };
     this.state.streaks = { currentStreak: 0, longestStreak: 0, qualifyingDaysCount: 0 };
     this.state.consistency = {
       weekly: { totalDays: 0, qualifyingDays: 0, percentage: 0 },
@@ -11708,13 +11847,14 @@ const SmartListsManager = {
       ? (options.cancellationReason || null) 
       : null;
 
-    // Optimistic local update
+    // Optimistic local update (preserve day-specific titleOverride if present)
     this.state.completions[key] = {
       status,
       completed: status === 'completed',
       carriedForward: current.carriedForward,
       postponedToDate,
-      cancellationReason
+      cancellationReason,
+      ...(current.titleOverride ? { titleOverride: current.titleOverride } : {})
     };
 
     // If postponed, also schedule occurrence on postponedToDate
@@ -14470,7 +14610,7 @@ const SmartListsManager = {
         report.completedRoutines.forEach(title => {
           const li = document.createElement('li');
           li.className = 'paper-list-item item-completed';
-          li.innerHTML = `<span class="paper-check">✓</span> <span class="paper-routine-title">${title}</span>`;
+          li.innerHTML = `<span class="paper-check">✓</span> <span class="paper-routine-title">${escapeHtml(title)}</span>`;
           compList.appendChild(li);
         });
       } else {
@@ -14489,7 +14629,7 @@ const SmartListsManager = {
         report.incompleteRoutines.forEach(title => {
           const li = document.createElement('li');
           li.className = 'paper-list-item item-incomplete';
-          li.innerHTML = `<span class="paper-bullet">○</span> <span class="paper-routine-title">${title}</span>`;
+          li.innerHTML = `<span class="paper-bullet">○</span> <span class="paper-routine-title">${escapeHtml(title)}</span>`;
           incompList.appendChild(li);
         });
       } else if (report.totalRoutines === 0) {
@@ -15873,12 +16013,53 @@ function setupEventListeners() {
     });
   }
 
-  // Keyboard Escape dismissal
+  // Unified top-most active modal dismissal (shared by Keyboard Escape & Android hardware back button)
+  const dismissTopActiveModal = () => {
+    const modalHandlers = [
+      { id: 'modal-logout-confirm', close: () => typeof closeLogoutModal === 'function' ? closeLogoutModal() : null },
+      { id: 'modal-delete-category-confirm', close: () => typeof closeDeleteCategoryModal === 'function' ? closeDeleteCategoryModal() : null },
+      { id: 'modal-smart-reset-streak-confirm', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeResetStreakModal ? SmartListsManager.closeResetStreakModal() : null },
+      { id: 'modal-smart-remove-tomorrow-confirm', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeRemoveTomorrowModal ? SmartListsManager.closeRemoveTomorrowModal() : null },
+      { id: 'modal-smart-delete-confirm', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeDeleteConfirm ? SmartListsManager.closeDeleteConfirm() : null },
+      { id: 'modal-smart-status-picker', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeStatusPicker ? SmartListsManager.closeStatusPicker() : null },
+      { id: 'modal-smart-routine', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeRoutineModal ? SmartListsManager.closeRoutineModal() : null },
+      { id: 'modal-smart-edit-tomorrow', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeEditTomorrowModal ? SmartListsManager.closeEditTomorrowModal() : null },
+      { id: 'modal-smart-summary', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeSummaryModal ? SmartListsManager.closeSummaryModal() : null },
+      { id: 'modal-smart-history', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeHistoryModal ? SmartListsManager.closeHistoryModal() : null },
+      { id: 'modal-smart-settings', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeSettingsModal ? SmartListsManager.closeSettingsModal() : null },
+      { id: 'modal-change-password', close: () => typeof closeChangePasswordModal === 'function' ? closeChangePasswordModal() : null },
+      { id: 'modal-notification-settings', close: () => typeof TasklyNotifications !== 'undefined' && TasklyNotifications.closeSettingsModal ? TasklyNotifications.closeSettingsModal() : null },
+      { id: 'modal-notifications', close: () => typeof TasklyNotifications !== 'undefined' && TasklyNotifications.closeModal ? TasklyNotifications.closeModal() : null },
+      { id: 'modal-custom-category', close: () => typeof closeCustomCategoryModal === 'function' ? closeCustomCategoryModal() : null },
+      { id: 'modal-quick-reminder-picker', close: () => typeof closeQuickReminderPicker === 'function' ? closeQuickReminderPicker() : null },
+      { id: 'modal-quick-reminder-prompt', close: () => typeof closeQuickReminderPromptModal === 'function' ? closeQuickReminderPromptModal() : null },
+      { id: 'modal-edit-quick-note', close: () => typeof closeEditQuickNoteModal === 'function' ? closeEditQuickNoteModal() : null },
+      { id: 'modal-edit-task', close: () => typeof closeEditTaskModal === 'function' ? closeEditTaskModal() : null },
+      { id: 'modal-edit-profile', close: () => typeof closeEditProfileModal === 'function' ? closeEditProfileModal() : null },
+      { id: 'modal-whats-new', close: () => typeof TasklyUpdateManager !== 'undefined' && TasklyUpdateManager.closeWhatsNew ? TasklyUpdateManager.closeWhatsNew() : null },
+      { id: 'modal-update-announcement', close: () => typeof TasklyUpdateManager !== 'undefined' && TasklyUpdateManager.closeUpdateAnnouncement ? TasklyUpdateManager.closeUpdateAnnouncement() : null },
+      { id: 'modal-version', close: () => typeof TasklyUpdateManager !== 'undefined' && TasklyUpdateManager.closeModal ? TasklyUpdateManager.closeModal() : null },
+      { id: 'modal-support-info', close: () => typeof closeSupportInfoModal === 'function' ? closeSupportInfoModal() : null },
+      { id: 'modal-faq', close: () => { const m = document.getElementById('modal-faq'); if (m) m.classList.remove('active'); } },
+      { id: 'modal-about', close: () => { const m = document.getElementById('modal-about'); if (m) m.classList.remove('active'); } },
+      { id: 'modal-theme', close: () => { const m = document.getElementById('modal-theme'); if (m) m.classList.remove('active'); } }
+    ];
+
+    for (const item of modalHandlers) {
+      const el = document.getElementById(item.id);
+      if (el && el.classList.contains('active')) {
+        try { item.close(); } catch (_) {}
+        el.classList.remove('active');
+        return true;
+      }
+    }
+    return false;
+  };
+
+  // Keyboard Escape dismissal for all modals
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (modalSupportInfo && modalSupportInfo.classList.contains('active')) {
-        closeSupportInfoModal();
-      }
+      dismissTopActiveModal();
     }
   });
 
@@ -15887,34 +16068,8 @@ function setupEventListeners() {
     try {
       window.Capacitor.Plugins.App.addListener('backButton', () => {
         // 1. Dismiss active modals in hierarchical order
-        const modalHandlers = [
-          { id: 'modal-logout-confirm', close: () => typeof closeLogoutModal === 'function' ? closeLogoutModal() : null },
-          { id: 'modal-delete-category-confirm', close: () => typeof closeDeleteCategoryModal === 'function' ? closeDeleteCategoryModal() : null },
-          { id: 'modal-change-password', close: () => typeof closeChangePasswordModal === 'function' ? closeChangePasswordModal() : null },
-          { id: 'modal-smart-delete-confirm', close: () => typeof SmartListsManager !== 'undefined' ? SmartListsManager.closeDeleteConfirm() : null },
-          { id: 'modal-smart-status-picker', close: () => typeof SmartListsManager !== 'undefined' ? SmartListsManager.closeStatusPicker() : null },
-          { id: 'modal-smart-routine', close: () => typeof SmartListsManager !== 'undefined' ? SmartListsManager.closeRoutineModal() : null },
-          { id: 'modal-smart-edit-tomorrow', close: () => typeof SmartListsManager !== 'undefined' ? SmartListsManager.closeEditTomorrowModal() : null },
-          { id: 'modal-smart-remove-tomorrow', close: () => typeof SmartListsManager !== 'undefined' ? SmartListsManager.closeRemoveTomorrowModal() : null },
-          { id: 'modal-smart-daily-summary', close: () => typeof SmartListsManager !== 'undefined' ? SmartListsManager.closeSummaryModal() : null },
-          { id: 'modal-smart-settings', close: () => typeof SmartListsManager !== 'undefined' ? SmartListsManager.closeSettingsModal() : null },
-          { id: 'modal-notification-settings', close: () => typeof TasklyNotifications !== 'undefined' ? TasklyNotifications.closeSettingsModal() : null },
-          { id: 'modal-custom-category', close: () => typeof closeCustomCategoryModal === 'function' ? closeCustomCategoryModal() : null },
-          { id: 'modal-quick-reminder-prompt', close: () => typeof closeQuickReminderPromptModal === 'function' ? closeQuickReminderPromptModal() : null },
-          { id: 'modal-edit-task', close: () => typeof closeEditTaskModal === 'function' ? closeEditTaskModal() : null },
-          { id: 'modal-whats-new', close: () => typeof TasklyUpdateManager !== 'undefined' ? TasklyUpdateManager.closeWhatsNewModal() : null },
-          { id: 'modal-version', close: () => typeof TasklyUpdateManager !== 'undefined' ? TasklyUpdateManager.closeModal() : null },
-          { id: 'modal-support-info', close: () => typeof closeSupportInfoModal === 'function' ? closeSupportInfoModal() : null },
-          { id: 'modal-select-theme', close: () => { const m = document.getElementById('modal-select-theme'); if (m) m.classList.remove('active'); } }
-        ];
-
-        for (const item of modalHandlers) {
-          const el = document.getElementById(item.id);
-          if (el && el.classList.contains('active')) {
-            item.close();
-            el.classList.remove('active');
-            return;
-          }
+        if (dismissTopActiveModal()) {
+          return;
         }
 
         // 2. If no modal is active and user is on a secondary tab, navigate to Home
@@ -16656,10 +16811,10 @@ async function handleConfirmLogout() {
   }
 }
 
-// Utility: Escape HTML
+// Utility: Escape HTML safely for strings, numbers, and nullish values
 function escapeHtml(str) {
-  if (!str) return '';
-  return str
+  if (str === null || str === undefined) return '';
+  return String(str)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

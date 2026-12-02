@@ -55,23 +55,25 @@ describe('Taskly Notification Settings & 10 Custom Sounds Test Suite', () => {
       assert.strictEqual(labelMatch[1].trim(), 'Notification Settings', 'Menu item label must be "Notification Settings"');
     });
 
-    test('Notifications is at exact position 6 in the Profile menu list', () => {
+    test('Profile menu items appear in the exact refined grouped order with Notification Settings at position 4', () => {
       const menuListMatch = INDEX_HTML.match(/<div class="profile-menu-list">([\s\S]*?)<\/div>\s*<!-- Bottom Log Out/);
       assert.ok(menuListMatch, 'Expected profile-menu-list in index.html');
 
       const menuListHtml = menuListMatch[1];
-      const buttonMatches = [...menuListHtml.matchAll(/<button[^>]*class="profile-menu-item"[^>]*id="([^"]+)"/g)];
+      const buttonMatches = [...menuListHtml.matchAll(/<button[^>]*class="profile-menu-item[^"]*"[^>]*id="([^"]+)"/g)];
       const menuIds = buttonMatches.map(m => m[1]);
 
+      assert.strictEqual(menuIds.length, 10, 'Expected all 10 profile menu items');
       assert.strictEqual(menuIds[0], 'menu-track-tasks', 'Position 1 must be Track Tasks');
       assert.strictEqual(menuIds[1], 'menu-appointments', 'Position 2 must be Appointments');
       assert.strictEqual(menuIds[2], 'menu-progress', 'Position 3 must be Progress');
-      assert.strictEqual(menuIds[3], 'menu-faq', 'Position 4 must be FAQs');
-      assert.strictEqual(menuIds[4], 'menu-change-password', 'Position 5 must be Change Password');
-      assert.strictEqual(menuIds[5], 'menu-notifications', 'Position 6 must be Notifications (NEW)');
-      assert.strictEqual(menuIds[6], 'btn-toggle-theme', 'Position 7 must be Theme');
+      assert.strictEqual(menuIds[3], 'menu-notifications', 'Position 4 must be Notification Settings');
+      assert.strictEqual(menuIds[4], 'btn-toggle-theme', 'Position 5 must be Theme');
+      assert.strictEqual(menuIds[5], 'menu-change-password', 'Position 6 must be Change Password');
+      assert.strictEqual(menuIds[6], 'menu-faq', 'Position 7 must be FAQs');
       assert.strictEqual(menuIds[7], 'menu-about', 'Position 8 must be About Taskly');
       assert.strictEqual(menuIds[8], 'menu-version', 'Position 9 must be Version');
+      assert.strictEqual(menuIds[9], 'menu-smart-lists', 'Position 10 must be Smart Lists');
     });
 
     test('Dedicated modal #modal-notification-settings exists with expected controls', () => {

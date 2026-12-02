@@ -17,6 +17,7 @@ const express = require('express');
 const crypto = require('crypto');
 const { initializeStorage, getStorage, getScopedStorage } = require('./storage/taskStore');
 const SmartListStore = require('./storage/smartListStore');
+const { getScopedSmartListStore } = SmartListStore;
 const HabitStreakService = require('./services/habitStreakService');
 const DailyReportScheduler = require('./services/dailyReportScheduler');
 
@@ -32,16 +33,63 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('X-XSS-Protection', '1; mode=block');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV)) {
+    res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  }
   next();
 });
 
-// CORS Middleware (Enables Capacitor mobile apps on iOS & Android to communicate with API)
+// Explicit CORS Origin Allowlist (Capacitor mobile apps, production domain, and local dev)
+function isAllowedCorsOrigin(origin) {
+  if (!origin || typeof origin !== 'string') return false;
+  const trimmed = origin.trim();
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+
+  // Capacitor & production origins
+  if (
+    trimmed === 'capacitor://localhost' ||
+    trimmed === 'ionic://localhost' ||
+    trimmed === 'https://localhost' ||
+    trimmed === 'http://localhost' ||
+    trimmed === 'https://taskly-todo-app-4z1c.vercel.app'
+  ) {
+    return true;
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    const canonical = typeof getCanonicalAppUrl === 'function' ? getCanonicalAppUrl() : null;
+    if (canonical && parsed.origin === new URL(canonical).origin) {
+      return true;
+    }
+    if (process.env.VERCEL_URL && parsed.hostname === process.env.VERCEL_URL) {
+      return true;
+    }
+    // Allow Vercel preview deployments belonging to the Taskly project
+    if (parsed.protocol === 'https:' && /^taskly-todo(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(parsed.hostname)) {
+      return true;
+    }
+    // Allow localhost / loopback ports in non-production environments
+    if (!isProd && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '::1')) {
+      return true;
+    }
+  } catch (_) {
+    return false;
+  }
+  return false;
+}
+
+// CORS Middleware (Enables Capacitor mobile apps on iOS & Android to communicate with API safely)
 app.use((req, res, next) => {
   const origin = req.headers.origin;
-  res.setHeader('Access-Control-Allow-Origin', origin || '*');
+  res.setHeader('Vary', 'Origin');
+  if (origin && isAllowedCorsOrigin(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PATCH, DELETE, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With, Idempotency-Key');
-  res.setHeader('Access-Control-Allow-Credentials', 'true');
 
   if (req.method === 'OPTIONS') {
     return res.status(204).end();
@@ -84,6 +132,24 @@ app.get(['/auth/confirmed', '/auth/confirmed.html'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'auth', 'confirmed.html'));
 });
 
+const APP_PKG_VERSION = (() => {
+  try {
+    return require('./package.json').version || '2.8.2';
+  } catch (_) {
+    return '2.8.2';
+  }
+})();
+
+function isValidYmdDate(value) {
+  if (typeof value !== 'string') return false;
+  const trimmed = value.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  const [y, m, d] = trimmed.split('-').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && (dt.getUTCMonth() + 1) === m && dt.getUTCDate() === d;
+}
+
 // ==========================================================================
 // Health Check Endpoints (Required for Google Cloud Run / Load Balancers)
 // ==========================================================================
@@ -91,7 +157,7 @@ app.get(['/', '/healthz', '/api/health'], (req, res) => {
   res.status(200).json({
     status: 'UP',
     service: 'taskly-backend',
-    version: '2.2.0',
+    version: APP_PKG_VERSION,
     timestamp: new Date().toISOString(),
     uptime: Math.floor(process.uptime()),
     environment: process.env.NODE_ENV || 'development'
@@ -190,8 +256,8 @@ function isLocalPreviewAllowed(req) {
     return false;
   }
 
-  // Condition 2: The application is running on localhost (not a deployed domain or mobile origin)
-  const rawHost = (req ? (req.headers['x-forwarded-host'] || req.headers.host || req.hostname || '') : '').toLowerCase();
+  // Condition 2: The application is running on localhost (do not trust spoofable x-forwarded-host)
+  const rawHost = (req ? (req.headers.host || req.hostname || '') : '').toLowerCase();
   const hostWithoutPort = rawHost.split(':')[0];
   const isLocalHost = hostWithoutPort === 'localhost' || hostWithoutPort === '127.0.0.1' || hostWithoutPort === '::1';
   if (!isLocalHost) {
@@ -215,8 +281,8 @@ app.isLocalPreviewAllowed = isLocalPreviewAllowed;
 app.get('/api/config', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   res.json({
-    supabaseUrl: process.env.SUPABASE_URL || '',
-    supabaseAnonKey: process.env.SUPABASE_ANON_KEY || '',
+    supabaseUrl: typeof process.env.SUPABASE_URL === 'string' ? process.env.SUPABASE_URL.trim() : '',
+    supabaseAnonKey: typeof process.env.SUPABASE_ANON_KEY === 'string' ? process.env.SUPABASE_ANON_KEY.trim() : '',
     appUrl: getCanonicalAppUrl(),
     previewModeAllowed: isLocalPreviewAllowed(req)
   });
@@ -226,6 +292,31 @@ app.get('/api/config', (req, res) => {
 // REST API Routes
 // ==========================================================================
 
+// Cached Supabase Auth client keyed by (url, anonKey) to avoid per-request client allocation
+let cachedAuthClientKey = null;
+let cachedAuthClient = null;
+function getSupabaseAuthClient(supabaseUrl, supabaseAnonKey) {
+  const cleanUrl = typeof supabaseUrl === 'string' ? supabaseUrl.trim() : supabaseUrl;
+  const cleanAnonKey = typeof supabaseAnonKey === 'string' ? supabaseAnonKey.trim() : supabaseAnonKey;
+  const cacheKey = `${cleanUrl}|${cleanAnonKey}`;
+  if (cachedAuthClient && cachedAuthClientKey === cacheKey) {
+    return cachedAuthClient;
+  }
+  const { createClient } = require('@supabase/supabase-js');
+  const fetchWithTimeout = (url, opts = {}) => {
+    if (!opts.signal && typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return fetch(url, { ...opts, signal: AbortSignal.timeout(8000) });
+    }
+    return fetch(url, opts);
+  };
+  cachedAuthClient = createClient(cleanUrl, cleanAnonKey, {
+    auth: { persistSession: false },
+    global: { fetch: fetchWithTimeout }
+  });
+  cachedAuthClientKey = cacheKey;
+  return cachedAuthClient;
+}
+
 // Storage Initialization Middleware (Guarantees database adapter is ready in serverless environments like Vercel)
 app.use('/api', async (req, res, next) => {
   try {
@@ -233,8 +324,9 @@ app.use('/api', async (req, res, next) => {
     next();
   } catch (err) {
     console.error('[Storage Error in Request]:', err.message);
+    const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
     res.status(500).json({
-      error: err.message || 'Database connection error'
+      error: isProd ? 'Database connection error' : (err.message || 'Database connection error')
     });
   }
 });
@@ -280,9 +372,17 @@ async function authenticateUser(req, res, next) {
     if (!isProduction) {
       const parts = token.split(':');
       if (parts.length >= 2 && parts[1]) {
+        let parsedEmail = 'dev@taskly.app';
+        if (parts[2]) {
+          try {
+            parsedEmail = decodeURIComponent(parts[2]);
+          } catch (_) {
+            return res.status(401).json({ error: 'Unauthorized: Malformed mock token email encoding' });
+          }
+        }
         req.user = {
           id: parts[1],
-          email: parts[2] ? decodeURIComponent(parts[2]) : 'dev@taskly.app',
+          email: parsedEmail,
           email_confirmed_at: new Date().toISOString()
         };
         req.userToken = token;
@@ -304,14 +404,10 @@ async function authenticateUser(req, res, next) {
 
   if (supabaseUrl && supabaseAnonKey) {
     try {
-      const { createClient } = require('@supabase/supabase-js');
-
       // Test client injection allowed ONLY in non-production environments
       const authClient = (!isProduction && req.app.locals && req.app.locals.mockAuthClient)
         ? req.app.locals.mockAuthClient
-        : createClient(supabaseUrl, supabaseAnonKey, {
-            auth: { persistSession: false }
-          });
+        : getSupabaseAuthClient(supabaseUrl, supabaseAnonKey);
 
       const { data, error } = await authClient.auth.getUser(token);
       const user = data ? data.user : null;
@@ -368,7 +464,8 @@ app.get('/api/todos', async (req, res, next) => {
 // POST /api/todos - Add a new todo scoped to authenticated user
 app.post('/api/todos', async (req, res, next) => {
   try {
-    const { title, dueDate, description, priority, category, time, reminder } = req.body;
+    const body = (req.body && typeof req.body === 'object') ? req.body : {};
+    const { title, dueDate, description, priority, category, time, reminder } = body;
     if (!title || typeof title !== 'string' || !title.trim()) {
       return res.status(400).json({ error: 'Title is required' });
     }
@@ -381,7 +478,7 @@ app.post('/api/todos', async (req, res, next) => {
     let parsedDueDate = null;
     if (dueDate && typeof dueDate === 'string' && dueDate.trim()) {
       const trimmedDate = dueDate.trim();
-      if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmedDate)) {
+      if (!isValidYmdDate(trimmedDate)) {
         return res.status(400).json({ error: 'Due date must be in YYYY-MM-DD format' });
       }
       parsedDueDate = trimmedDate;
@@ -408,7 +505,7 @@ app.post('/api/todos', async (req, res, next) => {
       user_id: req.user.id,
       title: trimmedTitle,
       dueDate: parsedDueDate,
-      time: typeof time === 'string' && time.trim() ? time.trim().slice(0, 30) : null,
+      time: typeof time === 'string' && time.trim() ? time.trim().slice(0, 20) : null,
       description: typeof description === 'string' ? description.trim().slice(0, 1000) : '',
       priority: parsedPriority,
       category: parsedCategory,
@@ -430,7 +527,8 @@ app.post('/api/todos', async (req, res, next) => {
 app.patch('/api/todos/:id', async (req, res, next) => {
   try {
     const { id } = req.params;
-    const { completed, title, dueDate, description, priority, category, time, reminder } = req.body;
+    const body = (req.body && typeof req.body === 'object') ? req.body : {};
+    const { completed, title, dueDate, description, priority, category, time, reminder } = body;
     const storage = getScopedStorage(req);
 
     const updateFields = {
@@ -455,7 +553,7 @@ app.patch('/api/todos/:id', async (req, res, next) => {
     if (dueDate !== undefined) {
       if (dueDate === null || dueDate === '') {
         updateFields.dueDate = null;
-      } else if (typeof dueDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dueDate.trim())) {
+      } else if (typeof dueDate === 'string' && isValidYmdDate(dueDate.trim())) {
         updateFields.dueDate = dueDate.trim();
       } else {
         return res.status(400).json({ error: 'Due date must be in YYYY-MM-DD format' });
@@ -484,7 +582,7 @@ app.patch('/api/todos/:id', async (req, res, next) => {
     }
 
     if (time !== undefined) {
-      updateFields.time = typeof time === 'string' && time.trim() ? time.trim().slice(0, 30) : null;
+      updateFields.time = typeof time === 'string' && time.trim() ? time.trim().slice(0, 20) : null;
     }
 
     if (typeof reminder === 'boolean') {
@@ -538,8 +636,9 @@ app.use('/api/smart-lists', authenticateUser);
 // Routines CRUD
 app.get('/api/smart-lists/routines', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const date = req.query.date;
-    const routines = await SmartListStore.getRoutines(req.user.id, date);
+    const routines = await smartStore.getRoutines(req.user.id, date);
     res.json(routines);
   } catch (err) {
     next(err);
@@ -548,7 +647,9 @@ app.get('/api/smart-lists/routines', async (req, res, next) => {
 
 app.post('/api/smart-lists/routines', async (req, res, next) => {
   try {
-    const { title, orderIndex } = req.body;
+    const smartStore = getScopedSmartListStore(req);
+    const body = (req.body && typeof req.body === 'object') ? req.body : {};
+    const { title, orderIndex } = body;
     if (!title || typeof title !== 'string' || !title.trim()) {
       return res.status(400).json({ error: 'Routine title is required' });
     }
@@ -556,38 +657,56 @@ app.post('/api/smart-lists/routines', async (req, res, next) => {
     if (trimmed.length > 150) {
       return res.status(400).json({ error: 'Routine title must not exceed 150 characters' });
     }
-    const existing = await SmartListStore.getRoutines(req.user.id);
+    const existing = await smartStore.getRoutines(req.user.id);
     if (existing.some(r => r.title.toLowerCase() === trimmed.toLowerCase())) {
       return res.status(409).json({ error: 'A routine with this name already exists' });
     }
-    const routine = await SmartListStore.addRoutine(req.user.id, { title: trimmed, orderIndex });
+    const routine = await smartStore.addRoutine(req.user.id, { title: trimmed, orderIndex });
     res.status(201).json(routine);
   } catch (err) {
+    if (err.statusCode === 409) return res.status(409).json({ error: err.message });
+    if (err.statusCode === 400) return res.status(400).json({ error: err.message });
     next(err);
   }
 });
 
 app.patch('/api/smart-lists/routines/:id', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const { id } = req.params;
-    const { title, orderIndex } = req.body;
-    if (title !== undefined && (!title || typeof title !== 'string' || !title.trim())) {
-      return res.status(400).json({ error: 'Routine title cannot be empty' });
+    const body = (req.body && typeof req.body === 'object') ? req.body : {};
+    const { title, orderIndex } = body;
+    if (title !== undefined) {
+      if (!title || typeof title !== 'string' || !title.trim()) {
+        return res.status(400).json({ error: 'Routine title cannot be empty' });
+      }
+      if (title.trim().length > 150) {
+        return res.status(400).json({ error: 'Routine title must not exceed 150 characters' });
+      }
     }
-    const updated = await SmartListStore.updateRoutine(req.user.id, id, { title, orderIndex });
+    if (orderIndex !== undefined && (!Number.isInteger(orderIndex) || orderIndex < 0)) {
+      return res.status(400).json({ error: 'orderIndex must be a non-negative integer' });
+    }
+    const updated = await smartStore.updateRoutine(req.user.id, id, { title, orderIndex });
     if (!updated) return res.status(404).json({ error: 'Routine not found' });
     res.json(updated);
   } catch (err) {
+    if (err.statusCode === 409) return res.status(409).json({ error: err.message });
+    if (err.statusCode === 400) return res.status(400).json({ error: err.message });
     next(err);
   }
 });
 
 app.delete('/api/smart-lists/routines/:id', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const { id } = req.params;
     const date = req.query.date || (req.body && req.body.date);
     const scope = req.query.scope || (req.body && req.body.scope);
-    const success = await SmartListStore.deleteRoutine(req.user.id, id, { date, scope });
+    if (scope !== undefined && scope !== null && scope !== '' && scope !== 'entire' && scope !== 'occurrence') {
+      return res.status(400).json({ error: 'Invalid scope: must be "entire" or "occurrence"' });
+    }
+    const success = await smartStore.deleteRoutine(req.user.id, id, { date, scope });
     if (!success) return res.status(404).json({ error: 'Routine not found' });
     res.json({ success: true, id, date: date || null, scope: scope || 'entire' });
   } catch (err) {
@@ -598,8 +717,9 @@ app.delete('/api/smart-lists/routines/:id', async (req, res, next) => {
 // Daily Completions & 4-State Routine Operations
 app.get('/api/smart-lists/completions', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const date = req.query.date || new Date().toISOString().slice(0, 10);
-    const completions = await SmartListStore.getCompletions(req.user.id, date);
+    const completions = await smartStore.getCompletions(req.user.id, date);
     res.json(completions);
   } catch (err) {
     next(err);
@@ -608,11 +728,12 @@ app.get('/api/smart-lists/completions', async (req, res, next) => {
 
 app.post('/api/smart-lists/completions', async (req, res, next) => {
   try {
-    const { routineId, date, completed, carriedForward, status, postponedTo, cancellationReason } = req.body;
+    const smartStore = getScopedSmartListStore(req);
+    const { routineId, date, completed, carriedForward, status, postponedTo, cancellationReason } = req.body || {};
     if (!routineId || !date) {
       return res.status(400).json({ error: 'routineId and date are required' });
     }
-    const record = await SmartListStore.setCompletion(req.user.id, {
+    const record = await smartStore.setCompletion(req.user.id, {
       routineId,
       date,
       completed,
@@ -636,11 +757,12 @@ app.post('/api/smart-lists/completions', async (req, res, next) => {
 // Update authoritative routine status (completed, pending, postponed, cancelled)
 app.patch('/api/smart-lists/completions/status', async (req, res, next) => {
   try {
-    const { routineId, date, status, postponedTo, cancellationReason } = req.body;
+    const smartStore = getScopedSmartListStore(req);
+    const { routineId, date, status, postponedTo, cancellationReason } = req.body || {};
     if (!routineId || !date || !status) {
       return res.status(400).json({ error: 'routineId, date, and status are required' });
     }
-    const result = await SmartListStore.setRoutineStatus(req.user.id, {
+    const result = await smartStore.setRoutineStatus(req.user.id, {
       routineId,
       date,
       status,
@@ -662,12 +784,13 @@ app.patch('/api/smart-lists/completions/status', async (req, res, next) => {
 // Postpone a routine to a future date
 app.post('/api/smart-lists/routines/:id/postpone', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const { id } = req.params;
-    const { date, postponedTo } = req.body;
+    const { date, postponedTo } = req.body || {};
     if (!date || !postponedTo) {
       return res.status(400).json({ error: 'date and postponedTo are required' });
     }
-    const result = await SmartListStore.postponeRoutine(req.user.id, id, date, postponedTo);
+    const result = await smartStore.postponeRoutine(req.user.id, id, date, postponedTo);
     res.json({ success: true, ...result });
   } catch (err) {
     if (err.name === 'ValidationError' || err.statusCode === 400) {
@@ -683,12 +806,13 @@ app.post('/api/smart-lists/routines/:id/postpone', async (req, res, next) => {
 // Cancel a routine with optional cancellation reason
 app.post('/api/smart-lists/routines/:id/cancel', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const { id } = req.params;
-    const { date, cancellationReason } = req.body;
+    const { date, cancellationReason } = req.body || {};
     if (!date) {
       return res.status(400).json({ error: 'date is required' });
     }
-    const record = await SmartListStore.cancelRoutine(req.user.id, id, date, cancellationReason);
+    const record = await smartStore.cancelRoutine(req.user.id, id, date, cancellationReason);
     res.json({ success: true, record });
   } catch (err) {
     if (err.name === 'ValidationError' || err.statusCode === 400) {
@@ -704,12 +828,13 @@ app.post('/api/smart-lists/routines/:id/cancel', async (req, res, next) => {
 // Undo cancellation of a routine
 app.post('/api/smart-lists/routines/:id/undo-cancel', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const { id } = req.params;
-    const { date } = req.body;
+    const { date } = req.body || {};
     if (!date) {
       return res.status(400).json({ error: 'date is required' });
     }
-    const record = await SmartListStore.undoCancelRoutine(req.user.id, id, date);
+    const record = await smartStore.undoCancelRoutine(req.user.id, id, date);
     res.json({ success: true, record });
   } catch (err) {
     if (err.name === 'ValidationError' || err.statusCode === 400) {
@@ -725,11 +850,12 @@ app.post('/api/smart-lists/routines/:id/undo-cancel', async (req, res, next) => 
 // Carry-Forward Decision Execution (Yes: carry incomplete routines forward to tomorrow; No: finish today)
 app.post('/api/smart-lists/carry-forward', async (req, res, next) => {
   try {
-    const { date, decision } = req.body;
+    const smartStore = getScopedSmartListStore(req);
+    const { date, decision } = req.body || {};
     if (!date || !decision) {
       return res.status(400).json({ error: 'date and decision ("yes" | "no") are required' });
     }
-    const result = await SmartListStore.carryForward(req.user.id, { date, decision });
+    const result = await smartStore.carryForward(req.user.id, { date, decision });
     res.json(result);
   } catch (err) {
     if (err.name === 'ValidationError' || err.statusCode === 400) {
@@ -742,8 +868,9 @@ app.post('/api/smart-lists/carry-forward', async (req, res, next) => {
 // Next-Day Routines Management Endpoints
 app.get('/api/smart-lists/next-day', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const date = req.query.date;
-    const result = await SmartListStore.getNextDayRoutines(req.user.id, { date });
+    const result = await smartStore.getNextDayRoutines(req.user.id, { date });
     res.json(result);
   } catch (err) {
     next(err);
@@ -752,8 +879,9 @@ app.get('/api/smart-lists/next-day', async (req, res, next) => {
 
 app.post('/api/smart-lists/next-day/assign', async (req, res, next) => {
   try {
-    const { routineId, date, title, isOneDay } = req.body;
-    const result = await SmartListStore.assignRoutineToDate(req.user.id, { routineId, date, title, isOneDay });
+    const smartStore = getScopedSmartListStore(req);
+    const { routineId, date, title, isOneDay } = req.body || {};
+    const result = await smartStore.assignRoutineToDate(req.user.id, { routineId, date, title, isOneDay });
     res.json({ success: true, ...result });
   } catch (err) {
     if (err.name === 'ValidationError' || err.statusCode === 400) {
@@ -771,15 +899,16 @@ app.post('/api/smart-lists/next-day/assign', async (req, res, next) => {
 
 app.patch('/api/smart-lists/next-day/occurrences/:routineId', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const { routineId } = req.params;
-    const { date, title, applyToFuture } = req.body;
+    const { date, title, applyToFuture } = req.body || {};
     if (!date) {
       return res.status(400).json({ error: 'date is required' });
     }
     if (!title || typeof title !== 'string' || !title.trim()) {
       return res.status(400).json({ error: 'Routine title is required' });
     }
-    const result = await SmartListStore.updateOccurrenceTitle(req.user.id, {
+    const result = await smartStore.updateOccurrenceTitle(req.user.id, {
       routineId,
       date,
       title,
@@ -802,12 +931,13 @@ app.patch('/api/smart-lists/next-day/occurrences/:routineId', async (req, res, n
 
 app.delete('/api/smart-lists/next-day/occurrences/:routineId', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const { routineId } = req.params;
     const date = req.query.date || req.body?.date;
     if (!date) {
       return res.status(400).json({ error: 'date is required' });
     }
-    const result = await SmartListStore.removeOccurrenceFromDate(req.user.id, { routineId, date });
+    const result = await smartStore.removeOccurrenceFromDate(req.user.id, { routineId, date });
     res.json(result);
   } catch (err) {
     next(err);
@@ -817,8 +947,13 @@ app.delete('/api/smart-lists/next-day/occurrences/:routineId', async (req, res, 
 // Reset Habit Streak Endpoint
 app.post('/api/smart-lists/streaks/reset', async (req, res, next) => {
   try {
-    const { resetAt } = req.body;
-    const result = await SmartListStore.resetStreak(req.user.id, { resetAt });
+    const smartStore = getScopedSmartListStore(req);
+    const body = (req.body && typeof req.body === 'object') ? req.body : {};
+    const { resetAt } = body;
+    if (resetAt !== undefined && resetAt !== null && (typeof resetAt !== 'string' || isNaN(Date.parse(resetAt)))) {
+      return res.status(400).json({ error: 'resetAt must be a valid ISO timestamp or null' });
+    }
+    const result = await smartStore.resetStreak(req.user.id, { resetAt });
     res.json(result);
   } catch (err) {
     next(err);
@@ -828,10 +963,13 @@ app.post('/api/smart-lists/streaks/reset', async (req, res, next) => {
 // Habit Streaks & Consistency Analytics Endpoints
 app.get('/api/smart-lists/statistics/daily', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const date = req.query.date || HabitStreakService.toYmdString(new Date());
-    const settings = await SmartListStore.getSettings(req.user.id);
-    const routines = await SmartListStore.getRoutines(req.user.id);
-    const completions = await SmartListStore.getCompletions(req.user.id, date);
+    const [settings, routines, completions] = await Promise.all([
+      smartStore.getSettings(req.user.id),
+      smartStore.getRoutines(req.user.id),
+      smartStore.getCompletions(req.user.id, date)
+    ]);
     const stats = HabitStreakService.calculateDayStatistics({
       routines,
       completions,
@@ -849,10 +987,13 @@ app.get('/api/smart-lists/statistics/daily', async (req, res, next) => {
 
 app.get('/api/smart-lists/statistics/consistency', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const date = req.query.date || HabitStreakService.toYmdString(new Date());
-    const settings = await SmartListStore.getSettings(req.user.id);
-    const routines = await SmartListStore.getRoutines(req.user.id);
-    const completions = await SmartListStore.getAllCompletions(req.user.id);
+    const [settings, routines, completions] = await Promise.all([
+      smartStore.getSettings(req.user.id),
+      smartStore.getRoutines(req.user.id),
+      smartStore.getAllCompletions(req.user.id)
+    ]);
     const consistency = HabitStreakService.calculateConsistency({
       routines,
       completions,
@@ -870,10 +1011,13 @@ app.get('/api/smart-lists/statistics/consistency', async (req, res, next) => {
 
 app.get('/api/smart-lists/streaks', async (req, res, next) => {
   try {
-    const refDate = req.query.refDate || HabitStreakService.toYmdString(new Date());
-    const settings = await SmartListStore.getSettings(req.user.id);
-    const routines = await SmartListStore.getRoutines(req.user.id);
-    const completions = await SmartListStore.getAllCompletions(req.user.id);
+    const smartStore = getScopedSmartListStore(req);
+    const refDate = req.query.refDate || req.query.date || HabitStreakService.toYmdString(new Date());
+    const [settings, routines, completions] = await Promise.all([
+      smartStore.getSettings(req.user.id),
+      smartStore.getRoutines(req.user.id),
+      smartStore.getAllCompletions(req.user.id)
+    ]);
     const streaks = HabitStreakService.calculateStreaks({
       routines,
       completions,
@@ -891,15 +1035,25 @@ app.get('/api/smart-lists/streaks', async (req, res, next) => {
 
 app.get('/api/smart-lists/performance', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const { startDate, endDate, limit } = req.query;
-    const routines = await SmartListStore.getRoutines(req.user.id);
-    const completions = await SmartListStore.getAllCompletions(req.user.id);
+    let parsedLimit = 30;
+    if (limit !== undefined && limit !== '') {
+      parsedLimit = parseInt(limit, 10);
+      if (!Number.isFinite(parsedLimit) || parsedLimit < 1 || parsedLimit > 366) {
+        return res.status(400).json({ error: 'limit must be an integer between 1 and 366' });
+      }
+    }
+    const [routines, completions] = await Promise.all([
+      smartStore.getRoutines(req.user.id),
+      smartStore.getAllCompletions(req.user.id)
+    ]);
     const performance = HabitStreakService.getHistoricalPerformance({
       routines,
       completions,
       startDate,
       endDate,
-      limit: limit ? parseInt(limit, 10) : 30
+      limit: parsedLimit
     });
     res.json(performance);
   } catch (err) {
@@ -913,7 +1067,8 @@ app.get('/api/smart-lists/performance', async (req, res, next) => {
 // Daily Summary Reports
 app.get('/api/smart-lists/reports', async (req, res, next) => {
   try {
-    const reports = await SmartListStore.getReports(req.user.id);
+    const smartStore = getScopedSmartListStore(req);
+    const reports = await smartStore.getReports(req.user.id);
     res.json(reports);
   } catch (err) {
     next(err);
@@ -922,7 +1077,8 @@ app.get('/api/smart-lists/reports', async (req, res, next) => {
 
 app.get('/api/smart-lists/reports/:date', async (req, res, next) => {
   try {
-    const report = await SmartListStore.getReport(req.user.id, req.params.date);
+    const smartStore = getScopedSmartListStore(req);
+    const report = await smartStore.getReport(req.user.id, req.params.date);
     if (!report) return res.status(404).json({ error: 'Report not found' });
     res.json(report);
   } catch (err) {
@@ -932,9 +1088,10 @@ app.get('/api/smart-lists/reports/:date', async (req, res, next) => {
 
 app.post('/api/smart-lists/reports', async (req, res, next) => {
   try {
-    const { date, totalRoutines, completedCount, incompleteCount, completionRate, status, completedRoutines, incompleteRoutines, carryForwardDecision } = req.body;
+    const smartStore = getScopedSmartListStore(req);
+    const { date, totalRoutines, completedCount, incompleteCount, completionRate, status, completedRoutines, incompleteRoutines, carryForwardDecision } = req.body || {};
     if (!date) return res.status(400).json({ error: 'date is required' });
-    const report = await SmartListStore.saveReport(req.user.id, {
+    const report = await smartStore.saveReport(req.user.id, {
       date,
       totalRoutines,
       completedCount,
@@ -953,7 +1110,8 @@ app.post('/api/smart-lists/reports', async (req, res, next) => {
 
 app.delete('/api/smart-lists/reports/:id', async (req, res, next) => {
   try {
-    const success = await SmartListStore.deleteReport(req.user.id, req.params.id);
+    const smartStore = getScopedSmartListStore(req);
+    const success = await smartStore.deleteReport(req.user.id, req.params.id);
     if (!success) return res.status(404).json({ error: 'Report not found' });
     res.json({ success: true, id: req.params.id });
   } catch (err) {
@@ -963,8 +1121,9 @@ app.delete('/api/smart-lists/reports/:id', async (req, res, next) => {
 
 app.post('/api/smart-lists/reports/reconcile', async (req, res, next) => {
   try {
+    const smartStore = getScopedSmartListStore(req);
     const { localDate, timezone, reportTime, forceToday } = req.body || {};
-    const result = await SmartListStore.reconcileDailyReports(req.user.id, {
+    const result = await smartStore.reconcileDailyReports(req.user.id, {
       localDate,
       timezone,
       reportTime,
@@ -1007,6 +1166,13 @@ async function handleDailyReportsCron(req, res) {
 
   try {
     const result = await DailyReportScheduler.processTick({ now: new Date() });
+    if (result && result.success === false) {
+      const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+      return res.status(500).json({
+        success: false,
+        error: isProd ? 'Cron execution failed' : (result.error || 'Cron execution failed')
+      });
+    }
     return res.status(200).json({
       success: true,
       timestamp: new Date().toISOString(),
@@ -1016,7 +1182,11 @@ async function handleDailyReportsCron(req, res) {
     });
   } catch (err) {
     console.error('[Cron Execution Error]:', err);
-    return res.status(500).json({ error: 'Cron execution failed', message: err.message });
+    const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+    return res.status(500).json({
+      error: 'Cron execution failed',
+      ...(isProd ? {} : { message: err.message })
+    });
   }
 }
 
@@ -1026,7 +1196,8 @@ app.post('/api/cron/daily-reports', handleDailyReportsCron);
 // Settings (Daily summary time & toggle)
 app.get('/api/smart-lists/settings', async (req, res, next) => {
   try {
-    const settings = await SmartListStore.getSettings(req.user.id);
+    const smartStore = getScopedSmartListStore(req);
+    const settings = await smartStore.getSettings(req.user.id);
     res.json(settings);
   } catch (err) {
     next(err);
@@ -1035,7 +1206,29 @@ app.get('/api/smart-lists/settings', async (req, res, next) => {
 
 app.post('/api/smart-lists/settings', async (req, res, next) => {
   try {
-    const settings = await SmartListStore.saveSettings(req.user.id, req.body);
+    const smartStore = getScopedSmartListStore(req);
+    const body = (req.body && typeof req.body === 'object') ? req.body : {};
+    if (body.dailySummaryTime !== undefined) {
+      if (typeof body.dailySummaryTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(body.dailySummaryTime.trim())) {
+        return res.status(400).json({ error: 'dailySummaryTime must be in HH:MM 24-hour format' });
+      }
+    }
+    if (body.timezone !== undefined) {
+      if (typeof body.timezone !== 'string' || !body.timezone.trim() || body.timezone.trim().length > 50) {
+        return res.status(400).json({ error: 'Invalid timezone' });
+      }
+      try {
+        Intl.DateTimeFormat(undefined, { timeZone: body.timezone.trim() });
+      } catch (_) {
+        return res.status(400).json({ error: 'Invalid IANA timezone identifier' });
+      }
+    }
+    if (body.streakResetAt !== undefined && body.streakResetAt !== null) {
+      if (typeof body.streakResetAt !== 'string' || isNaN(Date.parse(body.streakResetAt))) {
+        return res.status(400).json({ error: 'streakResetAt must be a valid ISO timestamp or null' });
+      }
+    }
+    const settings = await smartStore.saveSettings(req.user.id, body);
     res.json(settings);
   } catch (err) {
     next(err);
@@ -1052,51 +1245,58 @@ app.get('/api/analytics/productivity', async (req, res, next) => {
     const userId = req.user.id;
     const refDate = req.query.refDate || HabitStreakService.toYmdString(new Date());
 
-    // 1. Fetch user's tasks
+    // 1. Fetch user's tasks and Smart Lists data in parallel using request-scoped adapters
     const storage = getScopedStorage(req);
-    const todos = await storage.getAllTasks(userId);
-
-    // 2. Fetch routines, completions, and settings
-    const settings = await SmartListStore.getSettings(userId);
+    const smartStore = getScopedSmartListStore(req);
+    const [todos, settings, routines, allCompletions] = await Promise.all([
+      storage.getAllTasks(userId),
+      smartStore.getSettings(userId),
+      smartStore.getRoutines(userId),
+      smartStore.getAllCompletions(userId)
+    ]);
     const resetAt = settings?.streakResetAt || null;
-    const routines = await SmartListStore.getRoutines(userId);
-    const allCompletions = await SmartListStore.getAllCompletions(userId);
-    const todayCompletions = await SmartListStore.getCompletions(userId, refDate);
+    const todayCompletions = allCompletions.filter(c => c.date === refDate);
 
     // 3. Compute habit streaks and consistency
     const streaks = HabitStreakService.calculateStreaks({ routines, completions: allCompletions, refDate, resetAt });
     const consistency = HabitStreakService.calculateConsistency({ routines, completions: allCompletions, date: refDate, resetAt });
     const todayStats = HabitStreakService.calculateDayStatistics({ routines, completions: todayCompletions, date: refDate, resetAt });
 
-    // 4. Compute task metrics
-    const now = new Date(refDate + 'T23:59:59');
+    // 4. Compute task metrics (using YYYY-MM-DD comparisons so tasks due today are never falsely flagged overdue)
     let completedCount = 0;
     let pendingCount = 0;
     let overdueCount = 0;
     let onTimeCount = 0;
     let tasksWithDueDateCount = 0;
-    const categoryCounts = {};
+    const categoryCounts = Object.create(null);
 
     todos.forEach(task => {
       const cat = (task.category || 'General').trim();
       if (!categoryCounts[cat]) categoryCounts[cat] = { total: 0, completed: 0, pending: 0 };
       categoryCounts[cat].total++;
 
+      const dueYmd = task.dueDate && typeof task.dueDate === 'string' ? task.dueDate.slice(0, 10) : null;
+
       if (task.completed) {
         completedCount++;
         categoryCounts[cat].completed++;
-        if (task.dueDate) {
+        if (dueYmd) {
           tasksWithDueDateCount++;
-          const due = new Date(task.dueDate);
-          const completedAt = task.completedAt ? new Date(task.completedAt) : new Date(task.updatedAt || task.createdAt || now);
-          if (completedAt <= due) {
+          const completedSource = task.completedAt || task.updatedAt || task.createdAt || refDate;
+          let completedYmd = refDate;
+          try {
+            completedYmd = HabitStreakService.toYmdString(completedSource);
+          } catch (_) {
+            completedYmd = refDate;
+          }
+          if (completedYmd <= dueYmd) {
             onTimeCount++;
           }
         }
       } else {
         pendingCount++;
         categoryCounts[cat].pending++;
-        if (task.dueDate && new Date(task.dueDate) < now) {
+        if (dueYmd && dueYmd < refDate) {
           overdueCount++;
         }
       }
@@ -1170,9 +1370,14 @@ app.use('/api', (req, res) => {
 app.use((err, req, res, next) => {
   console.error('Unhandled application error:', err);
   const status = err.statusCode || err.status || 500;
-  res.status(status).json({
-    error: (process.env.NODE_ENV === 'production' && status === 500) ? 'Internal server error' : err.message
-  });
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
+  let message = err.message;
+  if (isProd && status >= 500) {
+    if (status === 504) message = 'Request timed out';
+    else if (status === 503) message = 'Service temporarily unavailable';
+    else message = 'Internal server error';
+  }
+  res.status(status).json({ error: message });
 });
 
 // ==========================================================================
