@@ -50,8 +50,8 @@
       "versionName": "2.1.1",
       "versionCode": 121,
       "releaseDate": "2026-11-10",
-      "title": "Taskly v2.1.1 (Build 12.1) – Routine Deletion & Foreign Key Integrity Hotfix",
-      "summary": "# Taskly v2.1.1 (Build 12.1) — Routine Deletion & Foreign Key Integrity Hotfix\n\nTaskly v2.1.1 (Build 12.1) addresses a critical routine deletion error on Supabase. Deleting a routine from today's list now immediately cleans up future and tomorrow occurrences. Removing tomorrow entries after parent routine deletion no longer triggers foreign key constraint violations, and orphaned completion records are safely pruned without application errors.\n\n### Bug Fixes\n- Fixed foreign key constraint violation (smart_routine_completions_routine_id_fkey) when removing routines.\n- Fixed deleted routines remaining visible in tomorrow's routine list.\n- Fixed failed remove operations when deleting tomorrow entries after parent routine is deleted.\n- Fixed orphaned completion records lingering after parent routine removal.\n\n### Reliability Improvements\n- Safe, idempotent deletion of remaining tomorrow entries without errors.\n- Verified existence check before attempting completion state updates or upserts.\n- Immediate UI synchronization across routine counts, daily summaries, and habit streaks upon deletion.",
+      "title": "Taskly v2.1.1 (Build 12.2) – Routine Deletion & Foreign Key Integrity Hotfix",
+      "summary": "# Taskly v2.1.1 (Build 12.2) — Routine Deletion & Foreign Key Integrity Hotfix\n\nTaskly v2.1.1 (Build 12.2) addresses a critical routine deletion error on Supabase. Deleting a routine from today's list now immediately cleans up future and tomorrow occurrences. Removing tomorrow entries after parent routine deletion no longer triggers foreign key constraint violations, and orphaned completion records are safely pruned without application errors.\n\n### Bug Fixes\n- Fixed foreign key constraint violation (smart_routine_completions_routine_id_fkey) when removing routines.\n- Fixed deleted routines remaining visible in tomorrow's routine list.\n- Fixed failed remove operations when deleting tomorrow entries after parent routine is deleted.\n- Fixed orphaned completion records lingering after parent routine removal.\n\n### Reliability Improvements\n- Safe, idempotent deletion of remaining tomorrow entries without errors.\n- Verified existence check before attempting completion state updates or upserts.\n- Immediate UI synchronization across routine counts, daily summaries, and habit streaks upon deletion.",
       "features": [
         "Safe and idempotent routine deletion preventing foreign key constraint violations",
         "Instant removal of deleted routines from tomorrow's list and routine counts without restarting",
@@ -83,8 +83,8 @@
       "fileSizeBytes": 18574313,
       "sha256": "38e0dc6bc66a056edffefe4bea7c3f7e23a49d482273f9bc77b117cd09eac618",
       "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.1.1/taskly-v2.1.1.apk",
-      "displayBuild": "12.1",
-      "buildLabel": "Build 12.1"
+      "displayBuild": "12.2",
+      "buildLabel": "Build 12.2"
     },
     {
       "version": "2.1.0",
@@ -274,7 +274,9 @@
       "sha256": "1a14e720c6ff2f1a11306de44ffb9033c2882f3b7f6a3e49b0764727fc3eb77e",
       "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v1.7.0/taskly-v1.7.0.apk",
       "minSdkVersion": "24",
-      "targetSdkVersion": "34"
+      "targetSdkVersion": "34",
+      "displayBuild": "7.2",
+      "buildLabel": "Build 7.2"
     },
     {
       "version": "1.6.0",

@@ -850,5 +850,59 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
       assert.ok(modal.classList.contains('active'));
       assert.strictEqual(String(select.value), '240');
     });
+
+    test('displays Build 7.2 (v1.7.0) and Build 12.2 (v2.1.1) consistently across manifests and release history UI', () => {
+      const publicManifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/version-manifest.json'), 'utf8'));
+      const bundledCatalog = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/release-history.json'), 'utf8'));
+      const previewManifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/preview-manifest.json'), 'utf8'));
+
+      for (const source of [MANIFEST_JSON, publicManifest, bundledCatalog, previewManifest]) {
+        const b72 = source.history.find((r) => Number(r.versionCode) === 8);
+        const b122 = source.history.find((r) => Number(r.versionCode) === 121);
+        assert.ok(b72, 'v1.7.0 (versionCode 8) entry must exist');
+        assert.strictEqual(b72.version, '1.7.0');
+        assert.strictEqual(b72.displayBuild, '7.2');
+        assert.strictEqual(b72.buildLabel, 'Build 7.2');
+
+        assert.ok(b122, 'v2.1.1 (versionCode 121) entry must exist');
+        assert.strictEqual(b122.version, '2.1.1');
+        assert.strictEqual(b122.displayBuild, '12.2');
+        assert.strictEqual(b122.buildLabel, 'Build 12.2');
+        assert.ok(b122.title.includes('Build 12.2') && !b122.title.includes('Build 12.1'));
+      }
+
+      TasklyUpdateManager.state.manifest = bundledCatalog;
+      TasklyUpdateManager.state.installedVersionCode = 240;
+      TasklyUpdateManager.state.installedVersionName = '2.9.0';
+      TasklyUpdateManager.renderUI();
+
+      const historyList = document.getElementById('version-history-list');
+      const renderedTags = [];
+      const walk = (node) => {
+        if (!node) return;
+        if (node.textContent && (node.className === 'history-version-tag' || node.className === 'history-item-title')) {
+          renderedTags.push(node.textContent);
+        }
+        if (Array.isArray(node.children)) node.children.forEach(walk);
+      };
+      walk(historyList);
+      assert.ok(renderedTags.includes('v1.7.0 (Build 7.2)'), 'History list must show v1.7.0 (Build 7.2)');
+      assert.ok(renderedTags.includes('v2.1.1 (Build 12.2)'), 'History list must show v2.1.1 (Build 12.2)');
+      assert.ok(!renderedTags.some((t) => /\bBuild 8\b|\bBuild 12\.1\b/.test(t)), 'Must not show old Build 8 or Build 12.1 labels');
+
+      TasklyUpdateManager.openWhatsNew(8);
+      assert.strictEqual(document.getElementById('whats-new-hero-version-pill').textContent, 'Version 1.7.0 (Build 7.2)');
+      assert.ok(document.getElementById('whats-new-diff-text').innerHTML.includes('v1.7.0 (Build 7.2)'));
+
+      TasklyUpdateManager.openWhatsNew(121);
+      assert.strictEqual(document.getElementById('whats-new-hero-version-pill').textContent, 'Version 2.1.1 (Build 12.2)');
+      assert.ok(document.getElementById('whats-new-hero-title').textContent.includes('Build 12.2'));
+      assert.ok(document.getElementById('whats-new-diff-text').innerHTML.includes('v2.1.1 (Build 12.2)'));
+
+      const select = document.getElementById('select-whats-new-version');
+      const optTexts = (select.children || []).map((o) => o.textContent);
+      assert.ok(optTexts.some((t) => t.includes('v1.7.0 (Build 7.2)')), 'Dropdown must show v1.7.0 (Build 7.2)');
+      assert.ok(optTexts.some((t) => t.includes('v2.1.1 (Build 12.2)')), 'Dropdown must show v2.1.1 (Build 12.2)');
+    });
   });
 });

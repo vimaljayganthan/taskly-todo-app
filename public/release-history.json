@@ -676,7 +676,7 @@
       "versionName": "2.1.1",
       "versionCode": 121,
       "releaseDate": "2026-11-10",
-      "title": "Taskly v2.1.1 (Build 12.1) – Routine Deletion & Foreign Key Integrity Hotfix",
+      "title": "Taskly v2.1.1 (Build 12.2) – Routine Deletion & Foreign Key Integrity Hotfix",
       "summary": "Fixes a routine deletion issue so removed routines cleanly update today and tomorrow lists without errors.",
       "features": [
         "Safe and idempotent routine deletion preventing foreign key constraint violations",
@@ -709,8 +709,8 @@
       "fileSizeBytes": 18574313,
       "sha256": "38e0dc6bc66a056edffefe4bea7c3f7e23a49d482273f9bc77b117cd09eac618",
       "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.1.1/taskly-v2.1.1.apk",
-      "displayBuild": "12.1",
-      "buildLabel": "Build 12.1"
+      "displayBuild": "12.2",
+      "buildLabel": "Build 12.2"
     },
     {
       "version": "2.1.0",
@@ -900,7 +900,9 @@
       "sha256": "1a14e720c6ff2f1a11306de44ffb9033c2882f3b7f6a3e49b0764727fc3eb77e",
       "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v1.7.0/taskly-v1.7.0.apk",
       "minSdkVersion": "24",
-      "targetSdkVersion": "34"
+      "targetSdkVersion": "34",
+      "displayBuild": "7.2",
+      "buildLabel": "Build 7.2"
     },
     {
       "version": "1.6.0",
