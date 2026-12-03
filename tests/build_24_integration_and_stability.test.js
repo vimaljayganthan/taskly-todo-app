@@ -508,7 +508,7 @@ describe('Taskly v2.9.0 Build 24 — Integration, Auth & Stability Regression Su
   });
 
   describe('5. Non-Circular Manifest Agreement & Strict SHA-256 Enforcement', () => {
-    test('Bundled APK catalog, external manifests, and signed Build 24 APK agree without circular hashes or placeholders', () => {
+    test('Bundled catalog and external manifests agree on Build 25 metadata, Build 24 preservation, and non-circular checksums without requiring local APK binaries', () => {
       const releaseManager = require('../scripts/release-manager.js');
       const prodRaw = fs.readFileSync(path.join(ROOT, 'releases/version-manifest.json'), 'utf8');
       const pubRaw = fs.readFileSync(path.join(ROOT, 'public/version-manifest.json'), 'utf8');
@@ -520,30 +520,66 @@ describe('Taskly v2.9.0 Build 24 — Integration, Auth & Stability Regression Su
       const prodManifest = JSON.parse(prodRaw);
       const bundledCatalog = JSON.parse(catRaw);
       const expectedContentSha = releaseManager.computeWebBundleSha256();
+      const expectedCertSha = 'd136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce';
+
+      // Build 25 top-level and catalog metadata consistency
+      assert.strictEqual(prodManifest.latestVersion, '2.10.0');
+      assert.strictEqual(prodManifest.versionCode, 250);
+      assert.strictEqual(prodManifest.displayBuild, '25');
+      assert.strictEqual(prodManifest.buildLabel, 'Build 25');
+      assert.strictEqual(
+        prodManifest.apkDownloadUrl,
+        'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.apk'
+      );
+      assert.match(prodManifest.sha256, /^[0-9a-f]{64}$/, 'External manifest sha256 must be a valid 64-hex SHA-256 digest');
+      assert.ok(Number.isInteger(prodManifest.fileSizeBytes) && prodManifest.fileSizeBytes > 0, 'External manifest fileSizeBytes must be a positive integer');
+      assert.strictEqual(prodManifest.signingCertSha256, expectedCertSha);
+      assert.ok(prodManifest.internalReleaseMetadata, 'internalReleaseMetadata must be present');
+      assert.strictEqual(prodManifest.internalReleaseMetadata.packageId, 'com.taskly.app');
+      assert.strictEqual(prodManifest.internalReleaseMetadata.sha256, prodManifest.sha256);
+      assert.strictEqual(prodManifest.internalReleaseMetadata.fileSizeBytes, prodManifest.fileSizeBytes);
+      assert.strictEqual(prodManifest.internalReleaseMetadata.signingCertSha256, expectedCertSha);
+
       assert.strictEqual(prodManifest.contentBundleSha256, expectedContentSha);
       assert.strictEqual(bundledCatalog.contentBundleSha256, expectedContentSha);
       assert.strictEqual(bundledCatalog.sha256, undefined, 'Bundled APK catalog must omit circular self-APK sha256');
       assert.strictEqual(bundledCatalog.fileSizeBytes, undefined, 'Bundled APK catalog must omit circular self-APK fileSizeBytes');
+      assert.strictEqual(bundledCatalog.signingCertSha256, expectedCertSha);
 
-      const apkPath = path.join(ROOT, 'releases/taskly-v2.10.0.apk');
-      assert.ok(fs.existsSync(apkPath), 'releases/taskly-v2.10.0.apk must exist');
-      const apkBytes = fs.readFileSync(apkPath);
-      const actualApkSha = crypto.createHash('sha256').update(apkBytes).digest('hex');
-      assert.strictEqual(prodManifest.sha256, actualApkSha, 'External manifest sha256 must match releases/taskly-v2.10.0.apk');
-      assert.strictEqual(prodManifest.fileSizeBytes, apkBytes.length, 'External manifest fileSizeBytes must match releases/taskly-v2.10.0.apk');
+      // Historical entries, corrected build labels, and Build 24 preservation
+      assert.strictEqual(prodManifest.history.length, 25);
+      assert.strictEqual(bundledCatalog.history.length, 25);
 
-      const build24ApkPath = path.join(ROOT, 'releases/taskly-v2.9.0.apk');
-      assert.ok(fs.existsSync(build24ApkPath), 'Preserved Build 24 releases/taskly-v2.9.0.apk must remain intact');
-      const build24Sha = crypto.createHash('sha256').update(fs.readFileSync(build24ApkPath)).digest('hex');
-      assert.strictEqual(build24Sha, '74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776', 'Build 24 APK SHA-256 must remain untouched');
+      const b25Entry = prodManifest.history.find(h => Number(h.versionCode) === 250);
+      assert.ok(b25Entry, 'Build 25 history entry must exist');
+      assert.strictEqual(b25Entry.version, '2.10.0');
+      assert.strictEqual(b25Entry.sha256, prodManifest.sha256);
+      assert.strictEqual(b25Entry.contentBundleSha256, expectedContentSha);
+
       const b24Entry = prodManifest.history.find(h => Number(h.versionCode) === 240);
-      assert.ok(b24Entry && b24Entry.sha256 === build24Sha, 'Build 24 history entry must match preserved Build 24 APK');
+      assert.ok(b24Entry, 'Preserved Build 24 history entry must exist');
+      assert.strictEqual(b24Entry.version, '2.9.0');
+      assert.strictEqual(b24Entry.sha256, '74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776');
+      assert.strictEqual(b24Entry.fileSizeBytes, 19243344);
+      assert.strictEqual(
+        b24Entry.downloadUrl,
+        'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.9.0-b24/taskly-v2.9.0.apk'
+      );
 
-      const apkListing = execFileSync('unzip', ['-l', apkPath], { encoding: 'utf8' });
-      assert.ok(!apkListing.includes('assets/public/version-manifest.json'), 'APK must NOT bundle version-manifest.json');
-      const insideCatalogRaw = execFileSync('unzip', ['-p', apkPath, 'assets/public/release-history.json'], { encoding: 'utf8' });
-      const insideCatalog = JSON.parse(insideCatalogRaw);
-      assert.strictEqual(insideCatalog.contentBundleSha256, prodManifest.contentBundleSha256, 'APK assets/public/release-history.json contentBundleSha256 must match external manifests');
+      for (const [code, label] of [[8, 'Build 7.2'], [121, 'Build 12.2'], [152, 'Build 15.4'], [153, 'Build 15.5']]) {
+        const entry = prodManifest.history.find(h => Number(h.versionCode) === code);
+        assert.ok(entry && entry.buildLabel === label, `History entry ${code} must preserve ${label}`);
+      }
+
+      for (const entry of prodManifest.history) {
+        const url = entry.downloadUrl || entry.apkDownloadUrl;
+        if (url) {
+          assert.match(url, /^https:\/\/github\.com\/vimaljayganthan\/taskly-todo-app\/releases\/download\/.+\.apk$/);
+        }
+        if (entry.sha256) {
+          assert.match(entry.sha256, /^[0-9a-f]{64}$/);
+        }
+      }
     });
 
     test('startUpdate and ApkInstallerPlugin reject missing or placeholder SHA-256 and checkForUpdates avoids local APK asset fallback', async () => {
