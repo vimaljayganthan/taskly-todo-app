@@ -1,55 +1,99 @@
 {
-  "latestVersion": "2.9.0",
-  "versionCode": 240,
-  "displayBuild": "24",
-  "buildLabel": "Build 24",
-  "webVersion": "2.9.0",
-  "webVersionCode": 240,
-  "webDisplayBuild": "24",
-  "title": "Taskly v2.9.0 — Complete App Integration, Google Auth & Performance Upgrade",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.9.0-b24/taskly-v2.9.0.apk",
-  "releaseNotes": "End-to-end integration across Tasks, Smart Lists, Analytics, Notifications, Offline Cache, and Google Authentication with faster rendering and stronger reliability.",
+  "latestVersion": "2.10.0",
+  "versionCode": 250,
+  "displayBuild": "25",
+  "buildLabel": "Build 25",
+  "webVersion": "2.10.0",
+  "webVersionCode": 250,
+  "webDisplayBuild": "25",
+  "title": "Taskly v2.10.0 — Release History & Metadata Consistency Update",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.apk",
+  "releaseNotes": "Synchronizes corrected historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) and release-history metadata consistently across manifests, the bundled catalog, and in-app What's New views.",
   "features": [
-    "Home Progress Overview filter dropdown now dynamically scopes completion momentum across Week, Month, and All Time.",
-    "Offline task cache recovery keeps authenticated user tasks accessible when offline and synchronizes cleanly once back online."
+    "Consistent release-history display labels across web manifests, the bundled offline catalog, and What's New views."
   ],
   "improvements": [
-    "Hardened native Android & Web Google OAuth with stale-listener cleanup, preview origin preservation, PKCE exchange protection, and cached startup configuration.",
-    "Scoped quick notes and reminder registries per authenticated user with complete cross-user isolation on account switching and sign-out.",
-    "Aligned Smart Lists occurrence removal, postpone payloads, streak preservation, and calendar O(N) rendering for smoother 60fps UI updates."
+    "Corrected historical build labels to Build 7.2 (v1.7.0), Build 12.2 (v2.1.1), Build 15.4 (v2.3.2), and Build 15.5 (v2.3.3) without altering historical version codes or APK downloads.",
+    "Aligned web and native release-history metadata and service worker cache versioning cleanly for v2.10.0 (Build 25)."
   ],
-  "performance": [
-    "Eliminated duplicate startup fetches and redundant tab re-renders, debounced FAQ search, and added rotation-safe viewport handling on Android."
-  ],
+  "performance": [],
   "fixes": [
-    "Re-applied MainActivity light theme cleanly after BridgeActivity initialization and prevented background service worker updates from interrupting active edits.",
-    "Preserved Profile dog avatar and edit action button cleanly across profile re-renders."
+    "Resolved inconsistent historical build label formatting across version manifests and bundled release catalogs."
   ],
   "highlights": [
-    "Hardened Google Sign-In flow, account isolation, and cold-start auth recovery across Android and Web.",
-    "Offline task caching and user-scoped reminder reconciliation for reliable sync.",
-    "Faster Calendar, Progress filter integration, and full Smart Lists reliability alignment."
+    "Accurate historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) preserved across all release views.",
+    "Complete Build 1 through Build 25 release catalog and manifest parity.",
+    "Consistent manifest metadata and What's New history rendering across web and Android without altering historical builds."
   ],
   "releaseDate": "2026-12-03",
   "minimumSupportedVersion": "1.0.0",
   "fileSize": "18.4 MB",
-  "fileSizeBytes": 19243344,
-  "sha256": "74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776",
+  "fileSizeBytes": 19244271,
+  "sha256": "8ce9f2ac7272fba360633cb1d285eae2845851bd1cf7f50665ca62730dfe8bfa",
   "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
   "mandatoryUpdate": false,
   "internalReleaseMetadata": {
     "packageId": "com.taskly.app",
-    "apkFileName": "taskly-v2.9.0.apk",
+    "apkFileName": "taskly-v2.10.0.apk",
     "fileSize": "18.4 MB",
-    "fileSizeBytes": 19243344,
-    "sha256": "74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776",
+    "fileSizeBytes": 19244271,
+    "sha256": "8ce9f2ac7272fba360633cb1d285eae2845851bd1cf7f50665ca62730dfe8bfa",
     "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
     "signatureScheme": "APK Signature Scheme v1/v2/v3",
     "minSdkVersion": "24",
     "targetSdkVersion": "36",
-    "contentBundleSha256": "1818ba8b696c335e82105a3407b93466b249d293776d856dda19c2e4a34e72f7"
+    "contentBundleSha256": "928a3865cabad65aa64cd21f9b24e589eaf9ffeed9028b4903afd0c833842503"
   },
   "history": [
+    {
+      "version": "2.10.0",
+      "versionName": "2.10.0",
+      "versionCode": 250,
+      "releaseDate": "2026-12-03",
+      "displayBuild": "25",
+      "buildLabel": "Build 25",
+      "title": "Taskly v2.10.0 — Release History & Metadata Consistency Update",
+      "releaseNotes": "Synchronizes corrected historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) and release-history metadata consistently across manifests, the bundled catalog, and in-app What's New views.",
+      "summary": "Synchronizes corrected historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) and release-history metadata consistently across manifests, the bundled catalog, and in-app What's New views.",
+      "features": [
+        "Consistent release-history display labels across web manifests, the bundled offline catalog, and What's New views."
+      ],
+      "improvements": [
+        "Corrected historical build labels to Build 7.2 (v1.7.0), Build 12.2 (v2.1.1), Build 15.4 (v2.3.2), and Build 15.5 (v2.3.3) without altering historical version codes or APK downloads.",
+        "Aligned web and native release-history metadata and service worker cache versioning cleanly for v2.10.0 (Build 25)."
+      ],
+      "performance": [],
+      "fixes": [
+        "Resolved inconsistent historical build label formatting across version manifests and bundled release catalogs."
+      ],
+      "security": [],
+      "highlights": [
+        "Accurate historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) preserved across all release views.",
+        "Complete Build 1 through Build 25 release catalog and manifest parity.",
+        "Consistent manifest metadata and What's New history rendering across web and Android without altering historical builds."
+      ],
+      "apkFileName": "taskly-v2.10.0.apk",
+      "fileSize": "18.4 MB",
+      "fileSizeBytes": 19244271,
+      "sha256": "8ce9f2ac7272fba360633cb1d285eae2845851bd1cf7f50665ca62730dfe8bfa",
+      "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.10.0.apk",
+        "fileSize": "18.4 MB",
+        "fileSizeBytes": 19244271,
+        "sha256": "8ce9f2ac7272fba360633cb1d285eae2845851bd1cf7f50665ca62730dfe8bfa",
+        "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+        "signatureScheme": "APK Signature Scheme v1/v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36",
+        "contentBundleSha256": "928a3865cabad65aa64cd21f9b24e589eaf9ffeed9028b4903afd0c833842503"
+      },
+      "contentBundleSha256": "928a3865cabad65aa64cd21f9b24e589eaf9ffeed9028b4903afd0c833842503"
+    },
     {
       "version": "2.9.0",
       "versionName": "2.9.0",
@@ -1016,5 +1060,5 @@
       "fixes": []
     }
   ],
-  "contentBundleSha256": "1818ba8b696c335e82105a3407b93466b249d293776d856dda19c2e4a34e72f7"
+  "contentBundleSha256": "928a3865cabad65aa64cd21f9b24e589eaf9ffeed9028b4903afd0c833842503"
 }

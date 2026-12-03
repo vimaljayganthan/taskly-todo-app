@@ -9213,11 +9213,11 @@ const TasklyUpdateManager = {
     bundledCatalogUrl: '/release-history.json',
     previewManifestUrl: '/preview-manifest.json',
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
-    fallbackVersionName: '2.9.0',
-    fallbackVersionCode: 240,
-    webVersionName: '2.9.0',
-    webVersionCode: 240,
-    webDisplayBuild: '24',
+    fallbackVersionName: '2.10.0',
+    fallbackVersionCode: 250,
+    webVersionName: '2.10.0',
+    webVersionCode: 250,
+    webDisplayBuild: '25',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     expectedPackageName: 'com.taskly.app',
@@ -9227,11 +9227,11 @@ const TasklyUpdateManager = {
   },
 
   state: {
-    installedVersionName: '2.9.0',
-    installedVersionCode: 240,
-    webVersionName: '2.9.0',
-    webVersionCode: 240,
-    webDisplayBuild: '24',
+    installedVersionName: '2.10.0',
+    installedVersionCode: 250,
+    webVersionName: '2.10.0',
+    webVersionCode: 250,
+    webDisplayBuild: '25',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     isNative: false,
@@ -9756,6 +9756,36 @@ const TasklyUpdateManager = {
     ]
   },
 
+  // Locally bundled clean Build 25 release entry (v2.10.0)
+  build25Release: {
+    version: '2.10.0',
+    versionName: '2.10.0',
+    versionCode: 250,
+    displayBuild: '25',
+    buildLabel: 'Build 25',
+    releaseDate: '2026-12-03',
+    title: 'Taskly v2.10.0 — Release History & Metadata Consistency Update',
+    releaseNotes: 'Synchronizes corrected historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) and release-history metadata consistently across manifests, the bundled catalog, and in-app What\'s New views.',
+    summary: 'Synchronizes corrected historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) and release-history metadata consistently across manifests, the bundled catalog, and in-app What\'s New views.',
+    features: [
+      'Consistent release-history display labels across web manifests, the bundled offline catalog, and What\'s New views.'
+    ],
+    improvements: [
+      'Corrected historical build labels to Build 7.2 (v1.7.0), Build 12.2 (v2.1.1), Build 15.4 (v2.3.2), and Build 15.5 (v2.3.3) without altering historical version codes or APK downloads.',
+      'Aligned web and native release-history metadata and service worker cache versioning cleanly for v2.10.0 (Build 25).'
+    ],
+    performance: [],
+    fixes: [
+      'Resolved inconsistent historical build label formatting across version manifests and bundled release catalogs.'
+    ],
+    security: [],
+    highlights: [
+      'Accurate historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) preserved across all release views.',
+      'Complete Build 1 through Build 25 release catalog and manifest parity.',
+      'Consistent manifest metadata and What\'s New history rendering across web and Android without altering historical builds.'
+    ]
+  },
+
   // Locally bundled clean Build 24 release entry (v2.9.0)
   build24Release: {
     version: '2.9.0',
@@ -9868,6 +9898,7 @@ const TasklyUpdateManager = {
       return String(rel.webDisplayBuild || rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, ''));
     }
     const num = parseInt(code, 10);
+    if (num === 250) return '25';
     if (num === 240) return '24';
     if (num === 230) return '23';
     if (num === 220) return '22';
@@ -10529,6 +10560,12 @@ const TasklyUpdateManager = {
       const exists = list.some(r => parseInt(r.versionCode, 10) === 240);
       if (!exists) {
         list = [this.build24Release, ...list];
+      }
+    }
+    if (installedCode >= 250 && this.build25Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 250);
+      if (!exists) {
+        list = [this.build25Release, ...list];
       }
     }
 

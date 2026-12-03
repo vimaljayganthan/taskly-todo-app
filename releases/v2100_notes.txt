@@ -1,0 +1,15 @@
+## Taskly v2.10.0 — Build 25
+
+### What's New & Fixed
+- **Release History & Metadata Consistency Update**: Synchronized corrected historical build labels (**Build 7.2** for `v1.7.0`, **Build 12.2** for `v2.1.1`, **Build 15.4** for `v2.3.2`, and **Build 15.5** for `v2.3.3`) across external version manifests, the bundled release catalog, and in-app What's New views without modifying historical version codes, release dates, or download links.
+- **Complete 25-Release Catalog & Asset Parity**: Added Build 25 (`v2.10.0`, `versionCode 250`) cleanly on top of Builds 1–24, preserved all historical APK SHA-256 entries (including Build 24), and updated the web service worker cache version cleanly to `taskly-pwa-v2.10.0`.
+
+### Release Verification Metadata
+- **Version**: `2.10.0` (`versionCode: 250`, Build 25)
+- **Package ID**: `com.taskly.app`
+- **APK Filename**: `taskly-v2.10.0.apk`
+- **APK Size**: `19,244,271` bytes (`18.4 MB`)
+- **APK SHA-256**: `8ce9f2ac7272fba360633cb1d285eae2845851bd1cf7f50665ca62730dfe8bfa`
+- **Content Bundle SHA-256**: `928a3865cabad65aa64cd21f9b24e589eaf9ffeed9028b4903afd0c833842503`
+- **Signing Schemes**: APK Signature Scheme v1/v2/v3 (verified by `apksigner`)
+- **Production Signing Certificate SHA-256**: `D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE`

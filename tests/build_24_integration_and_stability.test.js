@@ -525,12 +525,19 @@ describe('Taskly v2.9.0 Build 24 — Integration, Auth & Stability Regression Su
       assert.strictEqual(bundledCatalog.sha256, undefined, 'Bundled APK catalog must omit circular self-APK sha256');
       assert.strictEqual(bundledCatalog.fileSizeBytes, undefined, 'Bundled APK catalog must omit circular self-APK fileSizeBytes');
 
-      const apkPath = path.join(ROOT, 'releases/taskly-v2.9.0.apk');
-      assert.ok(fs.existsSync(apkPath), 'releases/taskly-v2.9.0.apk must exist');
+      const apkPath = path.join(ROOT, 'releases/taskly-v2.10.0.apk');
+      assert.ok(fs.existsSync(apkPath), 'releases/taskly-v2.10.0.apk must exist');
       const apkBytes = fs.readFileSync(apkPath);
       const actualApkSha = crypto.createHash('sha256').update(apkBytes).digest('hex');
-      assert.strictEqual(prodManifest.sha256, actualApkSha, 'External manifest sha256 must match releases/taskly-v2.9.0.apk');
-      assert.strictEqual(prodManifest.fileSizeBytes, apkBytes.length, 'External manifest fileSizeBytes must match releases/taskly-v2.9.0.apk');
+      assert.strictEqual(prodManifest.sha256, actualApkSha, 'External manifest sha256 must match releases/taskly-v2.10.0.apk');
+      assert.strictEqual(prodManifest.fileSizeBytes, apkBytes.length, 'External manifest fileSizeBytes must match releases/taskly-v2.10.0.apk');
+
+      const build24ApkPath = path.join(ROOT, 'releases/taskly-v2.9.0.apk');
+      assert.ok(fs.existsSync(build24ApkPath), 'Preserved Build 24 releases/taskly-v2.9.0.apk must remain intact');
+      const build24Sha = crypto.createHash('sha256').update(fs.readFileSync(build24ApkPath)).digest('hex');
+      assert.strictEqual(build24Sha, '74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776', 'Build 24 APK SHA-256 must remain untouched');
+      const b24Entry = prodManifest.history.find(h => Number(h.versionCode) === 240);
+      assert.ok(b24Entry && b24Entry.sha256 === build24Sha, 'Build 24 history entry must match preserved Build 24 APK');
 
       const apkListing = execFileSync('unzip', ['-l', apkPath], { encoding: 'utf8' });
       assert.ok(!apkListing.includes('assets/public/version-manifest.json'), 'APK must NOT bundle version-manifest.json');

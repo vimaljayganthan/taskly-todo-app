@@ -134,9 +134,9 @@ app.get(['/auth/confirmed', '/auth/confirmed.html'], (req, res) => {
 
 const APP_PKG_VERSION = (() => {
   try {
-    return require('./package.json').version || '2.9.0';
+    return require('./package.json').version || '2.10.0';
   } catch (_) {
-    return '2.9.0';
+    return '2.10.0';
   }
 })();
 
