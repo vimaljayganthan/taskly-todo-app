@@ -821,7 +821,7 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
         { code: '230', pill: 'Version 2.8.2 (Build 23)', historical: true },
         { code: '220', pill: 'Version 2.8.1 (Build 22)', historical: true },
         { code: '160', pill: 'Version 2.4.0 (Build 16)', historical: true },
-        { code: '153', pill: 'Version 2.3.3 (Build 15.3)', historical: true },
+        { code: '153', pill: 'Version 2.3.3 (Build 15.5)', historical: true },
         { code: '240', pill: 'Version 2.9.0 (Build 24)', historical: false }
       ];
 
@@ -851,7 +851,7 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
       assert.strictEqual(String(select.value), '240');
     });
 
-    test('displays Build 7.2 (v1.7.0) and Build 12.2 (v2.1.1) consistently across manifests and release history UI', () => {
+    test('displays Build 7.2 (v1.7.0), Build 12.2 (v2.1.1), Build 15.4 (v2.3.2), and Build 15.5 (v2.3.3) consistently across manifests and release history UI', () => {
       const publicManifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/version-manifest.json'), 'utf8'));
       const bundledCatalog = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/release-history.json'), 'utf8'));
       const previewManifest = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'public/preview-manifest.json'), 'utf8'));
@@ -871,6 +871,22 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
         assert.ok(b122.title.includes('Build 12.2') && !b122.title.includes('Build 12.1'));
       }
 
+      for (const source of [MANIFEST_JSON, publicManifest, bundledCatalog]) {
+        const b154 = source.history.find((r) => Number(r.versionCode) === 152);
+        const b155 = source.history.find((r) => Number(r.versionCode) === 153);
+        assert.ok(b154, 'v2.3.2 (versionCode 152) entry must exist');
+        assert.strictEqual(b154.version, '2.3.2');
+        assert.strictEqual(b154.displayBuild, '15.4');
+        assert.strictEqual(b154.buildLabel, 'Build 15.4');
+        assert.ok(b154.title.includes('Build 15.4') && !b154.title.includes('Build 15.2'));
+
+        assert.ok(b155, 'v2.3.3 (versionCode 153) entry must exist');
+        assert.strictEqual(b155.version, '2.3.3');
+        assert.strictEqual(b155.displayBuild, '15.5');
+        assert.strictEqual(b155.buildLabel, 'Build 15.5');
+        assert.ok(b155.title.includes('Build 15.5') && !b155.title.includes('Build 15.3'));
+      }
+
       TasklyUpdateManager.state.manifest = bundledCatalog;
       TasklyUpdateManager.state.installedVersionCode = 240;
       TasklyUpdateManager.state.installedVersionName = '2.9.0';
@@ -888,7 +904,12 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
       walk(historyList);
       assert.ok(renderedTags.includes('v1.7.0 (Build 7.2)'), 'History list must show v1.7.0 (Build 7.2)');
       assert.ok(renderedTags.includes('v2.1.1 (Build 12.2)'), 'History list must show v2.1.1 (Build 12.2)');
-      assert.ok(!renderedTags.some((t) => /\bBuild 8\b|\bBuild 12\.1\b/.test(t)), 'Must not show old Build 8 or Build 12.1 labels');
+      assert.ok(renderedTags.includes('v2.3.2 (Build 15.4)'), 'History list must show v2.3.2 (Build 15.4)');
+      assert.ok(renderedTags.includes('v2.3.3 (Build 15.5)'), 'History list must show v2.3.3 (Build 15.5)');
+      assert.ok(
+        !renderedTags.some((t) => /\bBuild 8\b|\bBuild 12\.1\b|\bBuild 15\.2\b|\bBuild 15\.3\b/.test(t)),
+        'Must not show old Build 8, Build 12.1, Build 15.2, or Build 15.3 labels'
+      );
 
       TasklyUpdateManager.openWhatsNew(8);
       assert.strictEqual(document.getElementById('whats-new-hero-version-pill').textContent, 'Version 1.7.0 (Build 7.2)');
@@ -899,10 +920,22 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
       assert.ok(document.getElementById('whats-new-hero-title').textContent.includes('Build 12.2'));
       assert.ok(document.getElementById('whats-new-diff-text').innerHTML.includes('v2.1.1 (Build 12.2)'));
 
+      TasklyUpdateManager.openWhatsNew(152);
+      assert.strictEqual(document.getElementById('whats-new-hero-version-pill').textContent, 'Version 2.3.2 (Build 15.4)');
+      assert.ok(document.getElementById('whats-new-hero-title').textContent.includes('Build 15.4'));
+      assert.ok(document.getElementById('whats-new-diff-text').innerHTML.includes('v2.3.2 (Build 15.4)'));
+
+      TasklyUpdateManager.openWhatsNew(153);
+      assert.strictEqual(document.getElementById('whats-new-hero-version-pill').textContent, 'Version 2.3.3 (Build 15.5)');
+      assert.ok(document.getElementById('whats-new-hero-title').textContent.includes('Build 15.5'));
+      assert.ok(document.getElementById('whats-new-diff-text').innerHTML.includes('v2.3.3 (Build 15.5)'));
+
       const select = document.getElementById('select-whats-new-version');
       const optTexts = (select.children || []).map((o) => o.textContent);
       assert.ok(optTexts.some((t) => t.includes('v1.7.0 (Build 7.2)')), 'Dropdown must show v1.7.0 (Build 7.2)');
       assert.ok(optTexts.some((t) => t.includes('v2.1.1 (Build 12.2)')), 'Dropdown must show v2.1.1 (Build 12.2)');
+      assert.ok(optTexts.some((t) => t.includes('v2.3.2 (Build 15.4)')), 'Dropdown must show v2.3.2 (Build 15.4)');
+      assert.ok(optTexts.some((t) => t.includes('v2.3.3 (Build 15.5)')), 'Dropdown must show v2.3.3 (Build 15.5)');
     });
   });
 });
