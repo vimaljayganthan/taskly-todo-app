@@ -28,6 +28,8 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 const GRADLE_PATH = path.join(ROOT_DIR, 'android', 'app', 'build.gradle');
 const MANIFEST_PATH = path.join(ROOT_DIR, 'releases', 'version-manifest.json');
 const PUBLIC_MANIFEST_PATH = path.join(ROOT_DIR, 'public', 'version-manifest.json');
+const BUNDLED_CATALOG_PATH = path.join(ROOT_DIR, 'public', 'release-history.json');
+const ANDROID_PUBLIC_ASSETS_DIR = path.join(ROOT_DIR, 'android', 'app', 'src', 'main', 'assets', 'public');
 const DRAFT_PATH = path.join(ROOT_DIR, 'releases', 'draft-release.json');
 
 // Expected Production Certificate Fingerprint (matches scripts/update-signing-password.py)
@@ -759,9 +761,205 @@ function publishRelease(args = {}) {
   return productionManifest;
 }
 
+/**
+ * Collect sorted relative file paths under a directory relative to baseDir.
+ */
+function listFilesSorted(dirPath, baseDir) {
+  if (!fs.existsSync(dirPath)) return [];
+  const results = [];
+  for (const entry of fs.readdirSync(dirPath, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+    if (entry.name.startsWith('.')) continue;
+    const fullPath = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listFilesSorted(fullPath, baseDir));
+    } else if (entry.isFile()) {
+      results.push(path.relative(baseDir, fullPath).replace(/\\/g, '/'));
+    }
+  }
+  return results;
+}
+
+/**
+ * Compute deterministic SHA-256 fingerprint over the immutable core web payload in public/.
+ * Excludes version-manifest.json and release-history.json so both bundled APK assets and external
+ * release manifests agree on contentBundleSha256 without circular binary hashing.
+ */
+function computeWebBundleSha256(publicDir = path.join(ROOT_DIR, 'public')) {
+  const coreFiles = ['index.html', 'app.js', 'styles.css', 'sw.js', 'manifest.webmanifest']
+    .filter(rel => fs.existsSync(path.join(publicDir, rel)));
+  const assetFiles = listFilesSorted(path.join(publicDir, 'assets'), publicDir);
+  const orderedFiles = [...coreFiles, ...assetFiles].sort();
+
+  const hash = crypto.createHash('sha256');
+  for (const relPath of orderedFiles) {
+    hash.update(relPath + '\0');
+    hash.update(fs.readFileSync(path.join(publicDir, relPath)));
+    hash.update('\0');
+  }
+  return hash.digest('hex');
+}
+
+/**
+ * Build non-circular offline release catalog (public/release-history.json) for bundling inside the APK.
+ * Preserves immutable historical SHA-256s for already-published versions and uses contentBundleSha256
+ * for the current build instead of self-referential APK binary checksums or placeholder strings.
+ */
+function buildBundledReleaseCatalog(sourceManifest, contentBundleSha256 = computeWebBundleSha256()) {
+  if (!sourceManifest || typeof sourceManifest !== 'object') {
+    throw new Error('Source manifest is required to build bundled release catalog.');
+  }
+  const currentCode = Number(sourceManifest.versionCode) || 0;
+  const history = Array.isArray(sourceManifest.history)
+    ? sourceManifest.history.map(entry => {
+        const clone = JSON.parse(JSON.stringify(entry));
+        if ((Number(clone.versionCode) || 0) >= currentCode) {
+          delete clone.sha256;
+          delete clone.fileSize;
+          delete clone.fileSizeBytes;
+          if (clone.internalReleaseMetadata && typeof clone.internalReleaseMetadata === 'object') {
+            delete clone.internalReleaseMetadata.sha256;
+            delete clone.internalReleaseMetadata.fileSize;
+            delete clone.internalReleaseMetadata.fileSizeBytes;
+            clone.internalReleaseMetadata.contentBundleSha256 = contentBundleSha256;
+          }
+          clone.contentBundleSha256 = contentBundleSha256;
+        }
+        return clone;
+      })
+    : [];
+
+  return {
+    schemaVersion: 2,
+    catalogType: 'bundled-release-catalog',
+    latestVersion: sourceManifest.latestVersion,
+    versionCode: sourceManifest.versionCode,
+    displayBuild: sourceManifest.displayBuild,
+    buildLabel: sourceManifest.buildLabel,
+    webVersion: sourceManifest.webVersion || sourceManifest.latestVersion,
+    webVersionCode: sourceManifest.webVersionCode || sourceManifest.versionCode,
+    webDisplayBuild: sourceManifest.webDisplayBuild || sourceManifest.displayBuild,
+    title: sourceManifest.title,
+    apkDownloadUrl: sourceManifest.apkDownloadUrl,
+    releaseNotes: sourceManifest.releaseNotes,
+    features: sourceManifest.features || [],
+    improvements: sourceManifest.improvements || [],
+    performance: sourceManifest.performance || [],
+    fixes: sourceManifest.fixes || [],
+    security: sourceManifest.security || [],
+    highlights: sourceManifest.highlights || [],
+    releaseDate: sourceManifest.releaseDate,
+    minimumSupportedVersion: sourceManifest.minimumSupportedVersion,
+    mandatoryUpdate: Boolean(sourceManifest.mandatoryUpdate),
+    packageId: 'com.taskly.app',
+    signingCertSha256: sourceManifest.signingCertSha256 || EXPECTED_PROD_FINGERPRINT,
+    contentBundleSha256,
+    history
+  };
+}
+
+/**
+ * Generate public/release-history.json and ensure Android APK assets strip version-manifest.json
+ * while bundling the synchronized non-circular release catalog.
+ */
+function syncBundledCatalogAndAssets() {
+  const sourceManifest = readProductionManifest(MANIFEST_PATH);
+  if (!sourceManifest) {
+    throw new Error(`Cannot sync bundled catalog: missing ${MANIFEST_PATH}`);
+  }
+  const contentBundleSha256 = computeWebBundleSha256();
+  const catalog = buildBundledReleaseCatalog(sourceManifest, contentBundleSha256);
+  const catalogJson = JSON.stringify(catalog, null, 2) + '\n';
+  fs.writeFileSync(BUNDLED_CATALOG_PATH, catalogJson, 'utf8');
+
+  if (fs.existsSync(ANDROID_PUBLIC_ASSETS_DIR)) {
+    const androidVersionManifest = path.join(ANDROID_PUBLIC_ASSETS_DIR, 'version-manifest.json');
+    if (fs.existsSync(androidVersionManifest)) {
+      fs.unlinkSync(androidVersionManifest);
+    }
+    fs.writeFileSync(path.join(ANDROID_PUBLIC_ASSETS_DIR, 'release-history.json'), catalogJson, 'utf8');
+  }
+  return { contentBundleSha256, catalogPath: BUNDLED_CATALOG_PATH };
+}
+
+/**
+ * Verify a built signed release APK and stamp its exact SHA-256, byte length, and contentBundleSha256
+ * atomically into both releases/version-manifest.json and public/version-manifest.json.
+ */
+function stampBuiltApkManifest(apkPath) {
+  if (!apkPath || !fs.existsSync(apkPath)) {
+    throw new Error(`Built APK not found: ${apkPath}`);
+  }
+  if (path.basename(apkPath).toLowerCase().includes('debug')) {
+    throw new Error(`Security Violation: Refusing to stamp debug APK (${apkPath})`);
+  }
+
+  const signing = verifyApkSigning(apkPath);
+  const metrics = computeSha256(apkPath);
+  const contentBundleSha256 = computeWebBundleSha256();
+  const gradleInfo = readGradleVersion();
+  const manifest = readProductionManifest(MANIFEST_PATH);
+  if (!manifest) {
+    throw new Error(`Cannot stamp manifest: missing ${MANIFEST_PATH}`);
+  }
+  if (Number(manifest.versionCode) !== Number(gradleInfo.versionCode)) {
+    throw new Error(`Version code mismatch: manifest=${manifest.versionCode}, gradle=${gradleInfo.versionCode}`);
+  }
+
+  const updated = JSON.parse(JSON.stringify(manifest));
+  updated.contentBundleSha256 = contentBundleSha256;
+  updated.fileSize = metrics.mb;
+  updated.fileSizeBytes = metrics.bytes;
+  updated.sha256 = metrics.sha256;
+  updated.signingCertSha256 = signing.fingerprint;
+
+  if (updated.internalReleaseMetadata && typeof updated.internalReleaseMetadata === 'object') {
+    updated.internalReleaseMetadata.fileSize = metrics.mb;
+    updated.internalReleaseMetadata.fileSizeBytes = metrics.bytes;
+    updated.internalReleaseMetadata.sha256 = metrics.sha256;
+    updated.internalReleaseMetadata.signingCertSha256 = signing.fingerprint;
+    updated.internalReleaseMetadata.contentBundleSha256 = contentBundleSha256;
+  }
+
+  if (Array.isArray(updated.history)) {
+    updated.history = updated.history.map(entry => {
+      if (Number(entry.versionCode) !== Number(updated.versionCode)) return entry;
+      const clone = JSON.parse(JSON.stringify(entry));
+      clone.fileSize = metrics.mb;
+      clone.fileSizeBytes = metrics.bytes;
+      clone.sha256 = metrics.sha256;
+      clone.signingCertSha256 = signing.fingerprint;
+      clone.contentBundleSha256 = contentBundleSha256;
+      if (clone.internalReleaseMetadata && typeof clone.internalReleaseMetadata === 'object') {
+        clone.internalReleaseMetadata.fileSize = metrics.mb;
+        clone.internalReleaseMetadata.fileSizeBytes = metrics.bytes;
+        clone.internalReleaseMetadata.sha256 = metrics.sha256;
+        clone.internalReleaseMetadata.signingCertSha256 = signing.fingerprint;
+        clone.internalReleaseMetadata.contentBundleSha256 = contentBundleSha256;
+      }
+      return clone;
+    });
+  }
+
+  const serialized = JSON.stringify(updated, null, 2) + '\n';
+  validateManifestData(JSON.parse(serialized), MANIFEST_PATH);
+  fs.writeFileSync(MANIFEST_PATH, serialized, 'utf8');
+  fs.writeFileSync(PUBLIC_MANIFEST_PATH, serialized, 'utf8');
+  return {
+    sha256: metrics.sha256,
+    fileSizeBytes: metrics.bytes,
+    fileSize: metrics.mb,
+    contentBundleSha256,
+    fingerprint: signing.fingerprint
+  };
+}
+
 // Module Exports for Automated Testing
 module.exports = {
   computeSha256,
+  computeWebBundleSha256,
+  buildBundledReleaseCatalog,
+  syncBundledCatalogAndAssets,
+  stampBuiltApkManifest,
   verifyApkSigning,
   findApksigner,
   prepareRelease,
@@ -774,7 +972,8 @@ module.exports = {
   EXPECTED_PROD_FINGERPRINT,
   DRAFT_PATH,
   MANIFEST_PATH,
-  PUBLIC_MANIFEST_PATH
+  PUBLIC_MANIFEST_PATH,
+  BUNDLED_CATALOG_PATH
 };
 
 // CLI Execution (when executed directly from terminal)
@@ -832,9 +1031,25 @@ if (require.main === module) {
       case 'publish':
         publishRelease(parsedArgs);
         break;
+      case 'sync-catalog':
+        const syncRes = syncBundledCatalogAndAssets();
+        console.log(`\n✓ Bundled catalog synchronized: ${syncRes.catalogPath}`);
+        console.log(`  contentBundleSha256: ${syncRes.contentBundleSha256}\n`);
+        break;
+      case 'stamp-apk':
+        if (!argv[1]) {
+          console.error('Please specify signed APK path: node scripts/release-manager.js stamp-apk <path>');
+          process.exit(1);
+        }
+        const stamped = stampBuiltApkManifest(argv[1]);
+        console.log(`\n✓ Manifests stamped from signed APK: ${argv[1]}`);
+        console.log(`  SHA-256:             ${stamped.sha256}`);
+        console.log(`  Size:                ${stamped.fileSize} (${stamped.fileSizeBytes} bytes)`);
+        console.log(`  contentBundleSha256: ${stamped.contentBundleSha256}\n`);
+        break;
       default:
         console.log(`Unknown command: ${command}`);
-        console.log('Available commands: status, checksum, verify-signature, prepare, publish');
+        console.log('Available commands: status, checksum, verify-signature, prepare, publish, sync-catalog, stamp-apk');
         break;
     }
   } catch (err) {

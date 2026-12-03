@@ -28,7 +28,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 
-  <link rel="stylesheet" href="/styles.css?v=2.8.2">
+  <link rel="stylesheet" href="/styles.css?v=2.9.0">
   <script>
     /* Synchronous First-Frame Initial-Render Gate:
        Prevents ANY dashboard flash on genuine cold launches before app.js executes.
@@ -892,6 +892,7 @@
                     <span class="view-chevron">›</span>
                   </button>
                   <p class="profile-age" id="profile-display-age" style="display: none;">Age: 18</p>
+                  <p id="profile-save-status" style="display: none; font-size: 0.75rem; font-weight: 600; color: #16a34a; margin: 4px 0 0 0;" role="status"></p>
                 </div>
               </div>
 
@@ -1016,7 +1017,7 @@
                         <span class="menu-item-label">Version</span>
                       </div>
                       <div class="menu-item-right-wrap">
-                        <span class="menu-item-val" id="profile-version-badge">v2.8.2</span>
+                        <span class="menu-item-val" id="profile-version-badge">v2.9.0</span>
                         <span class="menu-chevron">›</span>
                       </div>
                     </button>
@@ -1569,6 +1570,8 @@
             <h3 class="modal-title">Edit Details</h3>
             <button type="button" class="btn-close-modal" id="btn-close-edit-modal">×</button>
           </div>
+          <div id="edit-profile-error" class="auth-error-msg" style="display: none; margin-bottom: 12px;" role="alert"></div>
+          <div id="edit-profile-success" class="auth-success-msg" style="display: none; margin-bottom: 12px;" role="status"></div>
           <form id="form-edit-profile" class="modal-form">
             <div class="form-group">
               <label for="edit-email" class="form-label">Email Address</label>
@@ -1584,7 +1587,7 @@
             </div>
             <div class="modal-actions">
               <button type="button" class="btn-modal-cancel" id="btn-cancel-edit">Cancel</button>
-              <button type="submit" class="btn-primary-compact">Save Changes</button>
+              <button type="submit" class="btn-primary-compact" id="btn-save-edit-profile">Save Changes</button>
             </div>
           </form>
         </div>
@@ -1906,7 +1909,7 @@
             <div class="version-update-card" id="version-update-details-card" style="display: none;">
               <div class="version-update-head">
                 <div class="update-head-top-row">
-                  <span class="update-version-badge" id="version-update-meta">v2.8.2 • Build 23</span>
+                  <span class="update-version-badge" id="version-update-meta">v2.9.0 • Build 24</span>
                   <span class="update-release-date" id="version-update-date"></span>
                 </div>
                 <div class="update-title-row">
@@ -3324,6 +3327,6 @@
   </div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=2.8.2"></script>
+  <script src="/app.js?v=2.9.0"></script>
 </body>
 </html>

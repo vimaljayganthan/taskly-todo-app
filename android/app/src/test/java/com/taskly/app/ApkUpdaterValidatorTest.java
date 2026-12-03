@@ -400,4 +400,78 @@ public class ApkUpdaterValidatorTest {
             assertTrue(ex.getMessage().contains("trust anchor"));
         }
     }
+
+    private static File resolveProjectFile(String relativePath) {
+        File candidate = new File("../../" + relativePath);
+        if (candidate.exists()) return candidate;
+        candidate = new File("../" + relativePath);
+        if (candidate.exists()) return candidate;
+        return new File(relativePath);
+    }
+
+    @Test
+    public void realBuild24ApkPassesManifestSha256DownloadStructureAndCertVerification() throws Exception {
+        File realBuild24Apk = resolveProjectFile("releases/taskly-v2.9.0.apk");
+        File externalManifest = resolveProjectFile("releases/version-manifest.json");
+        assertTrue("Expected releases/taskly-v2.9.0.apk to exist", realBuild24Apk.exists());
+        assertTrue("Expected releases/version-manifest.json to exist", externalManifest.exists());
+
+        String manifestJson = new String(Files.readAllBytes(externalManifest.toPath()), StandardCharsets.UTF_8);
+        java.util.regex.Matcher shaMatcher = java.util.regex.Pattern.compile("\"sha256\"\\s*:\\s*\"([a-fA-F0-9]{64})\"").matcher(manifestJson);
+        java.util.regex.Matcher sizeMatcher = java.util.regex.Pattern.compile("\"fileSizeBytes\"\\s*:\\s*(\\d+)").matcher(manifestJson);
+        assertTrue("Manifest must contain 64-hex sha256", shaMatcher.find());
+        assertTrue("Manifest must contain fileSizeBytes", sizeMatcher.find());
+
+        String expectedSha256 = shaMatcher.group(1);
+        long expectedFileSize = Long.parseLong(sizeMatcher.group(1));
+        byte[] realApkBytes = Files.readAllBytes(realBuild24Apk.toPath());
+        assertEquals("APK byte length must match manifest fileSizeBytes", expectedFileSize, realApkBytes.length);
+
+        routes.put("/taskly-v2.9.0.apk", out -> writeResponse(out, 200, "application/vnd.android.package-archive", realApkBytes));
+
+        File dest = new File(tmpFolder.getRoot(), "downloaded-b24.apk");
+        AtomicInteger progressEvents = new AtomicInteger(0);
+        ApkUpdaterValidator.downloadApkWithRetry(
+            baseUrl() + "/taskly-v2.9.0.apk",
+            dest,
+            expectedSha256,
+            expectedFileSize,
+            2,
+            10L,
+            null,
+            (downloaded, total, pct) -> progressEvents.incrementAndGet(),
+            null
+        );
+
+        assertTrue("Expected download progress callbacks", progressEvents.get() > 0);
+        ApkUpdaterValidator.validateApkArchiveStructure(dest);
+        List<String> jarFps = ApkUpdaterValidator.extractJarCertificateFingerprints(dest);
+        assertFalse("JAR signing cert must exist in Build 24 APK", jarFps.isEmpty());
+        assertEquals(
+            ApkUpdaterValidator.normalizeFingerprint(ApkUpdaterValidator.EXPECTED_PROD_CERT_SHA256),
+            ApkUpdaterValidator.normalizeFingerprint(jarFps.get(0))
+        );
+
+        // Tampered manifest checksum must fail closed
+        char flipped = expectedSha256.charAt(0) == '0' ? '1' : '0';
+        String wrongSha = flipped + expectedSha256.substring(1);
+        File tamperedDest = new File(tmpFolder.getRoot(), "tampered-b24.apk");
+        try {
+            ApkUpdaterValidator.downloadApkWithRetry(
+                baseUrl() + "/taskly-v2.9.0.apk",
+                tamperedDest,
+                wrongSha,
+                expectedFileSize,
+                1,
+                10L,
+                null,
+                null,
+                null
+            );
+            fail("Expected SHA-256 mismatch to fail closed");
+        } catch (ApkUpdaterValidator.UpdaterException ex) {
+            assertEquals("checksum", ex.category);
+            assertTrue(ex.getMessage().contains("SHA-256 checksum verification failed"));
+        }
+    }
 }

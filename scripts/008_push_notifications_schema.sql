@@ -7,6 +7,13 @@
 
 BEGIN;
 
+DO $$
+BEGIN
+  IF to_regclass('public.support_tickets') IS NULL THEN
+    RAISE EXCEPTION 'Prerequisite missing: apply scripts/007_customer_support_tickets_schema.sql before scripts/008_push_notifications_schema.sql';
+  END IF;
+END $$;
+
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
 -- ==============================================================================

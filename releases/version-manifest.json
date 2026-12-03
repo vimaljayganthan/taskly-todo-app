@@ -1,52 +1,111 @@
 {
-  "latestVersion": "2.8.2",
-  "versionCode": 230,
-  "displayBuild": "23",
-  "buildLabel": "Build 23",
-  "webVersion": "2.8.2",
-  "webVersionCode": 230,
-  "webDisplayBuild": "23",
-  "title": "Taskly v2.8.2 — Release History Selector & Profile Reliability Fix",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.2-b23/taskly-v2.8.2.apk",
-  "releaseNotes": "Fixed a critical Android WebView bug where tapping the Release Version selector opened a full-screen splash image dialog instead of the release list, plus profile UI polish and platform reliability hardening.",
+  "latestVersion": "2.9.0",
+  "versionCode": 240,
+  "displayBuild": "24",
+  "buildLabel": "Build 24",
+  "webVersion": "2.9.0",
+  "webVersionCode": 240,
+  "webDisplayBuild": "24",
+  "title": "Taskly v2.9.0 — Complete App Integration, Google Auth & Performance Upgrade",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.9.0-b24/taskly-v2.9.0.apk",
+  "releaseNotes": "End-to-end integration across Tasks, Smart Lists, Analytics, Notifications, Offline Cache, and Google Authentication with faster rendering and stronger reliability.",
   "features": [
-    "Clean, scrollable release version selector dialog inside What's New across all Android devices and themes."
+    "Home Progress Overview filter dropdown now dynamically scopes completion momentum across Week, Month, and All Time.",
+    "Offline task cache recovery keeps authenticated user tasks accessible when offline and synchronizes cleanly once back online."
   ],
   "improvements": [
-    "Reorganized the Profile menu into logical sections with refined visual hierarchy and a cleaner single desktop notification bell.",
-    "Added matching light and dark color-scheme styling and option contrast for the release version selector."
+    "Hardened native Android & Web Google OAuth with stale-listener cleanup, preview origin preservation, PKCE exchange protection, and cached startup configuration.",
+    "Scoped quick notes and reminder registries per authenticated user with complete cross-user isolation on account switching and sign-out.",
+    "Aligned Smart Lists occurrence removal, postpone payloads, streak preservation, and calendar O(N) rendering for smoother 60fps UI updates."
   ],
   "performance": [
-    "Eliminated native theme drawable leakage into Android WebView AlertDialogs and hardened startup and storage reliability."
+    "Eliminated duplicate startup fetches and redundant tab re-renders, debounced FAQ search, and added rotation-safe viewport handling on Android."
   ],
   "fixes": [
-    "Removed the legacy view-level splash drawable from AppTheme.NoActionBarLaunch and switched MainActivity onto AppTheme.NoActionBar before UI inflation so WebView select dialogs never stretch into a full-screen ivory logo overlay.",
-    "Added a dedicated AppTheme.AlertDialog style to isolate WebView popups across Android 12+ and legacy devices."
+    "Re-applied MainActivity light theme cleanly after BridgeActivity initialization and prevented background service worker updates from interrupting active edits.",
+    "Preserved Profile dog avatar and edit action button cleanly across profile re-renders."
   ],
   "highlights": [
-    "Fixed Android Release Version selector opening a full-screen Taskly splash overlay.",
-    "Smoothly browse all historical releases from Build 23 back to Build 1.",
-    "Polished Profile menu organization and multi-theme selector contrast."
+    "Hardened Google Sign-In flow, account isolation, and cold-start auth recovery across Android and Web.",
+    "Offline task caching and user-scoped reminder reconciliation for reliable sync.",
+    "Faster Calendar, Progress filter integration, and full Smart Lists reliability alignment."
   ],
-  "releaseDate": "2026-12-02",
+  "releaseDate": "2026-12-03",
   "minimumSupportedVersion": "1.0.0",
-  "fileSize": "18.3 MB",
-  "fileSizeBytes": 19233034,
-  "sha256": "9e137c2d143f65b56b55d072d560608fa76c0abbc016d0bfd72b728f233bac88",
-  "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+  "fileSize": "18.4 MB",
+  "fileSizeBytes": 19243344,
+  "sha256": "74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776",
+  "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
   "mandatoryUpdate": false,
   "internalReleaseMetadata": {
     "packageId": "com.taskly.app",
-    "apkFileName": "taskly-v2.8.2.apk",
-    "fileSize": "18.3 MB",
-    "fileSizeBytes": 19233034,
-    "sha256": "9e137c2d143f65b56b55d072d560608fa76c0abbc016d0bfd72b728f233bac88",
-    "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+    "apkFileName": "taskly-v2.9.0.apk",
+    "fileSize": "18.4 MB",
+    "fileSizeBytes": 19243344,
+    "sha256": "74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776",
+    "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
     "signatureScheme": "APK Signature Scheme v1/v2/v3",
     "minSdkVersion": "24",
-    "targetSdkVersion": "36"
+    "targetSdkVersion": "36",
+    "contentBundleSha256": "1818ba8b696c335e82105a3407b93466b249d293776d856dda19c2e4a34e72f7"
   },
   "history": [
+    {
+      "version": "2.9.0",
+      "versionName": "2.9.0",
+      "versionCode": 240,
+      "releaseDate": "2026-12-03",
+      "displayBuild": "24",
+      "buildLabel": "Build 24",
+      "title": "Taskly v2.9.0 — Complete App Integration, Google Auth & Performance Upgrade",
+      "releaseNotes": "End-to-end integration across Tasks, Smart Lists, Analytics, Notifications, Offline Cache, and Google Authentication with faster rendering and stronger reliability.",
+      "summary": "End-to-end integration across Tasks, Smart Lists, Analytics, Notifications, Offline Cache, and Google Authentication with faster rendering and stronger reliability.",
+      "features": [
+        "Home Progress Overview filter dropdown now dynamically scopes completion momentum across Week, Month, and All Time.",
+        "Offline task cache recovery keeps authenticated user tasks accessible when offline and synchronizes cleanly once back online."
+      ],
+      "improvements": [
+        "Hardened native Android & Web Google OAuth with stale-listener cleanup, preview origin preservation, PKCE exchange protection, and cached startup configuration.",
+        "Scoped quick notes and reminder registries per authenticated user with complete cross-user isolation on account switching and sign-out.",
+        "Aligned Smart Lists occurrence removal, postpone payloads, streak preservation, and calendar O(N) rendering for smoother 60fps UI updates."
+      ],
+      "performance": [
+        "Eliminated duplicate startup fetches and redundant tab re-renders, debounced FAQ search, and added rotation-safe viewport handling on Android."
+      ],
+      "fixes": [
+        "Re-applied MainActivity light theme cleanly after BridgeActivity initialization and prevented background service worker updates from interrupting active edits.",
+        "Preserved Profile dog avatar and edit action button cleanly across profile re-renders."
+      ],
+      "security": [
+        "Removed unsafe WebView OAuth fallback and added strict API date, settings, and prerequisite database guards."
+      ],
+      "highlights": [
+        "Hardened Google Sign-In flow, account isolation, and cold-start auth recovery across Android and Web.",
+        "Offline task caching and user-scoped reminder reconciliation for reliable sync.",
+        "Faster Calendar, Progress filter integration, and full Smart Lists reliability alignment."
+      ],
+      "apkFileName": "taskly-v2.9.0.apk",
+      "fileSize": "18.4 MB",
+      "fileSizeBytes": 19243344,
+      "sha256": "74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776",
+      "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.9.0-b24/taskly-v2.9.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.9.0.apk",
+        "fileSize": "18.4 MB",
+        "fileSizeBytes": 19243344,
+        "sha256": "74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776",
+        "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+        "signatureScheme": "APK Signature Scheme v1/v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36",
+        "contentBundleSha256": "1818ba8b696c335e82105a3407b93466b249d293776d856dda19c2e4a34e72f7"
+      },
+      "contentBundleSha256": "1818ba8b696c335e82105a3407b93466b249d293776d856dda19c2e4a34e72f7"
+    },
     {
       "version": "2.8.2",
       "versionName": "2.8.2",
@@ -954,5 +1013,6 @@
       "improvements": [],
       "fixes": []
     }
-  ]
+  ],
+  "contentBundleSha256": "1818ba8b696c335e82105a3407b93466b249d293776d856dda19c2e4a34e72f7"
 }

@@ -183,6 +183,11 @@ function computeReportFields(userId, reportData, existingCreatedAt = null) {
     }
   }
 
+  const rawSnapshot = Array.isArray(reportData.routinesSnapshot)
+    ? reportData.routinesSnapshot
+    : (Array.isArray(reportData.routines_snapshot) ? reportData.routines_snapshot : []);
+  const routinesSnapshot = JSON.parse(JSON.stringify(rawSnapshot));
+
   const nowIso = new Date().toISOString();
   return {
     id: reportData.id || crypto.randomUUID(),
@@ -206,12 +211,40 @@ function computeReportFields(userId, reportData, existingCreatedAt = null) {
     cancelledRoutines,
     completedList: completedRoutines,
     incompleteList: incompleteRoutines,
-    routinesSnapshot: Array.isArray(reportData.routinesSnapshot) ? reportData.routinesSnapshot : [],
+    routinesSnapshot,
     carryForwardDecision: reportData.carryForwardDecision || reportData.carry_forward_decision || 'pending',
     createdAt: existingCreatedAt || reportData.createdAt || reportData.created_at || nowIso,
     updatedAt: nowIso,
     isReconciled: Boolean(reportData.isReconciled || reportData.is_reconciled)
   };
+}
+
+function normalizeDeletedReportDates(raw) {
+  let list = raw;
+  if (typeof list === 'string') {
+    try { list = JSON.parse(list); } catch (_) { list = []; }
+  }
+  if (!Array.isArray(list)) return [];
+  const unique = new Set();
+  for (const item of list) {
+    if (typeof item === 'string' && YMD_RE.test(item.trim())) {
+      unique.add(item.trim());
+    }
+  }
+  return Array.from(unique).sort();
+}
+
+function normalizeRoutineRecurrence(recurrence, hasEndDate) {
+  if (recurrence === undefined || recurrence === null || String(recurrence).trim() === '') {
+    return hasEndDate ? 'once' : 'daily';
+  }
+  const normalized = String(recurrence).trim().toLowerCase();
+  if (normalized !== 'daily' && normalized !== 'once') {
+    const err = new Error(`Invalid recurrence value "${recurrence}". Expected "daily" or "once".`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return normalized;
 }
 
 function mapReportFromDb(row) {
@@ -256,11 +289,15 @@ function mapReportFromDb(row) {
     cancelledRoutines,
     completedList: completedRoutines,
     incompleteList: incompleteRoutines,
-    routinesSnapshot: Array.isArray(row.routines_snapshot) ? row.routines_snapshot : (Array.isArray(row.routinesSnapshot) ? row.routinesSnapshot : []),
+    routinesSnapshot: Array.isArray(row.routines_snapshot)
+      ? row.routines_snapshot
+      : (Array.isArray(row.routinesSnapshot)
+          ? row.routinesSnapshot
+          : (typeof row.routines_snapshot === 'string' ? (() => { try { const p = JSON.parse(row.routines_snapshot); return Array.isArray(p) ? p : []; } catch (_) { return []; } })() : [])),
     carryForwardDecision: row.carry_forward_decision || row.carryForwardDecision || 'pending',
     createdAt: row.created_at || row.createdAt || null,
     updatedAt: row.updated_at || row.updatedAt || null,
-    isReconciled: Boolean(row.is_reconciled || row.isReconciled)
+    isReconciled: Boolean(row.is_reconciled !== undefined ? row.is_reconciled : row.isReconciled)
   };
 }
 
@@ -271,7 +308,9 @@ function mapSettingsFromDb(row) {
       dailySummaryTime: '22:00',
       timezone: 'UTC',
       streakThreshold: 80,
-      streakResetAt: null
+      streakResetAt: null,
+      deletedReportDates: [],
+      updatedAt: null
     };
   }
   return {
@@ -286,6 +325,7 @@ function mapSettingsFromDb(row) {
     streakResetAt: row.streak_reset_at !== undefined
       ? row.streak_reset_at
       : (row.streakResetAt !== undefined ? row.streakResetAt : null),
+    deletedReportDates: normalizeDeletedReportDates(row.deleted_report_dates !== undefined ? row.deleted_report_dates : row.deletedReportDates),
     updatedAt: row.updated_at || row.updatedAt || null
   };
 }
@@ -351,6 +391,19 @@ class SupabaseSmartListAdapter {
       reports: options.reportsTable || 'smart_routine_reports',
       settings: options.settingsTable || 'smart_routine_settings'
     };
+    this._settingsQueue = new Map();
+  }
+
+  _withSettingsLock(userId, fn) {
+    const prev = this._settingsQueue.get(userId) || Promise.resolve();
+    const next = prev.then(fn, fn);
+    const cleanup = next.finally(() => {
+      if (this._settingsQueue.get(userId) === cleanup) {
+        this._settingsQueue.delete(userId);
+      }
+    });
+    this._settingsQueue.set(userId, cleanup);
+    return next;
   }
 
   _validateUserId(userId, opName) {
@@ -429,16 +482,10 @@ class SupabaseSmartListAdapter {
     return code === '42703' || code === 'PGRST204' || /could not find the '.*' column|column .* does not exist/i.test(msg);
   }
 
-  async _upsertOptionalColumns(tableName, payload, upsertOptions, optionalCols, singleMode, opName) {
-    const buildQuery = (rowPayload) => {
-      let q = this.client.from(tableName).upsert(rowPayload, upsertOptions);
-      if (singleMode === 'single') q = q.select('*').single();
-      else if (singleMode === 'maybeSingle') q = q.select('*').maybeSingle();
-      return q;
-    };
-
+  async _mutateWithOptionalColumns(buildQuery, payload, optionalCols, opName) {
     try {
-      return await this._exec(buildQuery(payload), opName);
+      const data = await this._exec(buildQuery(payload), opName);
+      return { data, usedSchemaFallback: false };
     } catch (err) {
       if (!this._isMissingColumnError(err) || !Array.isArray(optionalCols) || optionalCols.length === 0) {
         throw err;
@@ -447,8 +494,20 @@ class SupabaseSmartListAdapter {
       for (const col of optionalCols) {
         delete fallbackPayload[col];
       }
-      return await this._exec(buildQuery(fallbackPayload), `${opName}.schemaFallback`);
+      const data = await this._exec(buildQuery(fallbackPayload), `${opName}.schemaFallback`);
+      return { data, usedSchemaFallback: true };
     }
+  }
+
+  async _upsertOptionalColumns(tableName, payload, upsertOptions, optionalCols, singleMode, opName) {
+    const buildQuery = (rowPayload) => {
+      let q = this.client.from(tableName).upsert(rowPayload, upsertOptions);
+      if (singleMode === 'single') q = q.select('*').single();
+      else if (singleMode === 'maybeSingle') q = q.select('*').maybeSingle();
+      return q;
+    };
+    const { data } = await this._mutateWithOptionalColumns(buildQuery, payload, optionalCols, opName);
+    return data;
   }
 
   async _exec(queryOrPromise, opName) {
@@ -559,30 +618,40 @@ class SupabaseSmartListAdapter {
 
     const cleanStart = startDate ? toYmdString(startDate) : null;
     const cleanEnd = endDate ? toYmdString(endDate) : null;
+    if (cleanStart && cleanEnd && cleanEnd < cleanStart) {
+      const err = new Error('Invalid date range: endDate cannot be earlier than startDate');
+      err.statusCode = 400;
+      throw err;
+    }
+    const cleanRecurrence = normalizeRoutineRecurrence(recurrence, Boolean(cleanEnd));
     const createdIso = createdAt ? new Date(createdAt).toISOString() : new Date().toISOString();
     const id = crypto.randomUUID();
 
-    // Only write guaranteed production schema columns (Migrations 002–006)
     const insertPayload = {
       id,
       user_id: validUserId,
       title: trimmed,
       order_index: numericOrder,
+      start_date: cleanStart,
+      end_date: cleanEnd,
+      recurrence: cleanRecurrence,
       created_at: createdIso
     };
 
-    const inserted = await this._exec(
-      this.client
+    const { data: inserted, usedSchemaFallback } = await this._mutateWithOptionalColumns(
+      (rowPayload) => this.client
         .from(this.tables.routines)
-        .insert(insertPayload)
+        .insert(rowPayload)
         .select('*')
         .single(),
+      insertPayload,
+      ['start_date', 'end_date', 'recurrence'],
       'addRoutine'
     );
 
     const todayStr = toYmdString(new Date());
     if (cleanStart && cleanStart > todayStr) {
-      const isOneDay = Boolean(cleanEnd && cleanEnd === cleanStart) || recurrence === 'once';
+      const isOneDay = Boolean(cleanEnd && cleanEnd === cleanStart) || cleanRecurrence === 'once';
       await this._exec(
         this.client
           .from(this.tables.completions)
@@ -602,9 +671,11 @@ class SupabaseSmartListAdapter {
     }
 
     const mapped = mapRoutineFromDb(inserted);
-    if (cleanStart) mapped.startDate = cleanStart;
-    if (cleanEnd) mapped.endDate = cleanEnd;
-    mapped.recurrence = recurrence || (cleanEnd ? 'once' : 'daily');
+    if (usedSchemaFallback) {
+      if (cleanStart) mapped.startDate = cleanStart;
+      if (cleanEnd) mapped.endDate = cleanEnd;
+      mapped.recurrence = cleanRecurrence;
+    }
     return mapped;
   }
 
@@ -615,6 +686,7 @@ class SupabaseSmartListAdapter {
     }
 
     const patch = { updated_at: new Date().toISOString() };
+    const optionalCols = [];
     if (updates.title !== undefined) {
       if (typeof updates.title !== 'string' || !updates.title.trim()) {
         const err = new Error('Routine title cannot be empty');
@@ -645,18 +717,45 @@ class SupabaseSmartListAdapter {
       patch.order_index = updates.orderIndex;
     }
 
+    if (updates.startDate !== undefined || updates.start_date !== undefined) {
+      const rawStart = updates.startDate !== undefined ? updates.startDate : updates.start_date;
+      patch.start_date = rawStart ? toYmdString(rawStart) : null;
+      optionalCols.push('start_date');
+    }
+    if (updates.endDate !== undefined || updates.end_date !== undefined) {
+      const rawEnd = updates.endDate !== undefined ? updates.endDate : updates.end_date;
+      patch.end_date = rawEnd ? toYmdString(rawEnd) : null;
+      optionalCols.push('end_date');
+    }
+    if (patch.start_date && patch.end_date && patch.end_date < patch.start_date) {
+      const err = new Error('Invalid date range: endDate cannot be earlier than startDate');
+      err.statusCode = 400;
+      throw err;
+    }
+    if (updates.recurrence !== undefined) {
+      patch.recurrence = normalizeRoutineRecurrence(updates.recurrence, Boolean(patch.end_date));
+      optionalCols.push('recurrence');
+    }
+    if (updates.deletedAt !== undefined || updates.deleted_at !== undefined) {
+      patch.deleted_at = updates.deletedAt !== undefined ? updates.deletedAt : updates.deleted_at;
+      optionalCols.push('deleted_at');
+    }
+
     let updated;
     try {
-      updated = await this._exec(
-        this.client
+      const res = await this._mutateWithOptionalColumns(
+        (rowPayload) => this.client
           .from(this.tables.routines)
-          .update(patch)
+          .update(rowPayload)
           .eq('id', routineId)
           .eq('user_id', validUserId)
           .select('*')
           .maybeSingle(),
+        patch,
+        optionalCols,
         'updateRoutine'
       );
+      updated = res.data;
     } catch (err) {
       if (err.code === '22P02') return null;
       throw err;
@@ -1514,7 +1613,7 @@ class SupabaseSmartListAdapter {
         updated_at: new Date().toISOString()
       },
       { onConflict: 'user_id' },
-      ['timezone'],
+      ['timezone', 'streak_threshold', 'streak_reset_at'],
       null,
       'resetStreak'
     );
@@ -1632,7 +1731,6 @@ class SupabaseSmartListAdapter {
       existing ? existing.createdAt : null
     );
 
-    // Strictly target columns present across Migrations 002–004
     const dbPayload = {
       id: computed.id,
       user_id: validUserId,
@@ -1652,17 +1750,21 @@ class SupabaseSmartListAdapter {
       incomplete_routines: computed.incompleteRoutines,
       postponed_routines: computed.postponedRoutines,
       cancelled_routines: computed.cancelledRoutines,
+      routines_snapshot: Array.isArray(computed.routinesSnapshot) ? computed.routinesSnapshot : [],
+      is_reconciled: Boolean(computed.isReconciled),
       carry_forward_decision: computed.carryForwardDecision,
       created_at: computed.createdAt,
       updated_at: computed.updatedAt
     };
 
-    const upserted = await this._upsertOptionalColumns(
-      this.tables.reports,
+    const { data: upserted, usedSchemaFallback } = await this._mutateWithOptionalColumns(
+      (rowPayload) => this.client
+        .from(this.tables.reports)
+        .upsert(rowPayload, { onConflict: 'user_id,date', ignoreDuplicates: !overwrite })
+        .select('*')
+        .maybeSingle(),
       dbPayload,
-      { onConflict: 'user_id,date', ignoreDuplicates: !overwrite },
-      ['status_badge', 'closing_statement'],
-      'maybeSingle',
+      ['status_badge', 'closing_statement', 'is_reconciled', 'routines_snapshot'],
       'saveReport'
     );
 
@@ -1670,13 +1772,98 @@ class SupabaseSmartListAdapter {
 
     if (upserted) {
       const mapped = mapReportFromDb(upserted);
-      mapped.routinesSnapshot = computed.routinesSnapshot;
-      mapped.isReconciled = computed.isReconciled;
+      if (usedSchemaFallback) {
+        mapped.routinesSnapshot = computed.routinesSnapshot;
+        mapped.isReconciled = computed.isReconciled;
+      }
       return mapped;
     }
 
     const refreshed = await this.getReport(validUserId, cleanDate);
     return refreshed || computed;
+  }
+
+  async _recordDeletedReportDates(validUserId, datesToAdd) {
+    return this._withSettingsLock(validUserId, async () => {
+      const cleanToAdd = normalizeDeletedReportDates(datesToAdd);
+      if (cleanToAdd.length === 0) return [];
+
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const currentRow = await this._exec(
+          this.client
+            .from(this.tables.settings)
+            .select('*')
+            .eq('user_id', validUserId)
+            .maybeSingle(),
+          'recordDeletedReportDates.read'
+        );
+
+        if (!currentRow) {
+          const seedPayload = {
+            user_id: validUserId,
+            daily_summary_enabled: true,
+            daily_summary_time: '22:00',
+            timezone: 'UTC',
+            streak_threshold: 80,
+            streak_reset_at: null,
+            deleted_report_dates: cleanToAdd,
+            updated_at: new Date().toISOString()
+          };
+          const { data: seeded } = await this._mutateWithOptionalColumns(
+            (rowPayload) => this.client
+              .from(this.tables.settings)
+              .upsert(rowPayload, { onConflict: 'user_id', ignoreDuplicates: true })
+              .select('*')
+              .maybeSingle(),
+            seedPayload,
+            ['timezone', 'streak_threshold', 'streak_reset_at', 'deleted_report_dates'],
+            'recordDeletedReportDates.seed'
+          );
+          if (seeded) {
+            return normalizeDeletedReportDates(seeded.deleted_report_dates);
+          }
+          continue;
+        }
+
+        const existingDates = normalizeDeletedReportDates(currentRow.deleted_report_dates);
+        const mergedDates = normalizeDeletedReportDates([...existingDates, ...cleanToAdd]);
+        if (mergedDates.length === existingDates.length) {
+          return mergedDates;
+        }
+
+        const prevMs = currentRow.updated_at ? Date.parse(currentRow.updated_at) : 0;
+        const nowMs = Date.now();
+        const nextUpdatedAt = new Date(!isNaN(prevMs) && prevMs >= nowMs ? prevMs + 1 : nowMs).toISOString();
+        const patch = {
+          deleted_report_dates: mergedDates,
+          updated_at: nextUpdatedAt
+        };
+        const { data: updated, usedSchemaFallback } = await this._mutateWithOptionalColumns(
+          (rowPayload) => {
+            let q = this.client
+              .from(this.tables.settings)
+              .update(rowPayload)
+              .eq('user_id', validUserId);
+            if (currentRow.updated_at) {
+              q = q.eq('updated_at', currentRow.updated_at);
+            }
+            return q.select('*').maybeSingle();
+          },
+          patch,
+          ['deleted_report_dates'],
+          'recordDeletedReportDates.casUpdate'
+        );
+
+        if (usedSchemaFallback) {
+          return mergedDates;
+        }
+        if (updated) {
+          return normalizeDeletedReportDates(updated.deleted_report_dates);
+        }
+      }
+
+      return cleanToAdd;
+    });
   }
 
   async deleteReport(userId, reportId) {
@@ -1705,7 +1892,18 @@ class SupabaseSmartListAdapter {
       throw err;
     }
 
-    return Array.isArray(deletedRows) && deletedRows.length > 0;
+    if (!Array.isArray(deletedRows) || deletedRows.length === 0) {
+      return false;
+    }
+
+    const deletedDates = deletedRows
+      .map(r => (typeof r.date === 'string' ? r.date.slice(0, 10) : r.date))
+      .filter(Boolean);
+    if (deletedDates.length > 0) {
+      await this._recordDeletedReportDates(validUserId, deletedDates);
+    }
+
+    return true;
   }
 
   // --- Missed-Day Reconciliation & Zero-Gap Generation ---
@@ -1737,6 +1935,7 @@ class SupabaseSmartListAdapter {
       : 30;
 
     const existingDateSet = new Set(existingReports.map(r => r.date));
+    const deletedDateSet = new Set(Array.isArray(userSettings.deletedReportDates) ? userSettings.deletedReportDates : []);
     const compByDateRoutine = new Map();
     for (const c of userCompletions) {
       compByDateRoutine.set(`${c.date}|${c.routineId}`, c);
@@ -1761,7 +1960,7 @@ class SupabaseSmartListAdapter {
     let cursor = earliestYmd;
 
     while (cursor <= maxEndDate) {
-      if (!existingDateSet.has(cursor)) {
+      if (!existingDateSet.has(cursor) && !deletedDateSet.has(cursor)) {
         const isToday = cursor === currentLocalDate;
         const shouldGenerate = !isToday || Boolean(options.forceToday) || (currentLocalTime >= targetReportTime);
 
@@ -1781,16 +1980,26 @@ class SupabaseSmartListAdapter {
           const completedTitles = [];
           const incompleteTitles = [];
           const cancelledTitles = [];
+          const routinesSnapshot = [];
 
           for (const r of applicableRoutines) {
             const comp = compByDateRoutine.get(`${cursor}|${r.id}`);
-            if (comp && (comp.completed || comp.status === 'completed')) {
+            const rowStatus = comp && (comp.completed || comp.status === 'completed')
+              ? 'completed'
+              : (comp && (comp.status === 'cancelled' || comp.status === 'removed') ? 'cancelled' : 'incomplete');
+            if (rowStatus === 'completed') {
               completedTitles.push(r.title);
-            } else if (comp && (comp.status === 'cancelled' || comp.status === 'removed')) {
+            } else if (rowStatus === 'cancelled') {
               cancelledTitles.push(r.title);
             } else {
               incompleteTitles.push(r.title);
             }
+            routinesSnapshot.push({
+              id: r.id,
+              title: r.title,
+              completed: rowStatus === 'completed',
+              status: rowStatus
+            });
           }
 
           const totalCount = applicableRoutines.length;
@@ -1809,6 +2018,7 @@ class SupabaseSmartListAdapter {
             cancelledRoutines: cancelledTitles,
             cancelledCount: cancelledTitles.length,
             completionRate: rate,
+            routinesSnapshot,
             carryForwardDecision: 'pending',
             isReconciled: true
           }, { overwrite: false });
@@ -1847,6 +2057,13 @@ class SupabaseSmartListAdapter {
   async saveSettings(userId, settings = {}) {
     const validUserId = this._validateUserId(userId, 'saveSettings');
     const existing = await this.getSettings(validUserId);
+    const hasExplicitDeletedDates = settings.deletedReportDates !== undefined || settings.deleted_report_dates !== undefined;
+    const rawDeletedDates = settings.deletedReportDates !== undefined
+      ? settings.deletedReportDates
+      : settings.deleted_report_dates;
+    const deletedReportDates = hasExplicitDeletedDates
+      ? normalizeDeletedReportDates(rawDeletedDates)
+      : normalizeDeletedReportDates(existing.deletedReportDates);
 
     const payload = {
       user_id: validUserId,
@@ -1865,6 +2082,7 @@ class SupabaseSmartListAdapter {
       streak_reset_at: settings.streakResetAt !== undefined
         ? settings.streakResetAt
         : (existing.streakResetAt || null),
+      deleted_report_dates: deletedReportDates,
       updated_at: new Date().toISOString()
     };
 
@@ -1872,7 +2090,7 @@ class SupabaseSmartListAdapter {
       this.tables.settings,
       payload,
       { onConflict: 'user_id' },
-      ['timezone'],
+      ['timezone', 'streak_threshold', 'streak_reset_at', 'deleted_report_dates'],
       'single',
       'saveSettings'
     );

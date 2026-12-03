@@ -87,6 +87,16 @@ class MockSupabaseDb {
         err.code = '22001';
         throw err;
       }
+      if (row.recurrence !== undefined && row.recurrence !== 'daily' && row.recurrence !== 'once') {
+        const err = new Error(`new row for relation "smart_routines" violates check constraint "chk_smart_routines_recurrence"`);
+        err.code = '23514';
+        throw err;
+      }
+      if (row.start_date && row.end_date && row.end_date < row.start_date) {
+        const err = new Error(`new row for relation "smart_routines" violates check constraint "chk_smart_routines_date_range"`);
+        err.code = '23514';
+        throw err;
+      }
     }
   }
 
@@ -784,6 +794,160 @@ describe('Phase 1 & 2 — SupabaseSmartListAdapter Complete Regression Suite', (
       assert.ok(mig010.includes('ADD COLUMN IF NOT EXISTS end_date DATE'));
       assert.ok(mig010.includes('ADD COLUMN IF NOT EXISTS recurrence VARCHAR(20)'));
       assert.ok(mig010.includes('Non-Destructive Rollback Plan'));
+    });
+  });
+
+  // ==========================================================================
+  // 8. Migration 010 Persistence: Dates, Recurrence, Snapshots & Deleted Reports
+  // ==========================================================================
+  describe('8. Migration 010 Column Persistence (Recurrence, Dates, Snapshots & Deleted Tombstones)', () => {
+    test('addRoutine and updateRoutine persist start_date, end_date, recurrence and reject invalid recurrence/ranges', async () => {
+      const created = await aliceAdapter.addRoutine(USER_ALICE, {
+        title: 'Sprint Goal',
+        orderIndex: 0,
+        startDate: '2026-12-03',
+        endDate: '2026-12-05',
+        recurrence: 'once'
+      });
+      assert.strictEqual(created.recurrence, 'once');
+      assert.strictEqual(created.startDate, '2026-12-03');
+      assert.strictEqual(created.endDate, '2026-12-05');
+
+      const rawRow = db.tables.smart_routines.find(r => r.id === created.id);
+      assert.strictEqual(rawRow.start_date, '2026-12-03');
+      assert.strictEqual(rawRow.end_date, '2026-12-05');
+      assert.strictEqual(rawRow.recurrence, 'once');
+
+      // Reload with fresh adapter instance & isolate Bob
+      const reloaded = new SupabaseSmartListAdapter(db.createClient(USER_ALICE));
+      const aliceList = await reloaded.getRoutines(USER_ALICE);
+      assert.strictEqual(aliceList[0].startDate, '2026-12-03');
+      assert.strictEqual(aliceList[0].endDate, '2026-12-05');
+      assert.strictEqual(aliceList[0].recurrence, 'once');
+      assert.strictEqual((await bobAdapter.getRoutines(USER_BOB)).length, 0);
+
+      // updateRoutine updates date range & recurrence persistently
+      const updated = await reloaded.updateRoutine(USER_ALICE, created.id, {
+        endDate: '2026-12-10',
+        recurrence: 'daily'
+      });
+      assert.strictEqual(updated.endDate, '2026-12-10');
+      assert.strictEqual(updated.recurrence, 'daily');
+      const rawUpdated = db.tables.smart_routines.find(r => r.id === created.id);
+      assert.strictEqual(rawUpdated.end_date, '2026-12-10');
+      assert.strictEqual(rawUpdated.recurrence, 'daily');
+
+      // Invalid recurrence must fail with 400 and never silently substitute 'daily'
+      await assert.rejects(
+        () => aliceAdapter.addRoutine(USER_ALICE, { title: 'Bad Rec', recurrence: 'weekly' }),
+        err => err.statusCode === 400
+      );
+      await assert.rejects(
+        () => aliceAdapter.addRoutine(USER_ALICE, { title: 'Bad Dates', startDate: '2026-12-10', endDate: '2026-12-05' }),
+        err => err.statusCode === 400
+      );
+    });
+
+    test('saveReport persists is_reconciled and JSONB routines_snapshot on (user_id,date) upserts', async () => {
+      const snapshot1 = [{ id: 'r1', title: 'Read', completed: false, status: 'incomplete' }];
+      const saved1 = await aliceAdapter.saveReport(USER_ALICE, {
+        date: '2026-12-03',
+        totalRoutines: 1,
+        completedRoutines: [],
+        incompleteRoutines: ['Read'],
+        routinesSnapshot: snapshot1,
+        isReconciled: false
+      });
+      assert.strictEqual(saved1.isReconciled, false);
+      assert.deepStrictEqual(saved1.routinesSnapshot, snapshot1);
+
+      const snapshot2 = [{ id: 'r1', title: 'Read', completed: true, status: 'completed' }];
+      await aliceAdapter.saveReport(USER_ALICE, {
+        date: '2026-12-03',
+        totalRoutines: 1,
+        completedRoutines: ['Read'],
+        incompleteRoutines: [],
+        routinesSnapshot: snapshot2,
+        isReconciled: true
+      });
+
+      const rawReports = db.tables.smart_routine_reports.filter(r => r.user_id === USER_ALICE && r.date === '2026-12-03');
+      assert.strictEqual(rawReports.length, 1, 'Upsert on (user_id,date) must keep 1 row');
+      assert.strictEqual(rawReports[0].is_reconciled, true);
+      assert.deepStrictEqual(rawReports[0].routines_snapshot, snapshot2);
+
+      const reloadedReport = await (new SupabaseSmartListAdapter(db.createClient(USER_ALICE))).getReport(USER_ALICE, '2026-12-03');
+      assert.strictEqual(reloadedReport.isReconciled, true);
+      assert.deepStrictEqual(reloadedReport.routinesSnapshot, snapshot2);
+    });
+
+    test('saveSettings and deleteReport persist deleted_report_dates safely under concurrency and block report resurrection', async () => {
+      await aliceAdapter.addRoutine(USER_ALICE, { title: 'Stretch', createdAt: '2026-11-28T00:00:00Z' });
+      const repDec1 = await aliceAdapter.saveReport(USER_ALICE, { date: '2026-12-01', completedRoutines: ['Stretch'], incompleteRoutines: [] });
+      const repDec2 = await aliceAdapter.saveReport(USER_ALICE, { date: '2026-12-02', completedRoutines: ['Stretch'], incompleteRoutines: [] });
+      await aliceAdapter.saveSettings(USER_ALICE, { timezone: 'Asia/Kolkata', streakThreshold: 90 });
+
+      // Concurrent deletion of Dec 1 & Dec 2 reports
+      const [del1, del2] = await Promise.all([
+        aliceAdapter.deleteReport(USER_ALICE, repDec1.id),
+        aliceAdapter.deleteReport(USER_ALICE, repDec2.id)
+      ]);
+      assert.strictEqual(del1, true);
+      assert.strictEqual(del2, true);
+
+      const fresh = new SupabaseSmartListAdapter(db.createClient(USER_ALICE));
+      const settingsAfterDel = await fresh.getSettings(USER_ALICE);
+      assert.strictEqual(settingsAfterDel.timezone, 'Asia/Kolkata');
+      assert.strictEqual(settingsAfterDel.streakThreshold, 90);
+      assert.deepStrictEqual(settingsAfterDel.deletedReportDates, ['2026-12-01', '2026-12-02']);
+
+      // Reconcile after reload must NOT regenerate deleted_report_dates entries
+      await fresh.reconcileDailyReports(USER_ALICE, {
+        now: new Date('2026-12-03T10:00:00Z'),
+        localDate: '2026-12-03',
+        startDate: '2026-12-01',
+        endDate: '2026-12-02'
+      });
+      const reportsAfterReconcile = await fresh.getReports(USER_ALICE);
+      assert.strictEqual(reportsAfterReconcile.length, 0, 'Deleted report dates must not reappear after reconcile');
+
+      // Saving timezone later preserves deletedReportDates automatically
+      const updatedSettings = await fresh.saveSettings(USER_ALICE, { timezone: 'Europe/London' });
+      assert.strictEqual(updatedSettings.timezone, 'Europe/London');
+      assert.deepStrictEqual(updatedSettings.deletedReportDates, ['2026-12-01', '2026-12-02']);
+    });
+
+    test('Degrades cleanly when optional 010 columns are absent (42703/PGRST204) without masking constraint errors', async () => {
+      const legacyClient = db.createClient(USER_ALICE);
+      const origFrom = legacyClient.from.bind(legacyClient);
+      legacyClient.from = (table) => {
+        const qb = origFrom(table);
+        const origInsert = qb.insert.bind(qb);
+        const origUpsert = qb.upsert.bind(qb);
+        qb.insert = (payload) => {
+          const row = Array.isArray(payload) ? payload[0] : payload;
+          if (table === 'smart_routines' && Object.prototype.hasOwnProperty.call(row, 'start_date')) {
+            return { select: () => ({ single: async () => ({ data: null, error: { code: 'PGRST204', message: "Could not find the 'start_date' column" } }) }) };
+          }
+          return origInsert(payload);
+        };
+        qb.upsert = (payload, opts) => {
+          const row = Array.isArray(payload) ? payload[0] : payload;
+          if (table === 'smart_routine_reports' && Object.prototype.hasOwnProperty.call(row, 'routines_snapshot')) {
+            return { select: () => ({ maybeSingle: async () => ({ data: null, error: { code: '42703', message: 'column "routines_snapshot" does not exist' } }) }) };
+          }
+          return origUpsert(payload, opts);
+        };
+        return qb;
+      };
+
+      const legacyAdapter = new SupabaseSmartListAdapter(legacyClient);
+      const added = await legacyAdapter.addRoutine(USER_ALICE, { title: 'Legacy Cols Routine', recurrence: 'once', endDate: '2026-12-04' });
+      assert.strictEqual(added.recurrence, 'once');
+      assert.strictEqual(added.endDate, '2026-12-04');
+      const savedRep = await legacyAdapter.saveReport(USER_ALICE, { date: '2026-12-04', completedRoutines: ['A'], incompleteRoutines: [], routinesSnapshot: [{ id: 'x' }], isReconciled: true });
+      assert.strictEqual(savedRep.isReconciled, true);
+      assert.deepStrictEqual(savedRep.routinesSnapshot, [{ id: 'x' }]);
     });
   });
 });

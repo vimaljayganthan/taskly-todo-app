@@ -216,6 +216,11 @@ class DailyReportScheduler {
       } catch (_) {}
 
       const existingDates = new Set(existingReports.map(r => r.date));
+      const deletedDates = new Set(
+        Array.isArray(settings.deleted_report_dates)
+          ? settings.deleted_report_dates
+          : (Array.isArray(settings.deletedReportDates) ? settings.deletedReportDates : [])
+      );
 
       // 4. Determine reconciliation date bounds
       let startDate = localYmd;
@@ -244,7 +249,7 @@ class DailyReportScheduler {
       let cursor = startDate;
 
       while (cursor <= maxEndDate) {
-        if (!existingDates.has(cursor)) {
+        if (!existingDates.has(cursor) && !deletedDates.has(cursor)) {
           // Fetch completions for this date; skip date on transient DB error instead of writing a false 0% report
           let completions = [];
           let completionFetchFailed = false;
@@ -355,9 +360,17 @@ class DailyReportScheduler {
           };
 
           try {
-            const { error: upsertErr } = await supabase
+            let { error: upsertErr } = await supabase
               .from('smart_routine_reports')
               .upsert(reportPayload, { onConflict: 'user_id,date', ignoreDuplicates: true });
+
+            if (upsertErr && /status_badge/i.test(String(upsertErr.message || upsertErr.details || '')) && (upsertErr.code === '42703' || upsertErr.code === 'PGRST204' || !upsertErr.code)) {
+              const { status_badge: _dropBadge, ...fallbackPayload } = reportPayload;
+              const retryRes = await supabase
+                .from('smart_routine_reports')
+                .upsert(fallbackPayload, { onConflict: 'user_id,date', ignoreDuplicates: true });
+              upsertErr = retryRes.error;
+            }
 
             if (!upsertErr) {
               existingDates.add(cursor);

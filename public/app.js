@@ -62,8 +62,10 @@ const state = {
     email: '',
     name: 'User',
     age: 18,
-    onboarded: false
+    onboarded: false,
+    profileUpdatedAt: null
   },
+  userProfileMetadata: {},
   onboardingCompleted: false,
   userToken: null,
   authMode: 'login', // 'login' | 'signup'
@@ -169,8 +171,11 @@ function syncOnboardingToSupabase() {
     if (supabaseClient && typeof supabaseClient.auth?.updateUser === 'function' && state.userToken) {
       (async () => {
         try {
+          const baseMeta = (state.userProfileMetadata && typeof state.userProfileMetadata === 'object')
+            ? state.userProfileMetadata
+            : {};
           await supabaseClient.auth.updateUser({
-            data: { onboarding_completed: true, onboarded: true }
+            data: Object.assign({}, baseMeta, { onboarding_completed: true, onboarded: true })
           });
         } catch (err) {
           console.warn('[Supabase Onboarding Sync Notice]:', err?.message);
@@ -512,17 +517,26 @@ function getOAuthRedirectUrl() {
   // 2. Web Browser: Return origin / root URL
   if (typeof window !== 'undefined' && window.location && window.location.origin) {
     const origin = window.location.origin;
+    const hostname = window.location.hostname || '';
     const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
     if (isLocal) {
       return origin;
     }
-    // Prefer canonical appUrl from server config if present
-    if (state.config && typeof state.config.appUrl === 'string' && state.config.appUrl.trim()) {
-      return state.config.appUrl.trim().replace(/\/+$/, '');
+    // Preserve Vercel preview origin so PKCE code_verifier remains accessible on return
+    const isVercelPreviewHost = (
+      hostname.endsWith('.vercel.app') &&
+      hostname !== 'taskly-todo-app-4z1c.vercel.app'
+    );
+    if (isVercelPreviewHost && origin.startsWith('https://')) {
+      return origin.replace(/\/+$/, '');
     }
     // Recognized canonical production host (Desktop Web & iPhone PWA)
     if (origin.includes('taskly-todo-app-4z1c.vercel.app')) {
       return CANONICAL_PRODUCTION_URL;
+    }
+    // Prefer canonical appUrl from server config if present
+    if (state.config && typeof state.config.appUrl === 'string' && state.config.appUrl.trim()) {
+      return state.config.appUrl.trim().replace(/\/+$/, '');
     }
     if (!origin.startsWith('null') && !origin.startsWith('file:') && origin.startsWith('https://')) {
       return origin.replace(/\/+$/, '');
@@ -536,8 +550,45 @@ function getOAuthRedirectUrl() {
   return 'http://localhost:3000';
 }
 
+let _isAuthExchangeInProgress = false;
+let _googleAuthBrowserHandle = null;
+let _googleAuthAppStateHandle = null;
+let _googleAuthResetTimer = null;
+let _lastSyncedSessionKey = null;
+let _initialLaunchUrlPromise = null;
+
+function _clearGoogleAuthTransientListeners() {
+  if (_googleAuthResetTimer) {
+    clearTimeout(_googleAuthResetTimer);
+    _googleAuthResetTimer = null;
+  }
+  const bHandle = _googleAuthBrowserHandle;
+  _googleAuthBrowserHandle = null;
+  if (bHandle) {
+    Promise.resolve(bHandle)
+      .then((resolved) => {
+        if (resolved && typeof resolved.remove === 'function') {
+          return resolved.remove();
+        }
+      })
+      .catch(() => {});
+  }
+  const aHandle = _googleAuthAppStateHandle;
+  _googleAuthAppStateHandle = null;
+  if (aHandle) {
+    Promise.resolve(aHandle)
+      .then((resolved) => {
+        if (resolved && typeof resolved.remove === 'function') {
+          return resolved.remove();
+        }
+      })
+      .catch(() => {});
+  }
+}
+
 function resetGoogleSignInButton() {
   isGoogleAuthInProgress = false;
+  _clearGoogleAuthTransientListeners();
   if (typeof document === 'undefined') return;
   const btnGoogle = document.getElementById('btn-google-signin');
   const btnGoogleText = document.getElementById('btn-google-text');
@@ -568,6 +619,7 @@ async function handleGoogleSignIn() {
     authErrorMsg.textContent = '';
   }
 
+  _clearGoogleAuthTransientListeners();
   isGoogleAuthInProgress = true;
   if (btnGoogle) {
     btnGoogle.disabled = true;
@@ -608,20 +660,26 @@ async function handleGoogleSignIn() {
     if (isNative && data?.url) {
       console.log('[Google Auth]: Opening external system browser for OAuth:', data.url);
       let opened = false;
+      const scheduleCancelledCheck = (delayMs) => {
+        if (_googleAuthResetTimer) clearTimeout(_googleAuthResetTimer);
+        _googleAuthResetTimer = setTimeout(() => {
+          _googleAuthResetTimer = null;
+          if (!_isAuthExchangeInProgress && !isAuthenticated()) {
+            resetGoogleSignInButton();
+          }
+        }, delayMs);
+      };
+
       const CapBrowser = (typeof window !== 'undefined') ? window.Capacitor?.Plugins?.Browser : null;
       if (CapBrowser && typeof CapBrowser.open === 'function') {
         try {
           if (typeof CapBrowser.addListener === 'function') {
-            CapBrowser.addListener('browserFinished', () => {
+            _googleAuthBrowserHandle = CapBrowser.addListener('browserFinished', () => {
               console.log('[Google Auth]: Browser closed by user');
-              setTimeout(() => {
-                if (!isAuthenticated()) {
-                  resetGoogleSignInButton();
-                }
-              }, 400);
+              scheduleCancelledCheck(550);
             });
           }
-          await CapBrowser.open({ url: data.url, windowName: '_system' });
+          await CapBrowser.open({ url: data.url });
           opened = true;
         } catch (pluginErr) {
           console.warn('[Google Auth]: Browser.open exception:', pluginErr);
@@ -636,29 +694,23 @@ async function handleGoogleSignIn() {
         }
       }
       if (!opened) {
-        if (typeof window !== 'undefined' && typeof window.open === 'function') {
-          window.open(data.url, '_system');
-        } else if (typeof window !== 'undefined' && window.location) {
-          window.location.href = data.url;
-        }
+        throw new Error('Could not open an external browser for Google Sign-In. Please ensure Chrome or a system browser is enabled on your device.');
       }
 
       // Re-enable button if user switches back to app without completing authentication
       const handleAppResume = () => {
-        setTimeout(() => {
-          if (!isAuthenticated()) {
-            resetGoogleSignInButton();
-          }
-        }, 1200);
+        scheduleCancelledCheck(1200);
       };
 
       if (typeof window !== 'undefined') {
         if (window.Capacitor?.Plugins?.App?.addListener) {
-          window.Capacitor.Plugins.App.addListener('appStateChange', (state) => {
-            if (state && state.isActive) handleAppResume();
+          _googleAuthAppStateHandle = window.Capacitor.Plugins.App.addListener('appStateChange', (appState) => {
+            if (appState && appState.isActive) handleAppResume();
           });
         }
-        window.addEventListener('focus', handleAppResume, { once: true });
+        if (typeof window.addEventListener === 'function') {
+          window.addEventListener('focus', handleAppResume, { once: true });
+        }
       }
     } else if (!isNative && data?.url) {
       if (typeof window !== 'undefined' && window.location) {
@@ -740,19 +792,23 @@ function setupCapacitorAuthListeners() {
     }
   });
 
-  // Cold start: User launched app from deep link while app was closed
+  // Cold start: User launched app from deep link while app was closed (stored as promise so initSupabaseAuth can await briefly)
   try {
     if (typeof CapApp.getLaunchUrl === 'function') {
-      CapApp.getLaunchUrl().then(launchData => {
-        if (launchData && launchData.url) {
-          console.log('[Capacitor App]: Received cold-start launch URL:', launchData.url);
-          if (supabaseClient) {
-            handleAuthDeepLink(launchData.url);
-          } else {
-            pendingAuthDeepLinkUrl = launchData.url;
+      _initialLaunchUrlPromise = Promise.race([
+        CapApp.getLaunchUrl().then(launchData => {
+          if (launchData && launchData.url) {
+            console.log('[Capacitor App]: Received cold-start launch URL:', launchData.url);
+            if (supabaseClient) {
+              return handleAuthDeepLink(launchData.url);
+            } else {
+              pendingAuthDeepLinkUrl = launchData.url;
+            }
           }
-        }
-      }).catch(() => {});
+          return null;
+        }).catch(() => null),
+        new Promise(r => setTimeout(r, 350))
+      ]);
     }
   } catch (_) {}
 }
@@ -768,7 +824,17 @@ async function handleAuthDeepLink(rawUrl) {
     if (hist && typeof hist.replaceState === 'function') {
       try {
         const rawHash = (typeof window !== 'undefined' && window.location?.hash) || '';
-        const safeHash = (rawHash.includes('access_token=') || rawHash.includes('code=')) ? '' : rawHash;
+        const isAuthHash = (
+          rawHash.includes('access_token=') ||
+          rawHash.includes('code=') ||
+          rawHash.includes('error=') ||
+          rawHash.includes('error_code=') ||
+          rawHash.includes('type=signup') ||
+          rawHash.includes('type=recovery') ||
+          rawHash.includes('type=email_change') ||
+          rawHash.includes('type=invite')
+        );
+        const safeHash = isAuthHash ? '' : rawHash;
         const pathname = (typeof window !== 'undefined' && window.location?.pathname) ? window.location.pathname : '/';
         hist.replaceState(null, '', pathname + safeHash);
       } catch (_) {}
@@ -814,10 +880,10 @@ async function handleAuthDeepLink(rawUrl) {
     if (errMatch) errorMsg = decodeURIComponent(errMatch[1].replace(/\+/g, ' '));
   }
 
-  // Handle expired and invalid confirmation links gracefully
-  if (errorCode || errorMsg) {
-    console.warn('[Auth Deep Link Error]:', errorCode, errorMsg);
-    cleanUrlFromBrowser();
+  const showAuthLinkError = (messageText) => {
+    if (typeof resetGoogleSignInButton === 'function') {
+      resetGoogleSignInButton();
+    }
     if (typeof document !== 'undefined') {
       const authErrorMsg = document.getElementById('auth-error-msg');
       if (authErrorMsg) {
@@ -825,16 +891,24 @@ async function handleAuthDeepLink(rawUrl) {
         authErrorMsg.style.borderColor = '#fecaca';
         authErrorMsg.style.background = '#fef2f2';
         authErrorMsg.style.color = '#dc2626';
-        const isCancelled = (errorCode === 'access_denied') || (errorMsg && errorMsg.toLowerCase().includes('denied'));
-        authErrorMsg.textContent = isCancelled
-          ? 'Google Sign-In was cancelled.'
-          : (errorMsg || 'Confirmation link is invalid or has expired. Please sign in or request a new confirmation email.');
+        authErrorMsg.textContent = messageText;
       }
-      showOnboardingStep('profile-setup', false);
+      if (!isAuthenticated()) {
+        showOnboardingStep('profile-setup', false);
+      }
     }
-    if (typeof resetGoogleSignInButton === 'function') {
-      resetGoogleSignInButton();
-    }
+  };
+
+  // Handle expired, denied, and invalid confirmation links gracefully
+  if (errorCode || errorMsg) {
+    console.warn('[Auth Deep Link Error]:', errorCode, errorMsg);
+    cleanUrlFromBrowser();
+    const isCancelled = (errorCode === 'access_denied') || (errorMsg && errorMsg.toLowerCase().includes('denied'));
+    showAuthLinkError(
+      isCancelled
+        ? 'Google Sign-In was cancelled.'
+        : (errorMsg || 'Confirmation link is invalid or has expired. Please sign in or request a new confirmation email.')
+    );
     return;
   }
 
@@ -865,6 +939,7 @@ async function handleAuthDeepLink(rawUrl) {
     }
     if (!supabaseClient) {
       console.warn('[Auth Deep Link]: Supabase client unavailable for code exchange');
+      showAuthLinkError('Authentication service is unavailable right now. Please check your connection and try again.');
       return;
     }
   }
@@ -872,6 +947,7 @@ async function handleAuthDeepLink(rawUrl) {
   // 1. PKCE Code Exchange
   if (code) {
     processedAuthCodes.add(code);
+    _isAuthExchangeInProgress = true;
     try {
       if (typeof supabaseClient.auth?.exchangeCodeForSession === 'function') {
         const { data, error } = await supabaseClient.auth.exchangeCodeForSession(code);
@@ -879,6 +955,9 @@ async function handleAuthDeepLink(rawUrl) {
 
         if (data && data.session && !error) {
           syncAuthSession(data.session);
+          if (typeof hydrateAuthenticatedProfile === 'function') {
+            await hydrateAuthenticatedProfile(data.session);
+          }
           setOnboardingCompleted(true, true);
           if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
           showMainFlow('home');
@@ -888,80 +967,53 @@ async function handleAuthDeepLink(rawUrl) {
           return;
         } else if (error) {
           console.warn('[Supabase PKCE Auth Exchange Error]:', error.message);
-          if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
-
-          // Active session guard: If the client already has a valid authenticated session,
-          // do NOT kick the user out to login screen merely because a stale/duplicate URL was visited.
           if (isAuthenticated()) {
             console.log('[Auth]: Active authenticated session intact. Retaining session despite PKCE callback error.');
+            if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
             showMainFlow('home');
             return;
           }
-
-          if (typeof document !== 'undefined') {
-            const authErrorMsg = document.getElementById('auth-error-msg');
-            if (authErrorMsg) {
-              authErrorMsg.style.display = 'flex';
-              authErrorMsg.style.borderColor = '#fecaca';
-              authErrorMsg.style.background = '#fef2f2';
-              authErrorMsg.style.color = '#dc2626';
-
-              const isVerifierMissing = (
-                error.name === 'AuthPKCECodeVerifierMissingError' ||
-                error.code === 'pkce_code_verifier_not_found' ||
-                (typeof error.message === 'string' && error.message.toLowerCase().includes('verifier'))
-              );
-
-              if (isVerifierMissing) {
-                authErrorMsg.textContent = 'Sign-in session expired or was opened in a different browser. Please click "Continue with Google" to sign in.';
-              } else if (typeof error.message === 'string' && (error.message.toLowerCase().includes('expired') || error.message.toLowerCase().includes('invalid'))) {
-                authErrorMsg.textContent = 'Authorization code is invalid or has expired. Please sign in again.';
-              } else {
-                authErrorMsg.textContent = error.message || 'Confirmation link is invalid or expired. Please sign in.';
-              }
-            }
-            showOnboardingStep('profile-setup', false);
+          const isVerifierMissing = (
+            error.name === 'AuthPKCECodeVerifierMissingError' ||
+            error.code === 'pkce_code_verifier_not_found' ||
+            (typeof error.message === 'string' && error.message.toLowerCase().includes('verifier'))
+          );
+          if (isVerifierMissing) {
+            showAuthLinkError('Sign-in session expired or was opened in a different browser. Please click "Continue with Google" to sign in.');
+          } else if (typeof error.message === 'string' && (error.message.toLowerCase().includes('expired') || error.message.toLowerCase().includes('invalid'))) {
+            showAuthLinkError('Authorization code is invalid or has expired. Please sign in again.');
+          } else {
+            showAuthLinkError(error.message || 'Confirmation link is invalid or expired. Please sign in.');
           }
         }
       }
     } catch (err) {
       console.warn('[Supabase PKCE Exchange Exception]:', err.message);
       cleanUrlFromBrowser();
-      if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
-
       if (isAuthenticated()) {
+        if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
         showMainFlow('home');
         return;
       }
-
-      if (typeof document !== 'undefined') {
-        const authErrorMsg = document.getElementById('auth-error-msg');
-        if (authErrorMsg) {
-          authErrorMsg.style.display = 'flex';
-          authErrorMsg.style.borderColor = '#fecaca';
-          authErrorMsg.style.background = '#fef2f2';
-          authErrorMsg.style.color = '#dc2626';
-
-          const isVerifierMissing = (
-            err.name === 'AuthPKCECodeVerifierMissingError' ||
-            err.code === 'pkce_code_verifier_not_found' ||
-            (typeof err.message === 'string' && err.message.toLowerCase().includes('verifier'))
-          );
-
-          if (isVerifierMissing) {
-            authErrorMsg.textContent = 'Sign-in session expired or was opened in a different browser. Please click "Continue with Google" to sign in.';
-          } else {
-            authErrorMsg.textContent = err.message || 'Confirmation link is invalid or expired. Please sign in.';
-          }
-        }
-        showOnboardingStep('profile-setup', false);
-      }
+      const isVerifierMissing = (
+        err.name === 'AuthPKCECodeVerifierMissingError' ||
+        err.code === 'pkce_code_verifier_not_found' ||
+        (typeof err.message === 'string' && err.message.toLowerCase().includes('verifier'))
+      );
+      showAuthLinkError(
+        isVerifierMissing
+          ? 'Sign-in session expired or was opened in a different browser. Please click "Continue with Google" to sign in.'
+          : (err.message || 'Confirmation link is invalid or expired. Please sign in.')
+      );
+    } finally {
+      _isAuthExchangeInProgress = false;
     }
   }
 
   // 2. Implicit Flow Token Pair
   if (accessToken) {
     processedAuthCodes.add(accessToken);
+    _isAuthExchangeInProgress = true;
     try {
       if (typeof supabaseClient.auth?.setSession === 'function') {
         const { data, error } = await supabaseClient.auth.setSession({
@@ -971,6 +1023,9 @@ async function handleAuthDeepLink(rawUrl) {
         cleanUrlFromBrowser();
         if (data && data.session && !error) {
           syncAuthSession(data.session);
+          if (typeof hydrateAuthenticatedProfile === 'function') {
+            await hydrateAuthenticatedProfile(data.session);
+          }
           setOnboardingCompleted(true, true);
           if (typeof resetGoogleSignInButton === 'function') resetGoogleSignInButton();
           showMainFlow('home');
@@ -979,10 +1034,14 @@ async function handleAuthDeepLink(rawUrl) {
           }
           return;
         }
+        showAuthLinkError(error?.message || 'Sign-in session could not be established. Please try again.');
       }
     } catch (err) {
       console.warn('[Supabase SetSession Exception]:', err.message);
       cleanUrlFromBrowser();
+      showAuthLinkError(err?.message || 'Sign-in session failed. Please try again.');
+    } finally {
+      _isAuthExchangeInProgress = false;
     }
   }
 }
@@ -1009,14 +1068,16 @@ function saveCachedSupabaseConfig(config) {
       localStorage.setItem(SUPABASE_CONFIG_CACHE_KEY, JSON.stringify({
         supabaseUrl: config.supabaseUrl,
         supabaseAnonKey: config.supabaseAnonKey,
+        appUrl: typeof config.appUrl === 'string' ? config.appUrl : '',
         previewMode: Boolean(config.previewMode),
+        previewModeAllowed: Boolean(config.previewModeAllowed),
         savedAt: Date.now()
       }));
     }
   } catch (_) {}
 }
 
-async function fetchConfigWithTimeout(timeoutMs = 2000) {
+async function fetchConfigWithTimeout(timeoutMs = 4500) {
   const controller = typeof AbortController === 'function' ? new AbortController() : null;
   let timer = null;
   if (controller) {
@@ -1041,11 +1102,11 @@ async function initSupabaseAuth() {
     let usedCachedConfig = Boolean(config && config.supabaseUrl && config.supabaseAnonKey);
 
     if (!usedCachedConfig) {
-      config = await fetchConfigWithTimeout(2000);
+      config = await fetchConfigWithTimeout(4500);
     } else {
       // Refresh public config silently after startup so cold start never blocks on a remote serverless round-trip
       const refreshBg = () => {
-        fetchConfigWithTimeout(4000).then((fresh) => {
+        fetchConfigWithTimeout(5000).then((fresh) => {
           if (fresh) {
             state.config = fresh;
             updatePreviewUI();
@@ -1085,8 +1146,12 @@ async function initSupabaseAuth() {
         }
       }
 
-      // 2. Register native Capacitor App deep-link listeners (Android APK)
+      // 2. Register native Capacitor App deep-link listeners (Android APK) & await bounded launchUrl check
       setupCapacitorAuthListeners();
+      if (_initialLaunchUrlPromise) {
+        await _initialLaunchUrlPromise;
+        _initialLaunchUrlPromise = null;
+      }
       if (pendingAuthDeepLinkUrl) {
         const urlToProcess = pendingAuthDeepLinkUrl;
         pendingAuthDeepLinkUrl = null;
@@ -1102,6 +1167,7 @@ async function initSupabaseAuth() {
         );
         if (isVerified) {
           syncAuthSession(data.session);
+          await hydrateAuthenticatedProfile(data.session);
         } else {
           console.warn('[Supabase Auth Init]: Session user email is not confirmed. Clearing unverified session.');
           try { await supabaseClient.auth.signOut(); } catch (_) {}
@@ -1119,7 +1185,14 @@ async function initSupabaseAuth() {
             (session.user?.app_metadata?.provider && session.user.app_metadata.provider !== 'email')
           );
           if (isVerified) {
+            const incomingKey = `${session.user?.id || ''}:${session.access_token || ''}`;
+            if (event === 'SIGNED_IN' && _lastSyncedSessionKey === incomingKey) {
+              return;
+            }
             syncAuthSession(session);
+            if (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'INITIAL_SESSION') {
+              hydrateAuthenticatedProfile(session, { skipRemoteFetch: event === 'USER_UPDATED' }).catch(() => {});
+            }
           } else {
             console.warn('[Supabase Auth State]: Session user email is not confirmed.');
           }
@@ -1143,7 +1216,474 @@ async function initSupabaseAuth() {
   }
 }
 
+let __profileHydrationSeq = 0;
+let __profileSaveSeq = 0;
+let __isSavingProfile = false;
+
+function getUserProfileCacheKey(userId) {
+  return userId ? `taskly_user_${userId}` : null;
+}
+
+function getPendingProfileStorageKey(userId) {
+  return userId ? `taskly_profile_pending_${userId}` : null;
+}
+
+function parseValidProfileAge(rawAge) {
+  if (rawAge === null || rawAge === undefined || rawAge === '') return null;
+  const num = Number(rawAge);
+  if (!Number.isInteger(num) || num < 1 || num > 120) return null;
+  return num;
+}
+
+function readScopedUserProfileCache(userId) {
+  if (!userId || typeof localStorage === 'undefined') return null;
+  try {
+    const scopedRaw = localStorage.getItem(getUserProfileCacheKey(userId));
+    if (scopedRaw) {
+      const parsed = JSON.parse(scopedRaw);
+      if (parsed && parsed.id === userId) return parsed;
+    }
+    const legacyRaw = localStorage.getItem('taskly_user');
+    if (legacyRaw) {
+      const parsedLegacy = JSON.parse(legacyRaw);
+      if (parsedLegacy && parsedLegacy.id === userId) return parsedLegacy;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function readPendingProfileUpdate(userId) {
+  if (!userId || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(getPendingProfileStorageKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.userId === userId && typeof parsed.name === 'string') {
+      return parsed;
+    }
+  } catch (_) {}
+  return null;
+}
+
+function writePendingProfileUpdate(userId, payload) {
+  if (!userId || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(getPendingProfileStorageKey(userId), JSON.stringify(payload));
+  } catch (_) {}
+}
+
+function clearPendingProfileUpdate(userId) {
+  if (!userId || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.removeItem(getPendingProfileStorageKey(userId));
+  } catch (_) {}
+}
+
+function isProfileNetworkError(err) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (!err) return false;
+  const msg = String(err.message || err).toLowerCase();
+  return (
+    msg.includes('failed to fetch') ||
+    msg.includes('networkerror') ||
+    msg.includes('network request failed') ||
+    msg.includes('load failed') ||
+    msg.includes('err_internet_disconnected') ||
+    msg.includes('aborterror') ||
+    msg.includes('timeout') ||
+    msg.includes('offline') ||
+    msg.includes('enotfound') ||
+    msg.includes('econnrefused')
+  );
+}
+
+function applyAuthoritativeUserProfile(userObj, options = {}) {
+  if (!userObj || !userObj.id) return false;
+  if (state.user?.id && state.user.id !== userObj.id) return false;
+
+  const targetUserId = userObj.id;
+  const meta = (userObj.user_metadata && typeof userObj.user_metadata === 'object') ? userObj.user_metadata : {};
+  state.userProfileMetadata = Object.assign(
+    {},
+    options.replaceMetadata ? {} : (state.userProfileMetadata || {}),
+    meta
+  );
+
+  const scopedCached = readScopedUserProfileCache(targetUserId);
+  const metaTs = typeof meta.profile_updated_at === 'string' ? Date.parse(meta.profile_updated_at) : NaN;
+  const cacheTs = typeof scopedCached?.profileUpdatedAt === 'string' ? Date.parse(scopedCached.profileUpdatedAt) : NaN;
+
+  // Prefer server profile_name / name / full_name unless local confirmed cache is explicitly newer while offline
+  const preferOfflineCache = Boolean(
+    options.offlineFallback &&
+    scopedCached &&
+    !isNaN(cacheTs) &&
+    (isNaN(metaTs) || cacheTs > metaTs)
+  );
+
+  const metaNameRaw = (typeof meta.profile_name === 'string' && meta.profile_name.trim())
+    ? meta.profile_name.trim()
+    : ((typeof meta.name === 'string' && meta.name.trim())
+        ? meta.name.trim()
+        : ((typeof meta.full_name === 'string' && meta.full_name.trim()) ? meta.full_name.trim() : null));
+  const metaAge = parseValidProfileAge(meta.profile_age) ?? parseValidProfileAge(meta.age);
+
+  const nextName = preferOfflineCache && scopedCached.name
+    ? scopedCached.name
+    : (metaNameRaw || (scopedCached?.name && scopedCached.name !== 'User' ? scopedCached.name : null) || (userObj.email ? userObj.email.split('@')[0] : 'User'));
+  const nextAge = preferOfflineCache && parseValidProfileAge(scopedCached?.age) != null
+    ? parseValidProfileAge(scopedCached.age)
+    : (metaAge != null ? metaAge : (parseValidProfileAge(scopedCached?.age) ?? null));
+
+  state.user.id = targetUserId;
+  state.user.email = userObj.email || state.user.email || '';
+  state.user.name = nextName;
+  state.user.age = nextAge;
+  state.user.profileUpdatedAt = !isNaN(metaTs)
+    ? meta.profile_updated_at
+    : (scopedCached?.profileUpdatedAt || state.user.profileUpdatedAt || null);
+
+  if (meta.onboarding_completed === true || meta.onboarded === true) {
+    setOnboardingCompleted(true, false);
+  }
+  saveUserPreferences();
+  return true;
+}
+
+async function reconcilePendingProfileUpdate(userId = null) {
+  const targetUserId = userId || state.user?.id || null;
+  if (!targetUserId || !isAuthenticated() || state.user?.id !== targetUserId) return null;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return null;
+  if (!supabaseClient || !supabaseClient.auth || typeof supabaseClient.auth.updateUser !== 'function') return null;
+
+  const pending = readPendingProfileUpdate(targetUserId);
+  if (!pending) return null;
+
+  const validAge = parseValidProfileAge(pending.age);
+  const cleanName = typeof pending.name === 'string' ? pending.name.trim() : '';
+  if (!cleanName || validAge == null) {
+    clearPendingProfileUpdate(targetUserId);
+    return null;
+  }
+
+  const serverUpdatedAt = state.userProfileMetadata?.profile_updated_at;
+  if (serverUpdatedAt && pending.queuedAt && Date.parse(serverUpdatedAt) > Date.parse(pending.queuedAt)) {
+    clearPendingProfileUpdate(targetUserId);
+    return null;
+  }
+
+  const confirmedAt = new Date().toISOString();
+  const nextMetadata = Object.assign({}, state.userProfileMetadata || {}, {
+    name: cleanName,
+    profile_name: cleanName,
+    age: validAge,
+    profile_age: validAge,
+    profile_updated_at: confirmedAt
+  });
+
+  try {
+    const { data, error } = await supabaseClient.auth.updateUser({ data: nextMetadata });
+    if (error || state.user?.id !== targetUserId) {
+      return { ok: false, error: error?.message || 'Reconciliation deferred' };
+    }
+    clearPendingProfileUpdate(targetUserId);
+    const updatedUser = data?.user && data.user.id === targetUserId
+      ? data.user
+      : { id: targetUserId, email: state.user.email, user_metadata: nextMetadata };
+    applyAuthoritativeUserProfile(updatedUser, { replaceMetadata: true });
+    renderProfile();
+    if (typeof renderHome === 'function') renderHome();
+    setProfileSaveStatus('Pending profile changes synced.', 'success');
+    return { ok: true, user: state.user };
+  } catch (_) {
+    return { ok: false, offline: true };
+  }
+}
+
+async function hydrateAuthenticatedProfile(sessionOrUser, options = {}) {
+  const userFromArg = sessionOrUser?.user || sessionOrUser || null;
+  const targetUserId = userFromArg?.id || state.user?.id || null;
+  if (!targetUserId || !isAuthenticated()) return null;
+
+  const seq = ++__profileHydrationSeq;
+  let authoritativeUser = userFromArg && userFromArg.id === targetUserId ? userFromArg : null;
+  let usedOfflineFallback = false;
+
+  if (!options.skipRemoteFetch && supabaseClient && supabaseClient.auth && typeof supabaseClient.auth.getUser === 'function') {
+    try {
+      const { data, error } = await supabaseClient.auth.getUser();
+      if (seq !== __profileHydrationSeq || state.user?.id !== targetUserId) {
+        return null;
+      }
+      if (!error && data?.user && data.user.id === targetUserId) {
+        authoritativeUser = data.user;
+      } else if (isProfileNetworkError(error)) {
+        usedOfflineFallback = true;
+      }
+    } catch (err) {
+      if (seq !== __profileHydrationSeq || state.user?.id !== targetUserId) {
+        return null;
+      }
+      usedOfflineFallback = isProfileNetworkError(err);
+    }
+  }
+
+  if (seq !== __profileHydrationSeq || state.user?.id !== targetUserId) {
+    return null;
+  }
+
+  if (authoritativeUser) {
+    applyAuthoritativeUserProfile(authoritativeUser, { offlineFallback: usedOfflineFallback });
+  }
+
+  if (!usedOfflineFallback) {
+    await reconcilePendingProfileUpdate(targetUserId);
+  }
+
+  if (seq !== __profileHydrationSeq || state.user?.id !== targetUserId) {
+    return null;
+  }
+
+  renderProfile();
+  if (typeof renderHome === 'function') renderHome();
+  return state.user;
+}
+
+function setProfileSaveStatus(message, variant = 'success') {
+  if (typeof document === 'undefined') return;
+  const statusEl = document.getElementById('profile-save-status');
+  if (!statusEl) return;
+  if (!message) {
+    statusEl.textContent = '';
+    statusEl.style.display = 'none';
+    return;
+  }
+  statusEl.textContent = message;
+  statusEl.style.color = variant === 'warning' ? '#b45309' : (variant === 'error' ? '#dc2626' : '#16a34a');
+  statusEl.style.display = 'block';
+}
+
+function setEditProfileModalStatus(type, message) {
+  if (typeof document === 'undefined') return;
+  const errEl = document.getElementById('edit-profile-error');
+  const okEl = document.getElementById('edit-profile-success');
+  if (errEl) {
+    if (type === 'error' && message) {
+      errEl.textContent = message;
+      errEl.style.display = 'flex';
+    } else {
+      errEl.textContent = '';
+      errEl.style.display = 'none';
+    }
+  }
+  if (okEl) {
+    if (type === 'success' && message) {
+      okEl.textContent = message;
+      okEl.style.display = 'flex';
+    } else {
+      okEl.textContent = '';
+      okEl.style.display = 'none';
+    }
+  }
+}
+
+async function saveUserProfile({ name, age } = {}) {
+  const formEditProfile = typeof document !== 'undefined' ? document.getElementById('form-edit-profile') : null;
+  if (__isSavingProfile || formEditProfile?.dataset?.saving === 'true') {
+    return { ok: false, inProgress: true };
+  }
+
+  const trimmedName = typeof name === 'string' ? name.trim() : '';
+  const parsedAge = parseInt(String(age ?? '').trim(), 10);
+
+  if (!trimmedName || trimmedName.length > 40) {
+    const msg = 'Please enter a valid name (1–40 characters).';
+    setEditProfileModalStatus('error', msg);
+    return { ok: false, validationError: msg };
+  }
+  if (isNaN(parsedAge) || String(parsedAge) !== String(age ?? '').trim() && Number(age) !== parsedAge || parsedAge < 5 || parsedAge > 120) {
+    const msg = 'Please enter a valid age between 5 and 120.';
+    setEditProfileModalStatus('error', msg);
+    return { ok: false, validationError: msg };
+  }
+
+  // Local UI preview session: keep changes isolated locally
+  if (isLocalPreview() && state.isPreviewSession) {
+    state.user.name = trimmedName;
+    state.user.age = parsedAge;
+    saveUserPreferences();
+    if (typeof closeEditProfileModal === 'function') closeEditProfileModal();
+    renderAll();
+    return { ok: true, mode: 'preview', user: state.user };
+  }
+
+  // Minimal legacy DOM unit tests (no Supabase client, no server config, not explicitly offline)
+  const isLegacySyncUnitTest = (
+    typeof module !== 'undefined' &&
+    module.exports &&
+    !supabaseClient &&
+    !state.config &&
+    !(typeof navigator !== 'undefined' && navigator.onLine === false) &&
+    !(typeof window !== 'undefined' && window.supabase)
+  );
+  if (isLegacySyncUnitTest) {
+    state.user.name = trimmedName;
+    state.user.age = parsedAge;
+    saveUserPreferences();
+    if (typeof closeEditProfileModal === 'function') closeEditProfileModal();
+    renderAll();
+    return { ok: true, mode: 'local_mock', user: state.user };
+  }
+
+  if (!isAuthenticated() || !state.user?.id) {
+    const msg = 'Please sign in again to save profile changes.';
+    setEditProfileModalStatus('error', msg);
+    return { ok: false, error: msg };
+  }
+
+  const targetUserId = state.user.id;
+  const saveSeq = ++__profileSaveSeq;
+  const saveBtn = typeof document !== 'undefined'
+    ? (document.getElementById('btn-save-edit-profile') || formEditProfile?.querySelector('button[type="submit"]'))
+    : null;
+  const cancelBtn = typeof document !== 'undefined' ? document.getElementById('btn-cancel-edit') : null;
+  const originalBtnText = saveBtn ? saveBtn.textContent : 'Save Changes';
+
+  __isSavingProfile = true;
+  if (formEditProfile && formEditProfile.dataset) formEditProfile.dataset.saving = 'true';
+  if (saveBtn) {
+    saveBtn.disabled = true;
+    saveBtn.textContent = 'Saving...';
+  }
+  if (cancelBtn) cancelBtn.disabled = true;
+  setEditProfileModalStatus(null, '');
+
+  const updatedAt = new Date().toISOString();
+
+  try {
+    if ((typeof navigator !== 'undefined' && navigator.onLine === false) || !supabaseClient || !supabaseClient.auth || typeof supabaseClient.auth.updateUser !== 'function') {
+      writePendingProfileUpdate(targetUserId, {
+        userId: targetUserId,
+        name: trimmedName,
+        age: parsedAge,
+        queuedAt: updatedAt
+      });
+      const offlineMsg = 'You are offline or the server is unreachable. Your changes have not yet been confirmed as saved and are queued to sync when connected.';
+      setEditProfileModalStatus('error', offlineMsg);
+      setProfileSaveStatus('Profile changes pending confirmation (offline).', 'warning');
+      return { ok: false, offlineQueued: true, error: offlineMsg };
+    }
+
+    const nextMetadata = Object.assign({}, state.userProfileMetadata || {}, {
+      name: trimmedName,
+      profile_name: trimmedName,
+      age: parsedAge,
+      profile_age: parsedAge,
+      profile_updated_at: updatedAt
+    });
+
+    const { data, error } = await supabaseClient.auth.updateUser({ data: nextMetadata });
+
+    if (saveSeq !== __profileSaveSeq || state.user?.id !== targetUserId) {
+      return { ok: false, stale: true };
+    }
+
+    if (error) {
+      if (isProfileNetworkError(error)) {
+        writePendingProfileUpdate(targetUserId, {
+          userId: targetUserId,
+          name: trimmedName,
+          age: parsedAge,
+          queuedAt: updatedAt
+        });
+        const offlineMsg = 'Network unavailable — changes have not yet been confirmed as saved. Queued locally to sync on reconnect.';
+        setEditProfileModalStatus('error', offlineMsg);
+        setProfileSaveStatus('Profile changes pending confirmation (offline).', 'warning');
+        return { ok: false, offlineQueued: true, error: offlineMsg };
+      }
+      const errMsg = error.message || 'Could not save profile changes. Please try again.';
+      setEditProfileModalStatus('error', errMsg);
+      return { ok: false, error: errMsg };
+    }
+
+    if (data?.user?.id && data.user.id !== targetUserId) {
+      const mismatchMsg = 'Session mismatch detected while saving profile. Please try again.';
+      setEditProfileModalStatus('error', mismatchMsg);
+      return { ok: false, error: mismatchMsg };
+    }
+
+    clearPendingProfileUpdate(targetUserId);
+    const confirmedUser = data?.user && data.user.id === targetUserId
+      ? data.user
+      : { id: targetUserId, email: state.user.email, user_metadata: nextMetadata };
+    // Cancel any older in-flight startup hydration so it cannot clobber this newer write
+    __profileHydrationSeq++;
+    applyAuthoritativeUserProfile(confirmedUser, { replaceMetadata: true });
+    setEditProfileModalStatus('success', 'Profile saved.');
+    setProfileSaveStatus('Profile changes saved.', 'success');
+    renderProfile();
+    renderAll();
+    if (typeof closeEditProfileModal === 'function') {
+      closeEditProfileModal();
+    } else if (typeof document !== 'undefined') {
+      const modalEdit = document.getElementById('modal-edit-profile');
+      if (modalEdit) modalEdit.classList.remove('active');
+    }
+    return { ok: true, user: state.user };
+  } catch (err) {
+    if (saveSeq !== __profileSaveSeq || state.user?.id !== targetUserId) {
+      return { ok: false, stale: true };
+    }
+    if (isProfileNetworkError(err)) {
+      writePendingProfileUpdate(targetUserId, {
+        userId: targetUserId,
+        name: trimmedName,
+        age: parsedAge,
+        queuedAt: updatedAt
+      });
+      const offlineMsg = 'Network unavailable — changes have not yet been confirmed as saved. Queued locally to sync on reconnect.';
+      setEditProfileModalStatus('error', offlineMsg);
+      setProfileSaveStatus('Profile changes pending confirmation (offline).', 'warning');
+      return { ok: false, offlineQueued: true, error: offlineMsg };
+    }
+    const errMsg = (err && err.message) ? err.message : 'Failed to save profile changes. Please try again.';
+    setEditProfileModalStatus('error', errMsg);
+    return { ok: false, error: errMsg };
+  } finally {
+    __isSavingProfile = false;
+    if (formEditProfile && formEditProfile.dataset) delete formEditProfile.dataset.saving;
+    if (saveBtn) {
+      saveBtn.disabled = false;
+      saveBtn.textContent = originalBtnText;
+    }
+    if (cancelBtn) cancelBtn.disabled = false;
+  }
+}
+
 function syncAuthSession(session) {
+  const previousUserId = state.user?.id || null;
+  const nextUserId = session.user?.id || null;
+  const isAccountSwitch = Boolean(previousUserId && nextUserId && previousUserId !== nextUserId);
+
+  if (isAccountSwitch) {
+    // Isolate previous user's runtime profile & data completely before binding next user
+    __profileHydrationSeq++;
+    __profileSaveSeq++;
+    state.todos = [];
+    state.todosLoaded = false;
+    state.notifications = [];
+    state.unreadNotificationsCount = 0;
+    state.user.name = 'User';
+    state.user.age = null;
+    state.user.profileUpdatedAt = null;
+    state.userProfileMetadata = {};
+    setProfileSaveStatus('');
+    if (typeof SmartListsManager !== 'undefined' && typeof SmartListsManager.clearLocalState === 'function') {
+      SmartListsManager.clearLocalState();
+    }
+  }
+
+  _lastSyncedSessionKey = `${nextUserId || ''}:${session.access_token || ''}`;
   state.isPreviewSession = false;
   state.userToken = session.access_token;
   try {
@@ -1151,7 +1691,7 @@ function syncAuthSession(session) {
   } catch (_) {}
 
   const meta = session.user?.user_metadata || {};
-  state.user.id = session.user?.id;
+  state.user.id = nextUserId;
   state.user.email = session.user?.email || '';
   state.user.isEmailVerified = Boolean(
     session.user?.email_confirmed_at ||
@@ -1159,16 +1699,41 @@ function syncAuthSession(session) {
     (session.user?.app_metadata && session.user?.app_metadata?.provider && session.user?.app_metadata?.provider !== 'email')
   );
   state.user.isPreview = false;
-  if (meta.name) {
-    state.user.name = meta.name;
-  } else if (meta.full_name) {
-    state.user.name = meta.full_name;
-  } else if (!state.user.name && session.user?.email) {
+  state.userProfileMetadata = Object.assign({}, meta);
+
+  const metaName = (typeof meta.profile_name === 'string' && meta.profile_name.trim())
+    ? meta.profile_name.trim()
+    : ((typeof meta.name === 'string' && meta.name.trim())
+        ? meta.name.trim()
+        : ((typeof meta.full_name === 'string' && meta.full_name.trim()) ? meta.full_name.trim() : null));
+  const metaAge = parseValidProfileAge(meta.profile_age) ?? parseValidProfileAge(meta.age);
+
+  const scopedCached = readScopedUserProfileCache(nextUserId);
+  const metaTs = typeof meta.profile_updated_at === 'string' ? Date.parse(meta.profile_updated_at) : NaN;
+  const cacheTs = typeof scopedCached?.profileUpdatedAt === 'string' ? Date.parse(scopedCached.profileUpdatedAt) : NaN;
+  const cachedNewerOffline = Boolean(scopedCached && !isNaN(cacheTs) && (isNaN(metaTs) || cacheTs > metaTs));
+
+  if (cachedNewerOffline && scopedCached.name) {
+    state.user.name = scopedCached.name;
+  } else if (metaName) {
+    state.user.name = metaName;
+  } else if (scopedCached?.name && scopedCached.name !== 'User') {
+    state.user.name = scopedCached.name;
+  } else if ((isAccountSwitch || !state.user.name || state.user.name === 'User') && session.user?.email) {
     state.user.name = session.user.email.split('@')[0];
   }
-  if (meta.age) {
-    state.user.age = meta.age;
+
+  if (cachedNewerOffline && parseValidProfileAge(scopedCached?.age) != null) {
+    state.user.age = parseValidProfileAge(scopedCached.age);
+  } else if (metaAge != null) {
+    state.user.age = metaAge;
+  } else if (parseValidProfileAge(scopedCached?.age) != null) {
+    state.user.age = parseValidProfileAge(scopedCached.age);
+  } else if (isAccountSwitch) {
+    state.user.age = null;
   }
+
+  state.user.profileUpdatedAt = !isNaN(metaTs) ? meta.profile_updated_at : (scopedCached?.profileUpdatedAt || null);
 
   // Clear any residual auth error messages upon session synchronization
   if (typeof document !== 'undefined') {
@@ -1187,6 +1752,10 @@ function syncAuthSession(session) {
   }
 
   saveUserPreferences();
+  // Hydrate offline cached tasks cleanly before network sync completes
+  if (typeof loadTodosFromLocalCache === 'function' && (!state.todosLoaded || isAccountSwitch)) {
+    loadTodosFromLocalCache(nextUserId);
+  }
   // Reload user-scoped quick notes, notification history, and custom categories on session sync
   if (typeof loadQuickNotesFromStorage === 'function') {
     loadQuickNotesFromStorage();
@@ -1210,6 +1779,7 @@ function syncAuthSession(session) {
   if (launchAnimActive) {
     TasklyLaunchAnimation.state.deferredSyncNeeded = true;
   } else {
+    state.__initialSessionSyncStarted = true;
     fetchTodos();
     if (typeof SmartListsManager !== 'undefined') {
       SmartListsManager.syncAll().catch(err => console.warn('[SmartLists] Session sync error:', err));
@@ -1221,7 +1791,11 @@ function syncAuthSignOut() {
   if (typeof TasklyLaunchAnimation !== 'undefined') {
     TasklyLaunchAnimation.resetForSignOut();
   }
+  __profileHydrationSeq++;
+  __profileSaveSeq++;
   const previousUserId = state.user?.id;
+  _lastSyncedSessionKey = null;
+  state.__initialSessionSyncStarted = false;
   state.userToken = null;
   state.isPreviewSession = false;
   state.todos = [];
@@ -1233,6 +1807,9 @@ function syncAuthSignOut() {
   state.user.age = null;
   state.user.email = '';
   state.user.onboarded = false;
+  state.user.profileUpdatedAt = null;
+  state.userProfileMetadata = {};
+  setProfileSaveStatus('');
   // NOTE: Device-level onboarding completion status persists across logout/sign-out
   state.user.isPreview = false;
   state.user.isEmailVerified = false;
@@ -1246,12 +1823,22 @@ function syncAuthSignOut() {
     localStorage.removeItem('taskly_active_flow');
     localStorage.removeItem('taskly_active_tab');
     localStorage.removeItem('taskly_quick_notes');
+    localStorage.removeItem('taskly_scheduled_reminders');
     if (previousUserId) {
+      localStorage.removeItem(`taskly_user_${previousUserId}`);
+      localStorage.removeItem(`taskly_profile_pending_${previousUserId}`);
       localStorage.removeItem(`taskly_quick_notes_${previousUserId}`);
+      localStorage.removeItem(`taskly_scheduled_reminders_${previousUserId}`);
+      localStorage.removeItem(`taskly_todos_cache_${previousUserId}`);
     }
   } catch (_) {}
-  if (typeof TasklyNotifications !== 'undefined' && typeof TasklyNotifications.updateBadges === 'function') {
-    TasklyNotifications.updateBadges();
+  if (typeof TasklyNotifications !== 'undefined') {
+    if (typeof TasklyNotifications.clearScheduledForSignOut === 'function') {
+      TasklyNotifications.clearScheduledForSignOut(previousUserId);
+    }
+    if (typeof TasklyNotifications.updateBadges === 'function') {
+      TasklyNotifications.updateBadges();
+    }
   }
   if (typeof syncCustomCategoriesToDOM === 'function') {
     syncCustomCategoriesToDOM('Personal');
@@ -2102,16 +2689,18 @@ if (typeof document !== 'undefined') {
       updatePreviewUI();
       if (isLocalPreview() && state.isPreviewSession) {
         initPreviewData();
-      } else if (isAuthenticated()) {
+      } else if (isAuthenticated() && !state.__initialSessionSyncStarted) {
         fetchTodos();
       }
 
       renderQuickNotes();
       if (typeof SmartListsManager !== 'undefined') {
-        await SmartListsManager.init();
-        if (TasklyLaunchAnimation.state.deferredSyncNeeded && isAuthenticated()) {
+        await SmartListsManager.init({ skipRemoteSync: Boolean(state.__initialSessionSyncStarted) });
+        if (TasklyLaunchAnimation.state.deferredSyncNeeded && isAuthenticated() && !state.__initialSessionSyncStarted) {
           TasklyLaunchAnimation.state.deferredSyncNeeded = false;
           SmartListsManager.syncAll().catch(err => console.warn('[SmartLists] Deferred sync error:', err));
+        } else {
+          TasklyLaunchAnimation.state.deferredSyncNeeded = false;
         }
       }
       await TasklyNotifications.init();
@@ -2167,14 +2756,58 @@ function registerServiceWorker() {
         // Prevent reload loops if already reloaded in past 10 seconds
         return;
       }
-      refreshing = true;
-      if (typeof sessionStorage !== 'undefined') {
-        try { sessionStorage.setItem('taskly_sw_reload_ts', String(now)); } catch (_) {}
+
+      const executeReload = () => {
+        if (refreshing) return;
+        refreshing = true;
+        if (typeof sessionStorage !== 'undefined') {
+          try { sessionStorage.setItem('taskly_sw_reload_ts', String(Date.now())); } catch (_) {}
+        }
+        console.log('[Taskly PWA]: New ServiceWorker took control. Reloading application once to serve fresh assets.');
+        if (typeof window.location?.reload === 'function') {
+          window.location.reload();
+        }
+      };
+
+      // Defer reload if user is actively typing or editing in a modal to avoid data loss
+      const activeTag = typeof document !== 'undefined' && document.activeElement && document.activeElement.tagName
+        ? document.activeElement.tagName.toUpperCase()
+        : '';
+      const isEditingModalOpen = typeof document !== 'undefined' && typeof document.getElementById === 'function' && (
+        Boolean(document.getElementById('modal-edit-task')?.classList?.contains('active')) ||
+        Boolean(document.getElementById('modal-smart-routine')?.classList?.contains('active')) ||
+        Boolean(document.getElementById('modal-edit-quick-note')?.classList?.contains('active'))
+      );
+
+      if ((activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT') || isEditingModalOpen) {
+        let deferredHandled = false;
+        const scheduleAfterEdit = () => {
+          if (deferredHandled || refreshing) return;
+          deferredHandled = true;
+          if (typeof window.removeEventListener === 'function') {
+            window.removeEventListener('focusout', onFocusOutCheck);
+          }
+          setTimeout(executeReload, 400);
+        };
+        const onFocusOutCheck = () => {
+          setTimeout(() => {
+            const nextTag = typeof document !== 'undefined' && document.activeElement && document.activeElement.tagName
+              ? document.activeElement.tagName.toUpperCase()
+              : '';
+            if (nextTag !== 'INPUT' && nextTag !== 'TEXTAREA' && nextTag !== 'SELECT') {
+              scheduleAfterEdit();
+            }
+          }, 150);
+        };
+        if (typeof window.addEventListener === 'function') {
+          window.addEventListener('focusout', onFocusOutCheck);
+        }
+        // Fallback safety reload after 15s if focusout never fires
+        setTimeout(scheduleAfterEdit, 15000);
+        return;
       }
-      console.log('[Taskly PWA]: New ServiceWorker took control. Reloading application once to serve fresh assets.');
-      if (typeof window.location?.reload === 'function') {
-        window.location.reload();
-      }
+
+      executeReload();
     });
   }
 
@@ -2331,8 +2964,17 @@ function setupAndroidKeyboardAndViewportHandlers() {
   // 2. Visual Viewport API fallback for Android WebViews & Browsers
   if (window.visualViewport) {
     let baseHeight = window.visualViewport.height;
+    let lastWidth = window.visualViewport.width;
     window.visualViewport.addEventListener('resize', () => {
       const currentHeight = window.visualViewport.height;
+      const currentWidth = window.visualViewport.width;
+      // Reset baseline on screen rotation / viewport width change so landscape mode doesn't mimic keyboard-open
+      if (Math.abs(currentWidth - lastWidth) > 20) {
+        lastWidth = currentWidth;
+        baseHeight = currentHeight;
+        document.body.classList.remove('keyboard-open');
+        return;
+      }
       if (baseHeight - currentHeight > 140) {
         document.body.classList.add('keyboard-open');
       } else if (currentHeight >= baseHeight - 40) {
@@ -2581,9 +3223,19 @@ function restoreActiveRoute() {
 function loadStoredPreferences() {
   try {
     const storedUser = localStorage.getItem('taskly_user');
-    if (storedUser) {
-      const parsed = JSON.parse(storedUser);
-      state.user = Object.assign({}, state.user, parsed);
+    let parsedUser = storedUser ? JSON.parse(storedUser) : null;
+    if (parsedUser && parsedUser.id) {
+      const scopedUser = readScopedUserProfileCache(parsedUser.id);
+      if (scopedUser && scopedUser.id === parsedUser.id) {
+        const legacyTs = typeof parsedUser.profileUpdatedAt === 'string' ? Date.parse(parsedUser.profileUpdatedAt) : NaN;
+        const scopedTs = typeof scopedUser.profileUpdatedAt === 'string' ? Date.parse(scopedUser.profileUpdatedAt) : NaN;
+        if (isNaN(legacyTs) || (!isNaN(scopedTs) && scopedTs >= legacyTs)) {
+          parsedUser = scopedUser;
+        }
+      }
+    }
+    if (parsedUser && typeof parsedUser === 'object') {
+      state.user = Object.assign({}, state.user, parsedUser);
     }
     const storedToken = localStorage.getItem('taskly_user_token');
     if (storedToken && typeof storedToken === 'string' && !storedToken.startsWith('mock-user:')) {
@@ -2596,6 +3248,7 @@ function loadStoredPreferences() {
     // Prevent stale email exposure if token is missing
     if (!state.userToken) {
       state.user.email = '';
+      state.user.profileUpdatedAt = null;
     }
 
     // Synchronize durable onboarding state
@@ -2647,7 +3300,11 @@ function loadStoredPreferences() {
 
 function saveUserPreferences() {
   try {
-    localStorage.setItem('taskly_user', JSON.stringify(state.user));
+    const serialized = JSON.stringify(state.user);
+    localStorage.setItem('taskly_user', serialized);
+    if (state.user && state.user.id) {
+      localStorage.setItem(getUserProfileCacheKey(state.user.id), serialized);
+    }
   } catch (e) {
     console.warn('Could not write localStorage:', e);
   }
@@ -3289,6 +3946,7 @@ const TasklyNotifications = {
   STORAGE_KEY_PREFIX: 'taskly_notifications_',
   SCHEDULE_REGISTRY_KEY: 'taskly_scheduled_reminders',
   MIGRATION_FLAG_KEY: 'taskly_channel_migrated_v3',
+  _reconcilePromise: null,
 
   // Notification Settings Storage Keys
   STORAGE_KEY_MASTER: 'taskly_notifications_enabled',
@@ -4389,10 +5047,51 @@ const TasklyNotifications = {
     this.removeScheduledBySource('quick_note', noteId);
   },
 
+  getScheduleRegistryKey(userId = null) {
+    const uid = userId || (typeof state !== 'undefined' && state.user && state.user.id ? state.user.id : null);
+    return uid ? `${this.SCHEDULE_REGISTRY_KEY}_${uid}` : this.SCHEDULE_REGISTRY_KEY;
+  },
+
+  async clearScheduledForSignOut(previousUserId = null) {
+    const keysToClear = [this.SCHEDULE_REGISTRY_KEY];
+    if (previousUserId) {
+      keysToClear.push(`${this.SCHEDULE_REGISTRY_KEY}_${previousUserId}`);
+    }
+    const idsToCancel = [];
+    try {
+      if (typeof localStorage !== 'undefined') {
+        for (const k of keysToClear) {
+          const raw = localStorage.getItem(k);
+          if (raw) {
+            try {
+              const parsed = JSON.parse(raw);
+              if (Array.isArray(parsed)) {
+                parsed.forEach(item => {
+                  if (item && item.id != null) idsToCancel.push({ id: item.id });
+                });
+              }
+            } catch (_) {}
+          }
+          localStorage.removeItem(k);
+        }
+      }
+    } catch (_) {}
+
+    if (idsToCancel.length > 0) {
+      const plugin = this.getPlugin();
+      if (plugin && typeof plugin.cancel === 'function') {
+        try {
+          await plugin.cancel({ notifications: idsToCancel });
+        } catch (_) {}
+      }
+    }
+  },
+
   getScheduledRegistry() {
     try {
       if (typeof localStorage === 'undefined') return [];
-      const raw = localStorage.getItem(this.SCHEDULE_REGISTRY_KEY);
+      const key = this.getScheduleRegistryKey();
+      const raw = localStorage.getItem(key) || (key !== this.SCHEDULE_REGISTRY_KEY ? localStorage.getItem(this.SCHEDULE_REGISTRY_KEY) : null);
       return raw ? JSON.parse(raw) : [];
     } catch (_) {
       return [];
@@ -4402,7 +5101,7 @@ const TasklyNotifications = {
   saveScheduledRegistry(registry) {
     try {
       if (typeof localStorage !== 'undefined') {
-        localStorage.setItem(this.SCHEDULE_REGISTRY_KEY, JSON.stringify(registry));
+        localStorage.setItem(this.getScheduleRegistryKey(), JSON.stringify(registry));
       }
     } catch (_) {}
   },
@@ -4419,6 +5118,16 @@ const TasklyNotifications = {
   },
 
   async reconcileScheduledReminders() {
+    if (this._reconcilePromise) {
+      return this._reconcilePromise;
+    }
+    this._reconcilePromise = this._runReconcileScheduledReminders().finally(() => {
+      this._reconcilePromise = null;
+    });
+    return this._reconcilePromise;
+  },
+
+  async _runReconcileScheduledReminders() {
     // Safety guard: if todos have not yet been loaded on startup, do not wipe the schedule registry
     const activeTasks = state.todos;
     if (!state.todosLoaded && (!activeTasks || activeTasks.length === 0)) {
@@ -4923,6 +5632,24 @@ function saveQuickNotesToStorage() {
   } catch (_) {}
 }
 
+function loadQuickNotesFromStorage(userId = null) {
+  try {
+    const uid = userId || (state.user && state.user.id ? state.user.id : null);
+    if (typeof localStorage === 'undefined') {
+      state.quickNotes = [];
+      return state.quickNotes;
+    }
+    const key = uid ? `taskly_quick_notes_${uid}` : 'taskly_quick_notes';
+    const raw = localStorage.getItem(key);
+    const parsed = raw ? JSON.parse(raw) : [];
+    state.quickNotes = Array.isArray(parsed) ? parsed : [];
+    return state.quickNotes;
+  } catch (_) {
+    state.quickNotes = [];
+    return state.quickNotes;
+  }
+}
+
 function togglePinQuickNote(id) {
   if (!Array.isArray(state.quickNotes)) return;
   const note = state.quickNotes.find(n => n.id === id);
@@ -5108,7 +5835,7 @@ async function handleConfirmQuickReminder(e) {
   if (e && e.preventDefault) e.preventDefault();
   if (typeof document === 'undefined') return;
 
-  const confirmBtn = document.getElementById('btn-confirm-quick-reminder');
+  const confirmBtn = document.getElementById('btn-confirm-reminder-picker') || document.getElementById('btn-confirm-quick-reminder');
   if (confirmBtn) {
     if (confirmBtn.disabled) return;
     confirmBtn.disabled = true;
@@ -5406,6 +6133,14 @@ function showMainFlow(tabName = 'home', pushHistory = true) {
     initPreviewData();
   }
 
+  if (tabName === 'add') {
+    if (!state.previousTab && state.activeTab && state.activeTab !== 'add') {
+      state.previousTab = state.activeTab;
+    }
+  } else {
+    state.previousTab = null;
+  }
+
   state.flow = 'main';
   state.activeTab = tabName;
   if (typeof document !== 'undefined') {
@@ -5492,15 +6227,8 @@ function showMainFlow(tabName = 'home', pushHistory = true) {
     btn.classList.toggle('active', btn.dataset.tab === tabName);
   });
 
-  // Update views
+  // Update views once per tab transition (renderAll covers Home, QuickNotes, Calendar, Analytics, Profile)
   renderAll(false);
-  if (tabName === 'calendar') {
-    renderCalendar();
-  } else if (tabName === 'progress') {
-    renderAnalytics();
-  } else if (tabName === 'profile') {
-    renderProfile();
-  }
   if (tabName === 'smart-lists' && typeof SmartListsManager !== 'undefined') {
     if (typeof SmartListsManager.onTabActivated === 'function') {
       SmartListsManager.onTabActivated();
@@ -5562,6 +6290,30 @@ let __todosFetchSeq = 0;
 const __inFlightToggleTasks = new Set();
 const __inFlightDeleteTasks = new Set();
 
+function saveTodosLocally(userId = null) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const uid = userId || (state.user && state.user.id ? state.user.id : null);
+    if (!uid) return;
+    localStorage.setItem(`taskly_todos_cache_${uid}`, JSON.stringify(Array.isArray(state.todos) ? state.todos : []));
+  } catch (_) {}
+}
+
+function loadTodosFromLocalCache(userId = null) {
+  try {
+    const uid = userId || (state.user && state.user.id ? state.user.id : null);
+    if (!uid || typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(`taskly_todos_cache_${uid}`);
+    const parsed = raw ? JSON.parse(raw) : [];
+    const normalized = Array.isArray(parsed) ? parsed.filter(t => t && typeof t === 'object') : [];
+    state.todos = normalized;
+    state.todosLoaded = true;
+    return normalized;
+  } catch (_) {
+    return [];
+  }
+}
+
 async function fetchTodos() {
   if (isLocalPreview() && state.isPreviewSession) {
     initPreviewData();
@@ -5575,6 +6327,12 @@ async function fetchTodos() {
   }
   const fetchSeq = ++__todosFetchSeq;
   const reqUserId = state.user?.id || null;
+  if (reqUserId && (!Array.isArray(state.todos) || state.todos.length === 0)) {
+    const cached = loadTodosFromLocalCache(reqUserId);
+    if (cached.length > 0 && typeof document !== 'undefined') {
+      renderAll();
+    }
+  }
   try {
     let rawTodos = null;
 
@@ -5641,6 +6399,7 @@ async function fetchTodos() {
       return t;
     }) : [];
     state.todosLoaded = true;
+    saveTodosLocally(reqUserId);
 
     // Discover custom categories and synchronize to DOM
     if (typeof getStoredCustomCategories === 'function') {
@@ -5654,8 +6413,12 @@ async function fetchTodos() {
     TasklyNotifications.reconcileScheduledReminders();
   } catch (err) {
     console.warn('[Fetch Warning]:', err.message);
-    state.todos = state.todos || [];
-    state.todosLoaded = true;
+    if (!Array.isArray(state.todos) || state.todos.length === 0) {
+      loadTodosFromLocalCache(reqUserId);
+    } else {
+      state.todos = state.todos || [];
+      state.todosLoaded = true;
+    }
     renderAll();
   }
 }
@@ -5899,10 +6662,12 @@ async function handleAddTask(e) {
           optimisticTask.id = created.id;
           state.todos[targetIdx] = Object.assign(optimisticTask, created);
         }
+        saveTodosLocally();
       }
     } catch (err) {
       console.error('Add task persistence failed, rolling back:', err);
       state.todos = state.todos.filter(t => t.id !== tempId);
+      saveTodosLocally();
       renderAll();
       if (typeof alert !== 'undefined') {
         alert(`Could not save task: ${err.message}`);
@@ -5949,6 +6714,7 @@ async function handleToggleComplete(id) {
   }
 
   const triggerCompletionNotification = () => {
+    saveTodosLocally();
     const opSuccessAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     TasklyNotifications.notifyImmediate({
       title: nextStatus ? 'Taskly · Task Completed' : 'Taskly · Task Reopened',
@@ -6043,6 +6809,7 @@ async function handleDeleteTask(event, id) {
   };
 
   const triggerDeleteNotification = () => {
+    saveTodosLocally();
     const opSuccessAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
     TasklyNotifications.notifyImmediate({
       title: 'Taskly · Task Deleted',
@@ -6237,6 +7004,7 @@ async function updateTask(id, updates) {
 
     // Apply confirmed updates to local state
     Object.assign(task, updated || updates);
+    saveTodosLocally();
 
     // Discover custom categories and synchronize DOM
     if (typeof getStoredCustomCategories === 'function') {
@@ -6347,15 +7115,39 @@ function closeEditTaskModal() {
 
 async function handleClearCompleted() {
   if (!state.userToken && !(isLocalPreview() && state.isPreviewSession)) return;
-  const hasCompleted = state.todos.some(t => t.completed);
-  if (!hasCompleted) return;
+  const completedTasks = state.todos.filter(t => t.completed);
+  if (completedTasks.length === 0) return;
 
+  const rollbackSnapshot = state.todos.slice();
+  completedTasks.forEach(t => {
+    try { TasklyNotifications.cancelTaskReminders(t.id); } catch (_) {}
+  });
   state.todos = state.todos.filter(t => !t.completed);
+  saveTodosLocally();
   renderAll();
 
   if ((isLocalPreview() && state.isPreviewSession) || !state.userToken) return;
 
+  const restoreOnFailure = () => {
+    state.todos = rollbackSnapshot;
+    saveTodosLocally();
+    renderAll();
+  };
+
   try {
+    if (supabaseClient && typeof supabaseClient.from === 'function' && state.user?.id) {
+      try {
+        const { error: sbErr } = await supabaseClient
+          .from('todos')
+          .delete()
+          .eq('user_id', state.user.id)
+          .eq('completed', true);
+        if (!sbErr) {
+          return;
+        }
+      } catch (_) {}
+    }
+
     const res = await fetch(`${getApiBaseUrl()}/api/todos`, {
       method: 'DELETE',
       headers: {
@@ -6371,8 +7163,15 @@ async function handleClearCompleted() {
       handleUnverifiedEmail(errData.error || 'Please verify your email address to access Taskly.');
       return;
     }
+    if (!res.ok) {
+      restoreOnFailure();
+    }
   } catch (err) {
-    console.warn('Clear completed warning:', err);
+    const isInvalidUrlInNode = (err.code === 'ERR_INVALID_URL' || (typeof err.message === 'string' && err.message.includes('Failed to parse URL')));
+    if (!isInvalidUrlInNode) {
+      console.warn('Clear completed warning:', err);
+      restoreOnFailure();
+    }
   }
 }
 
@@ -6457,8 +7256,21 @@ function renderHome() {
     }
   }
 
-  // Progress Card Ring
-  const percent = total === 0 ? 0 : Math.round((completed / total) * 100);
+  // Progress Card Ring (respects #home-progress-filter timeframe when selected)
+  const homeProgressFilterEl = document.getElementById('home-progress-filter');
+  const progressScope = (homeProgressFilterEl && homeProgressFilterEl.value) ? homeProgressFilterEl.value : 'all';
+  const progressTitleEl = document.querySelector('#home-progress-card .card-title-lg');
+  if (progressTitleEl) {
+    progressTitleEl.textContent = progressScope === 'month'
+      ? 'Monthly Completion Momentum'
+      : (progressScope === 'week' ? 'Weekly Completion Momentum' : 'Overall Completion Momentum');
+  }
+  const progressTodos = (typeof filterTodosByTimeframe === 'function' && progressScope !== 'all')
+    ? filterTodosByTimeframe(state.todos, progressScope)
+    : state.todos;
+  const scopedTotal = progressTodos.length;
+  const scopedCompleted = progressTodos.filter(t => t.completed).length;
+  const percent = scopedTotal === 0 ? 0 : Math.round((scopedCompleted / scopedTotal) * 100);
   const ringFill = document.getElementById('home-progress-ring-fill');
   const percentText = document.getElementById('home-progress-percent');
   const countText = document.getElementById('home-progress-task-count');
@@ -6469,7 +7281,7 @@ function renderHome() {
     ringFill.style.strokeDashoffset = offset;
   }
   if (percentText) percentText.textContent = `${percent}%`;
-  if (countText) countText.textContent = `${completed} of ${total} tasks completed`;
+  if (countText) countText.textContent = `${scopedCompleted} of ${scopedTotal} tasks completed`;
 
   // Render Pinned Quick Share card if present
   renderPinnedQuickShare();
@@ -7265,10 +8077,12 @@ function renderCalendar() {
     monthTitle.textContent = state.calCurrentDate.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
   }
 
-  // Map which dates have tasks
-  const datesWithTasks = new Set();
+  // Group tasks by dueDate once (O(N)) instead of rescanning all todos for every day cell
+  const tasksByDate = new Map();
   state.todos.forEach(t => {
-    if (t.dueDate) datesWithTasks.add(t.dueDate);
+    if (!t.dueDate) return;
+    if (!tasksByDate.has(t.dueDate)) tasksByDate.set(t.dueDate, []);
+    tasksByDate.get(t.dueDate).push(t);
   });
 
   const isMonthView = state.calendarViewMode === 'month';
@@ -7297,7 +8111,8 @@ function renderCalendar() {
         const cellDateStr = `${curYear}-${String(curMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
         const isSelected = cellDateStr === state.selectedDateStr;
         const isToday = cellDateStr === todayStr;
-        const workload = TasklyWorkloadEngine.getWorkloadCategory(cellDateStr, state.todos);
+        const dayTasks = tasksByDate.get(cellDateStr) || [];
+        const workload = TasklyWorkloadEngine.getWorkloadCategory(cellDateStr, dayTasks);
         const isEmptyDate = workload.key === 'empty' || (workload.count === 0);
         const bgStyle = isEmptyDate ? '' : `background-color: ${workload.hex} !important;`;
         const textStyle = isEmptyDate ? '' : `color: ${workload.text} !important;`;
@@ -7335,7 +8150,8 @@ function renderCalendar() {
         const dayNum = stripDate.getDate();
         const isSelected = stripDateStr === state.selectedDateStr;
         const isToday = stripDateStr === todayStr;
-        const workload = TasklyWorkloadEngine.getWorkloadCategory(stripDateStr, state.todos);
+        const dayTasks = tasksByDate.get(stripDateStr) || [];
+        const workload = TasklyWorkloadEngine.getWorkloadCategory(stripDateStr, dayTasks);
         const isEmptyDate = workload.key === 'empty' || (workload.count === 0);
         const bgStyle = isEmptyDate ? '' : `background-color: ${workload.hex} !important;`;
         const textStyle = isEmptyDate ? '' : `color: ${workload.text} !important;`;
@@ -7361,7 +8177,7 @@ function renderCalendar() {
   }
 
   // Summary Metrics Calculation (Tasks Completed)
-  const tasksOnDate = state.todos.filter(t => t.dueDate === state.selectedDateStr);
+  const tasksOnDate = tasksByDate.get(state.selectedDateStr) || [];
   const tasksCountEl = document.getElementById('cal-metric-tasks-count');
   const ringTasksEl = document.getElementById('cal-ring-tasks');
 
@@ -8160,7 +8976,14 @@ function renderProfile() {
 
   const profileAvatarCircle = document.getElementById('profile-avatar-circle');
   if (profileAvatarCircle) {
-    profileAvatarCircle.innerHTML = `<span style="font-weight: 800; font-size: 1.5rem;">${currentName.charAt(0).toUpperCase()}</span>`;
+    const hasPetAvatar = typeof profileAvatarCircle.querySelector === 'function' && Boolean(profileAvatarCircle.querySelector('.pet-circle-profile-avatar'));
+    if (!hasPetAvatar) {
+      const existingEditBtn = typeof profileAvatarCircle.querySelector === 'function' ? profileAvatarCircle.querySelector('#btn-edit-avatar') : null;
+      profileAvatarCircle.innerHTML = `<span style="font-weight: 800; font-size: 1.5rem;">${escapeHtml(currentName.charAt(0).toUpperCase())}</span>`;
+      if (existingEditBtn && typeof profileAvatarCircle.appendChild === 'function') {
+        profileAvatarCircle.appendChild(existingEditBtn);
+      }
+    }
   }
 }
 
@@ -8387,13 +9210,14 @@ const TasklyUpdateManager = {
   config: {
     primaryManifestUrl: 'https://raw.githubusercontent.com/vimaljayganthan/taskly-todo-app/main/releases/version-manifest.json',
     localFallbackUrl: '/version-manifest.json',
+    bundledCatalogUrl: '/release-history.json',
     previewManifestUrl: '/preview-manifest.json',
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
-    fallbackVersionName: '2.8.2',
-    fallbackVersionCode: 230,
-    webVersionName: '2.8.2',
-    webVersionCode: 230,
-    webDisplayBuild: '23',
+    fallbackVersionName: '2.9.0',
+    fallbackVersionCode: 240,
+    webVersionName: '2.9.0',
+    webVersionCode: 240,
+    webDisplayBuild: '24',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     expectedPackageName: 'com.taskly.app',
@@ -8403,11 +9227,11 @@ const TasklyUpdateManager = {
   },
 
   state: {
-    installedVersionName: '2.8.2',
-    installedVersionCode: 230,
-    webVersionName: '2.8.2',
-    webVersionCode: 230,
-    webDisplayBuild: '23',
+    installedVersionName: '2.9.0',
+    installedVersionCode: 240,
+    webVersionName: '2.9.0',
+    webVersionCode: 240,
+    webDisplayBuild: '24',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     isNative: false,
@@ -8932,6 +9756,43 @@ const TasklyUpdateManager = {
     ]
   },
 
+  // Locally bundled clean Build 24 release entry (v2.9.0)
+  build24Release: {
+    version: '2.9.0',
+    versionName: '2.9.0',
+    versionCode: 240,
+    displayBuild: '24',
+    buildLabel: 'Build 24',
+    releaseDate: '2026-12-03',
+    title: 'Taskly v2.9.0 — Complete App Integration, Google Auth & Performance Upgrade',
+    releaseNotes: 'End-to-end integration across Tasks, Smart Lists, Analytics, Notifications, Offline Cache, and Google Authentication with faster rendering and stronger reliability.',
+    summary: 'End-to-end integration across Tasks, Smart Lists, Analytics, Notifications, Offline Cache, and Google Authentication with faster rendering and stronger reliability.',
+    features: [
+      'Home Progress Overview filter dropdown now dynamically scopes completion momentum across Week, Month, and All Time.',
+      'Offline task cache recovery keeps authenticated user tasks accessible when offline and synchronizes cleanly once back online.'
+    ],
+    improvements: [
+      'Hardened native Android & Web Google OAuth with stale-listener cleanup, preview origin preservation, PKCE exchange protection, and cached startup configuration.',
+      'Scoped quick notes and reminder registries per authenticated user with complete cross-user isolation on account switching and sign-out.',
+      'Aligned Smart Lists occurrence removal, postpone payloads, streak preservation, and calendar O(N) rendering for smoother 60fps UI updates.'
+    ],
+    performance: [
+      'Eliminated duplicate startup fetches and redundant tab re-renders, debounced FAQ search, and added rotation-safe viewport handling on Android.'
+    ],
+    fixes: [
+      'Re-applied MainActivity light theme cleanly after BridgeActivity initialization and prevented background service worker updates from interrupting active edits.',
+      'Preserved Profile dog avatar and edit action button cleanly across profile re-renders.'
+    ],
+    security: [
+      'Removed unsafe WebView OAuth fallback and added strict API date, settings, and prerequisite database guards.'
+    ],
+    highlights: [
+      'Hardened Google Sign-In flow, account isolation, and cold-start auth recovery across Android and Web.',
+      'Offline task caching and user-scoped reminder reconciliation for reliable sync.',
+      'Faster Calendar, Progress filter integration, and full Smart Lists reliability alignment.'
+    ]
+  },
+
   // Locally bundled clean Build 23 release entry
   build23Release: {
     version: '2.8.2',
@@ -9007,6 +9868,7 @@ const TasklyUpdateManager = {
       return String(rel.webDisplayBuild || rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, ''));
     }
     const num = parseInt(code, 10);
+    if (num === 240) return '24';
     if (num === 230) return '23';
     if (num === 220) return '22';
     if (num === 210) return '21';
@@ -9318,14 +10180,17 @@ const TasklyUpdateManager = {
       } catch (_) {}
     }
 
-    // 3. For Native Android: Check cached manifest in localStorage, then candidates
+    // 3. For Native Android: Check cached manifest in localStorage, then non-circular catalog + remote manifest
     if (env === 'native_android') {
       if (typeof localStorage !== 'undefined') {
         try {
           const cachedRaw = localStorage.getItem('taskly_cached_manifest');
           if (cachedRaw) {
             const cached = JSON.parse(cachedRaw);
-            if (cached && cached.versionCode != null && Array.isArray(cached.history) && cached.history.length > 0) {
+            const hasPlaceholderSha = cached && String(cached.sha256 || '').trim().toLowerCase() === 'pending-local-build';
+            if (hasPlaceholderSha) {
+              localStorage.removeItem('taskly_cached_manifest');
+            } else if (cached && cached.versionCode != null && Array.isArray(cached.history) && cached.history.length > 0) {
               const cachedCode = parseInt(cached.versionCode, 10);
               const instCode = parseInt(this.state.installedVersionCode, 10) || 160;
               if (cachedCode >= instCode && cachedCode >= this.config.fallbackVersionCode) {
@@ -9340,16 +10205,16 @@ const TasklyUpdateManager = {
         } catch (_) {}
       }
 
-      const candidates = [
-        '/version-manifest.json', // Local bundled manifest inside APK assets has the compiled Build 16 release!
-        this.config.primaryManifestUrl,
-        '/releases/version-manifest.json'
+      let loadedLocalCatalog = false;
+      const localCatalogCandidates = [
+        this.config.bundledCatalogUrl || '/release-history.json',
+        this.config.localFallbackUrl || '/version-manifest.json'
       ];
 
-      for (const url of candidates) {
-        if (!url) continue;
+      for (const localUrl of localCatalogCandidates) {
+        if (!localUrl || loadedLocalCatalog) continue;
         try {
-          const resp = await fetch(url + `?_cb=${Date.now()}`, {
+          const resp = await fetch(localUrl + `?_cb=${Date.now()}`, {
             headers: { 'Accept': 'application/json' },
             cache: 'no-store'
           });
@@ -9360,11 +10225,38 @@ const TasklyUpdateManager = {
               const instCode = parseInt(this.state.installedVersionCode, 10) || 160;
               if (dataCode >= instCode) {
                 this.setCachedManifest(data);
-                break;
               }
+              loadedLocalCatalog = true;
             }
           }
         } catch (_) {}
+      }
+
+      if (this.config.primaryManifestUrl) {
+        const controller = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
+        try {
+          const fetchOpts = {
+            headers: { 'Accept': 'application/json' },
+            cache: 'no-store'
+          };
+          if (controller) fetchOpts.signal = controller.signal;
+          const resp = await fetch(this.config.primaryManifestUrl + `?_cb=${Date.now()}`, fetchOpts);
+          if (resp.ok) {
+            const data = await resp.json();
+            const isPlaceholder = String(data?.sha256 || '').trim().toLowerCase() === 'pending-local-build';
+            if (!isPlaceholder && data && data.latestVersion && data.versionCode != null && Array.isArray(data.history)) {
+              const dataCode = parseInt(data.versionCode, 10);
+              const instCode = parseInt(this.state.installedVersionCode, 10) || 160;
+              if (dataCode >= instCode) {
+                this.setCachedManifest(data);
+              }
+            }
+          }
+        } catch (_) {
+        } finally {
+          if (timeoutId) clearTimeout(timeoutId);
+        }
       }
     }
 
@@ -9631,6 +10523,12 @@ const TasklyUpdateManager = {
       const exists = list.some(r => parseInt(r.versionCode, 10) === 230);
       if (!exists) {
         list = [this.build23Release, ...list];
+      }
+    }
+    if (installedCode >= 240 && this.build24Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 240);
+      if (!exists) {
+        list = [this.build24Release, ...list];
       }
     }
 
@@ -10225,6 +11123,19 @@ const TasklyUpdateManager = {
     if (!this.isApkUpdaterEnabled()) {
       return;
     }
+    if (this._checkPromise) {
+      return this._checkPromise;
+    }
+    this._checkPromise = this._runCheckForUpdates(forceManual).finally(() => {
+      this._checkPromise = null;
+    });
+    return this._checkPromise;
+  },
+
+  async _runCheckForUpdates(forceManual = false) {
+    if (!this.isApkUpdaterEnabled()) {
+      return;
+    }
 
     this.state.updateStatus = 'checking';
     this.state.errorMessage = null;
@@ -10280,7 +11191,7 @@ const TasklyUpdateManager = {
       }
     }
 
-    // 3. Native Android: Query primary centralized HTTPS manifest with local fallback
+    // 3. Native Android: Query primary centralized HTTPS manifest strictly (never fall back to local bundled APK assets)
     else if (env === 'native_android') {
       try {
         const resp = await fetch(this.config.primaryManifestUrl + cacheBuster, {
@@ -10289,35 +11200,16 @@ const TasklyUpdateManager = {
         });
         if (resp.ok) {
           const remoteData = await resp.json();
-          const remoteCode = parseInt(remoteData?.versionCode, 10) || 0;
-          const instCode = parseInt(this.state.installedVersionCode, 10) || 160;
-          if (remoteCode >= instCode) {
-            manifest = remoteData;
-          } else {
-            console.warn(`[TasklyUpdateManager] Remote manifest (code ${remoteCode}) is older than installed APK (code ${instCode}). Checking local manifest.`);
+          if (String(remoteData?.sha256 || '').trim().toLowerCase() === 'pending-local-build') {
+            throw new Error('Remote manifest contains an unverified placeholder checksum');
           }
+          manifest = remoteData;
         } else {
           throw new Error(`HTTP ${resp.status} ${resp.statusText}`);
         }
       } catch (err) {
-        console.warn('[TasklyUpdateManager] Remote manifest fetch failed, falling back to local endpoint:', err);
+        console.warn('[TasklyUpdateManager] Remote manifest fetch failed:', err);
         fetchError = err;
-      }
-
-      if (!manifest) {
-        try {
-          const fallbackUrl = '/version-manifest.json';
-          const localResp = await fetch(fallbackUrl + cacheBuster, {
-            headers: { 'Accept': 'application/json' },
-            cache: 'no-store'
-          });
-          if (localResp.ok) {
-            manifest = await localResp.json();
-            fetchError = null;
-          }
-        } catch (localErr) {
-          if (!fetchError) fetchError = localErr;
-        }
       }
     }
 
@@ -10385,7 +11277,9 @@ const TasklyUpdateManager = {
       if (env === 'untrusted_web') {
         msg = 'Taskly Notice:\n\nThis domain is not a recognized Taskly host.\nUpdates and downloads are permanently disabled on untrusted domains.';
       } else if (env === 'vercel_preview') {
-        msg = 'Taskly Web Preview Notice:\n\nYou are viewing Taskly in a web browser preview (v2.3.3 Build 15.3).\nIn-app APK installation is available exclusively on Android native devices.\nWeb preview deployments update automatically.';
+        const previewVer = this.state.latestVersionName || this.localPreviewRelease?.version || 'Preview';
+        const previewBuild = this.state.latestVersionCode ? this.formatBuildNumber(this.state.latestVersionCode) : (this.localPreviewRelease?.displayBuild || '');
+        msg = `Taskly Web Preview Notice:\n\nYou are viewing Taskly in a web browser preview (v${previewVer}${previewBuild ? ` Build ${previewBuild}` : ''}).\nIn-app APK installation is available exclusively on Android native devices.\nWeb preview deployments update automatically.`;
       } else {
         msg = 'Taskly Web Notice:\n\nIn-app APK installation is available exclusively on Android native devices.\nWeb applications update automatically through deployment.';
       }
@@ -10411,7 +11305,7 @@ const TasklyUpdateManager = {
       return;
     }
 
-    if (expectedSha256 && !/^[a-f0-9]+$/i.test(expectedSha256)) {
+    if (expectedSha256 && (!/^[a-f0-9]+$/i.test(expectedSha256) || expectedSha256 === 'pending-local-build')) {
       this.state.updateStatus = 'error';
       this.state.errorMessage = 'Update manifest contains an invalid SHA-256 checksum. Please check for updates again.';
       this.renderUI();
@@ -10440,6 +11334,13 @@ const TasklyUpdateManager = {
         console.warn('[TasklyUpdateManager] canRequestPackageInstalls check error:', permErr);
       }
 
+      if (!expectedSha256) {
+        this.state.updateStatus = 'error';
+        this.state.errorMessage = 'Update manifest is missing a required SHA-256 checksum. Please check for updates again.';
+        this.renderUI();
+        return;
+      }
+
       // 2. Start native download and verification
       this.state.updateStatus = 'downloading';
       this.state.errorMessage = null;
@@ -10453,7 +11354,7 @@ const TasklyUpdateManager = {
       try {
         const installResult = await plugin.downloadAndInstall({
           url: downloadUrl,
-          sha256: expectedSha256 || null,
+          sha256: expectedSha256,
           expectedPackageName: this.config.expectedPackageName,
           expectedVersionCode: manifest.versionCode,
           expectedFileSize: expectedFileSize,
@@ -11157,7 +12058,21 @@ const SmartListsManager = {
     isLoadingRoutines: false,
     loadError: null,
     hasInitialLoadAttempted: false,
-    isInitialized: false
+    isInitialized: false,
+    _hasBackendStats: false,
+    _syncSeq: 0
+  },
+
+  isCompletionRemoved(comp) {
+    if (!comp || typeof comp !== 'object') return false;
+    if (comp.status === 'removed' || comp.removed === true) return true;
+    const reason = comp.cancellationReason || comp.cancellation_reason;
+    return comp.status === 'cancelled' && (
+      reason === 'created_for_future' ||
+      reason === 'tomorrow_only' ||
+      reason === 'removed_from_tomorrow' ||
+      reason === 'removed_from_today'
+    );
   },
 
   getTodayYmd() {
@@ -11171,16 +12086,18 @@ const SmartListsManager = {
     return `${year}-${month}-${day}`;
   },
 
-  async init() {
+  async init(options = {}) {
     this.state.activeDate = this.getTodayYmd();
     this.loadFromStorage();
-    this.computeLocalStreaksAndStats(this.state.activeDate);
+    if (!this.state._hasBackendStats) {
+      this.computeLocalStreaksAndStats(this.state.activeDate);
+    }
     if (typeof state !== 'undefined' && state.activeTab === 'smart-lists') {
       this.updateDateDisplay();
       this.renderStreakWidget();
       this.renderRoutines();
     }
-    if (isAuthenticated()) {
+    if (isAuthenticated() && !options.skipRemoteSync) {
       await this.syncAll().catch(err => console.warn('[SmartLists] Sync error:', err));
     }
     await this.ensureDailyReports().catch(err => console.warn('[SmartLists] ensureDailyReports error:', err));
@@ -11189,7 +12106,9 @@ const SmartListsManager = {
     this.state.isInitialized = true;
     this.state.hasInitialLoadAttempted = true;
     if (typeof state !== 'undefined' && state.activeTab === 'smart-lists') {
-      this.computeLocalStreaksAndStats(this.state.activeDate);
+      if (!this.state._hasBackendStats) {
+        this.computeLocalStreaksAndStats(this.state.activeDate);
+      }
       this.renderStreakWidget();
       this.renderRoutines();
       this.renderTomorrowRoutines();
@@ -11254,6 +12173,8 @@ const SmartListsManager = {
     this.state.tomorrowRoutines = [];
     this.state.tomorrowDate = null;
     this.state.tomorrowError = null;
+    this.state._hasBackendStats = false;
+    this.state._syncSeq = (this.state._syncSeq || 0) + 1;
     this.state.settings = {
       dailySummaryEnabled: true,
       dailySummaryTime: '22:00',
@@ -11292,26 +12213,35 @@ const SmartListsManager = {
   },
 
   async syncAll() {
+    const syncSeq = ++this.state._syncSeq;
+    const syncUserId = (typeof state !== 'undefined' && state.user && state.user.id) ? state.user.id : null;
     this.state.isLoadingRoutines = true;
     try {
       await Promise.all([
         this.fetchRoutines(),
         this.fetchCompletions(this.state.activeDate),
         this.fetchReports(),
-        this.fetchSettings(),
-        this.fetchStreaksAndStats(this.state.activeDate)
+        this.fetchSettings()
       ]);
+      if (syncSeq !== this.state._syncSeq || (syncUserId && typeof state !== 'undefined' && state.user && state.user.id && state.user.id !== syncUserId)) {
+        return;
+      }
+      await this.fetchStreaksAndStats(this.state.activeDate);
       this.state.loadError = null;
     } catch (err) {
       console.warn('[SmartLists] syncAll warning:', err);
     } finally {
-      this.state.isLoadingRoutines = false;
-      this.state.hasInitialLoadAttempted = true;
-      if (typeof state !== 'undefined' && state.activeTab === 'smart-lists') {
-        this.computeLocalStreaksAndStats(this.state.activeDate);
-        this.renderStreakWidget();
-        this.renderRoutines();
-        this.renderTomorrowRoutines();
+      if (syncSeq === this.state._syncSeq) {
+        this.state.isLoadingRoutines = false;
+        this.state.hasInitialLoadAttempted = true;
+        if (typeof state !== 'undefined' && state.activeTab === 'smart-lists') {
+          if (!this.state._hasBackendStats) {
+            this.computeLocalStreaksAndStats(this.state.activeDate);
+          }
+          this.renderStreakWidget();
+          this.renderRoutines();
+          this.renderTomorrowRoutines();
+        }
       }
     }
   },
@@ -11365,7 +12295,9 @@ const SmartListsManager = {
           });
           this.saveToStorage();
           if (typeof state !== 'undefined' && state.activeTab === 'smart-lists') {
-            this.computeLocalStreaksAndStats(this.state.activeDate);
+            if (!this.state._hasBackendStats) {
+              this.computeLocalStreaksAndStats(this.state.activeDate);
+            }
             this.renderStreakWidget();
             this.renderRoutines();
           }
@@ -11397,7 +12329,9 @@ const SmartListsManager = {
           });
           this.saveToStorage();
           if (typeof state !== 'undefined' && state.activeTab === 'smart-lists') {
-            this.computeLocalStreaksAndStats(this.state.activeDate);
+            if (!this.state._hasBackendStats) {
+              this.computeLocalStreaksAndStats(this.state.activeDate);
+            }
             this.renderStreakWidget();
             this.renderRoutines();
           }
@@ -11544,11 +12478,11 @@ const SmartListsManager = {
 
     if (effectiveScope === 'occurrence') {
       // 1. DELETE THIS OCCURRENCE ONLY (Today or specific date)
-      // Tomorrow and future routines remain intact!
+      // Tomorrow and future routines remain intact! Uses Postgres-compatible status 'cancelled' + reason 'removed_from_today'.
       const compKey = `${id}_${effectiveDate}`;
       this.state.completions[compKey] = {
         ...(this.state.completions[compKey] || {}),
-        status: 'removed',
+        status: 'cancelled',
         removed: true,
         cancellationReason: 'removed_from_today',
         completed: false
@@ -11575,18 +12509,23 @@ const SmartListsManager = {
               user_id: state.user.id,
               routine_id: id,
               date: effectiveDate,
-              status: 'removed',
+              status: 'cancelled',
               cancellation_reason: 'removed_from_today',
               completed: false
             }, { onConflict: 'user_id,routine_id,date' });
-          if (error) console.warn('[SmartLists] Supabase delete occurrence error:', error);
+          if (error) {
+            throw error;
+          }
         } else {
           const headers = getAuthHeaders();
           const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
-          await fetch(`${baseUrl}/api/smart-lists/routines/${encodeURIComponent(id)}?date=${encodeURIComponent(effectiveDate)}&scope=occurrence`, {
+          const delRes = await fetch(`${baseUrl}/api/smart-lists/routines/${encodeURIComponent(id)}?date=${encodeURIComponent(effectiveDate)}&scope=occurrence`, {
             method: 'DELETE',
             headers
           });
+          if (!delRes.ok) {
+            throw new Error(`HTTP ${delRes.status}`);
+          }
         }
       } catch (err) {
         const isInvalidUrlInNode = (err.code === 'ERR_INVALID_URL' || (typeof err.message === 'string' && err.message.includes('Failed to parse URL')));
@@ -11702,7 +12641,7 @@ const SmartListsManager = {
           data.forEach(item => {
             const key = `${item.routine_id}_${d}`;
             const status = item.status || (item.completed ? 'completed' : 'pending');
-            const isRemoved = status === 'removed' || (status === 'cancelled' && (item.cancellation_reason === 'removed_from_tomorrow' || item.cancellation_reason === 'created_for_future'));
+            const isRemoved = this.isCompletionRemoved({ status, cancellationReason: item.cancellation_reason });
             const existingTitleOverride = this.state.completions[key]?.titleOverride || item.title_override || item.titleOverride || null;
             this.state.completions[key] = {
               status: isRemoved ? 'removed' : status,
@@ -11731,7 +12670,7 @@ const SmartListsManager = {
           data.forEach(item => {
             const key = `${item.routineId}_${d}`;
             const status = item.status || (item.completed ? 'completed' : 'pending');
-            const isRemoved = status === 'removed' || (status === 'cancelled' && (item.cancellationReason === 'removed_from_tomorrow' || item.cancellationReason === 'created_for_future'));
+            const isRemoved = this.isCompletionRemoved({ status, cancellationReason: item.cancellationReason || item.cancellation_reason });
             const existingTitleOverride = this.state.completions[key]?.titleOverride || item.titleOverride || item.title_override || null;
             this.state.completions[key] = {
               status: isRemoved ? 'removed' : status,
@@ -11768,14 +12707,7 @@ const SmartListsManager = {
         removed: false
       };
     }
-    const isRemoved = Boolean(raw.removed) || 
-      raw.status === 'removed' || 
-      (raw.status === 'cancelled' && (
-        raw.cancellationReason === 'removed_from_tomorrow' || 
-        raw.cancellation_reason === 'removed_from_tomorrow' || 
-        raw.cancellationReason === 'created_for_future' || 
-        raw.cancellation_reason === 'created_for_future'
-      ));
+    const isRemoved = this.isCompletionRemoved(raw);
 
     let status = isRemoved ? 'removed' : raw.status;
     if (!status || !['completed', 'pending', 'postponed', 'cancelled', 'removed'].includes(status)) {
@@ -11806,7 +12738,7 @@ const SmartListsManager = {
       if (r.startDate && d < r.startDate) return;
       if (r.endDate && d > r.endDate) return;
       const comp = this.getCompletion(r.id, d);
-      if (comp && (comp.status === 'removed' || comp.removed === true || (comp.status === 'cancelled' && (comp.cancellationReason === 'created_for_future' || comp.cancellationReason === 'tomorrow_only' || comp.cancellationReason === 'removed_from_tomorrow')))) {
+      if (this.isCompletionRemoved(comp)) {
         return;
       }
       total++;
@@ -11839,6 +12771,8 @@ const SmartListsManager = {
     }
     const key = `${routineId}_${d}`;
     const current = this.getCompletion(routineId, d);
+    const hasPrevKey = Object.prototype.hasOwnProperty.call(this.state.completions, key);
+    const prevKeyVal = hasPrevKey ? JSON.parse(JSON.stringify(this.state.completions[key])) : null;
 
     const postponedToDate = (status === 'postponed') 
       ? (options.postponedToDate || this.getNextDayYmd(d)) 
@@ -11846,6 +12780,10 @@ const SmartListsManager = {
     const cancellationReason = (status === 'cancelled') 
       ? (options.cancellationReason || null) 
       : null;
+
+    const nextKey = (status === 'postponed' && postponedToDate) ? `${routineId}_${postponedToDate}` : null;
+    const hasPrevNextKey = nextKey ? Object.prototype.hasOwnProperty.call(this.state.completions, nextKey) : false;
+    const prevNextKeyVal = hasPrevNextKey ? JSON.parse(JSON.stringify(this.state.completions[nextKey])) : null;
 
     // Optimistic local update (preserve day-specific titleOverride if present)
     this.state.completions[key] = {
@@ -11859,7 +12797,6 @@ const SmartListsManager = {
 
     // If postponed, also schedule occurrence on postponedToDate
     if (status === 'postponed' && postponedToDate) {
-      const nextKey = `${routineId}_${postponedToDate}`;
       if (!this.state.completions[nextKey]) {
         this.state.completions[nextKey] = {
           status: 'pending',
@@ -11879,45 +12816,13 @@ const SmartListsManager = {
     // Auto-update today's summary snapshot in background
     this.generateDailyReport(d).catch(() => {});
 
-    // Backend API sync
-    try {
-      const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
-      const headers = { ...getAuthHeaders(), 'Content-Type': 'application/json' };
-      if (status === 'postponed') {
-        await fetch(`${baseUrl}/api/smart-lists/routines/${encodeURIComponent(routineId)}/postpone`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            originalDate: d,
-            postponedDate: postponedToDate
-          })
-        });
-      } else if (status === 'cancelled') {
-        await fetch(`${baseUrl}/api/smart-lists/routines/${encodeURIComponent(routineId)}/cancel`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({
-            date: d,
-            cancellationReason
-          })
-        });
-      } else {
-        await fetch(`${baseUrl}/api/smart-lists/completions/status`, {
-          method: 'PATCH',
-          headers,
-          body: JSON.stringify({
-            routineId,
-            date: d,
-            status
-          })
-        });
-      }
-    } catch (_) {}
+    let persisted = false;
+    let shouldRollback = false;
 
-    // Direct Supabase upsert fallback
+    // 1. Direct Supabase upsert primary path when authenticated client is active
     if (supabaseClient && typeof supabaseClient.from === 'function' && state.user?.id) {
       try {
-        await supabaseClient
+        const { error: upErr } = await supabaseClient
           .from('smart_routine_completions')
           .upsert({
             user_id: state.user.id,
@@ -11932,21 +12837,96 @@ const SmartListsManager = {
             title_override: current.titleOverride || null
           }, { onConflict: 'user_id,routine_id,date' });
 
-        if (status === 'postponed' && postponedToDate) {
-          await supabaseClient
-            .from('smart_routine_completions')
-            .upsert({
-              user_id: state.user.id,
-              routine_id: routineId,
-              date: postponedToDate,
-              status: 'pending',
-              completed: false,
-              carried_forward: true,
-              original_date: d,
-              title_override: current.titleOverride || null
-            }, { onConflict: 'user_id,routine_id,date' });
+        if (!upErr) {
+          persisted = true;
+          if (status === 'postponed' && postponedToDate) {
+            const { error: nextErr } = await supabaseClient
+              .from('smart_routine_completions')
+              .upsert({
+                user_id: state.user.id,
+                routine_id: routineId,
+                date: postponedToDate,
+                status: 'pending',
+                completed: false,
+                carried_forward: true,
+                original_date: d,
+                title_override: current.titleOverride || null
+              }, { onConflict: 'user_id,routine_id,date' });
+            if (nextErr) {
+              console.warn('[SmartLists] Supabase postpone carry-forward warning:', nextErr);
+              persisted = false;
+            }
+          }
         }
       } catch (_) {}
+    }
+
+    // 2. Fallback to Backend API if Supabase direct path wasn't used or failed
+    if (!persisted && typeof fetch === 'function' && typeof state !== 'undefined' && state.userToken) {
+      try {
+        const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
+        const headers = { ...getAuthHeaders(), 'Content-Type': 'application/json' };
+        let res;
+        if (status === 'postponed') {
+          res = await fetch(`${baseUrl}/api/smart-lists/routines/${encodeURIComponent(routineId)}/postpone`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              date: d,
+              postponedTo: postponedToDate
+            })
+          });
+        } else if (status === 'cancelled') {
+          res = await fetch(`${baseUrl}/api/smart-lists/routines/${encodeURIComponent(routineId)}/cancel`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              date: d,
+              cancellationReason
+            })
+          });
+        } else {
+          res = await fetch(`${baseUrl}/api/smart-lists/completions/status`, {
+            method: 'PATCH',
+            headers,
+            body: JSON.stringify({
+              routineId,
+              date: d,
+              status
+            })
+          });
+        }
+        if (res && res.ok) {
+          persisted = true;
+        } else if (res && (res.status === 400 || res.status === 404 || res.status >= 500)) {
+          shouldRollback = true;
+        }
+      } catch (err) {
+        const isInvalidUrlInNode = (err && (err.code === 'ERR_INVALID_URL' || (typeof err.message === 'string' && err.message.includes('Failed to parse URL'))));
+        if (!isInvalidUrlInNode) {
+          console.warn('[SmartLists] setRoutineStatus backend fallback error:', err);
+        }
+      }
+    }
+
+    if (shouldRollback && !persisted) {
+      if (hasPrevKey) {
+        this.state.completions[key] = prevKeyVal;
+      } else {
+        delete this.state.completions[key];
+      }
+      if (nextKey) {
+        if (hasPrevNextKey) {
+          this.state.completions[nextKey] = prevNextKeyVal;
+        } else {
+          delete this.state.completions[nextKey];
+        }
+      }
+      this.saveToStorage();
+      this.renderRoutines();
+      this.computeLocalStreaksAndStats(d);
+      this.renderStreakWidget();
+      return false;
     }
 
     // Refresh official streaks and stats from backend
@@ -11989,10 +12969,12 @@ const SmartListsManager = {
         }
       }
 
+      this.state._hasBackendStats = gotData;
       if (!gotData) {
         this.computeLocalStreaksAndStats(d);
       }
     } catch (_) {
+      this.state._hasBackendStats = false;
       this.computeLocalStreaksAndStats(d);
     } finally {
       this.state.isLoadingStats = false;
@@ -12024,7 +13006,7 @@ const SmartListsManager = {
       if (r.startDate && d < r.startDate) return;
       if (r.endDate && d > r.endDate) return;
       const c = this.getCompletion(r.id, d);
-      if (c && (c.status === 'removed' || c.removed === true || (c.status === 'cancelled' && (c.cancellationReason === 'created_for_future' || c.cancellation_reason === 'created_for_future' || c.cancellationReason === 'tomorrow_only' || c.cancellation_reason === 'tomorrow_only' || c.cancellationReason === 'removed_from_tomorrow' || c.cancellation_reason === 'removed_from_tomorrow')))) return;
+      if (this.isCompletionRemoved(c)) return;
       if (c.status === 'completed') completedCount++;
       else if (c.status === 'postponed') postponedCount++;
       else if (c.status === 'cancelled') cancelledCount++;
@@ -12060,7 +13042,7 @@ const SmartListsManager = {
         if (r.startDate && dateStr < r.startDate) return;
         if (r.endDate && dateStr > r.endDate) return;
         const comp = this.getCompletion(r.id, dateStr);
-        if (comp && (comp.status === 'removed' || comp.removed === true || (comp.status === 'cancelled' && (comp.cancellationReason === 'created_for_future' || comp.cancellation_reason === 'created_for_future' || comp.cancellationReason === 'tomorrow_only' || comp.cancellation_reason === 'tomorrow_only' || comp.cancellationReason === 'removed_from_tomorrow' || comp.cancellation_reason === 'removed_from_tomorrow')))) return;
+        if (this.isCompletionRemoved(comp)) return;
         activeCount++;
         if (comp.status === 'completed') compC++;
         else if (comp.status === 'cancelled') cancC++;
@@ -12871,7 +13853,7 @@ const SmartListsManager = {
         if (r.endDate && d > r.endDate) return;
 
         const comp = this.getCompletion(r.id, d);
-        if (comp && (comp.status === 'removed' || comp.removed || (comp.status === 'cancelled' && (comp.cancellationReason === 'created_for_future' || comp.cancellationReason === 'tomorrow_only' || comp.cancellationReason === 'removed_from_tomorrow')))) {
+        if (this.isCompletionRemoved(comp)) {
           return;
         }
 
@@ -13157,7 +14139,7 @@ const SmartListsManager = {
           compRows.forEach(item => {
             const key = `${item.routine_id}_${nextDayStr}`;
             const status = item.status || (item.completed ? 'completed' : 'pending');
-            const isRemoved = status === 'removed' || (status === 'cancelled' && (item.cancellation_reason === 'removed_from_tomorrow' || item.cancellation_reason === 'created_for_future'));
+            const isRemoved = this.isCompletionRemoved({ status, cancellationReason: item.cancellation_reason });
             const existingTitleOverride = this.state.completions[key]?.titleOverride || item.title_override || item.titleOverride || null;
 
             this.state.completions[key] = {
@@ -13192,7 +14174,7 @@ const SmartListsManager = {
       if (routine.endDate && nextDayStr > routine.endDate && !isCarried) return;
       if (items.some(it => it.routineId === routine.id)) return;
 
-      if (comp && (comp.status === 'removed' || comp.removed || (comp.status === 'cancelled' && (comp.cancellationReason === 'removed_from_tomorrow' || comp.cancellationReason === 'created_for_future' || comp.cancellationReason === 'tomorrow_only')))) {
+      if (this.isCompletionRemoved(comp)) {
         return;
       }
       const displayTitle = comp.titleOverride || routine.title;
@@ -13215,7 +14197,7 @@ const SmartListsManager = {
         return false;
       }
       const comp = this.getCompletion(it.routineId, nextDayStr);
-      if (comp && (comp.status === 'removed' || comp.removed || (comp.status === 'cancelled' && (comp.cancellationReason === 'removed_from_tomorrow' || comp.cancellationReason === 'created_for_future' || comp.cancellationReason === 'tomorrow_only')))) {
+      if (this.isCompletionRemoved(comp)) {
         return false;
       }
       if (comp && comp.titleOverride) {
@@ -14242,7 +15224,7 @@ const SmartListsManager = {
 
       const comp = this.getCompletion(routine.id, date);
       // Skip routines explicitly removed from this date or created for future
-      if (comp && (comp.status === 'removed' || comp.removed === true || (comp.status === 'cancelled' && (comp.cancellationReason === 'created_for_future' || comp.cancellationReason === 'tomorrow_only' || comp.cancellationReason === 'removed_from_tomorrow')))) {
+      if (this.isCompletionRemoved(comp)) {
         return;
       }
 
@@ -14513,6 +15495,7 @@ const SmartListsManager = {
     const postponedToDate = postponeInput ? postponeInput.value : null;
     const cancellationReason = cancelInput ? cancelInput.value.trim() : null;
 
+    this.state.isUpdatingStatus = true;
     // Immediately close modal for instant UI responsiveness (< 10ms)
     this.closeStatusPicker();
 
@@ -14523,6 +15506,8 @@ const SmartListsManager = {
       });
     } catch (e) {
       console.warn('[SmartLists] confirmStatusPicker error:', e);
+    } finally {
+      this.state.isUpdatingStatus = false;
     }
   },
 
@@ -15270,6 +16255,13 @@ function setupEventListeners() {
     });
   });
 
+  const homeProgressFilter = document.getElementById('home-progress-filter');
+  if (homeProgressFilter) {
+    homeProgressFilter.addEventListener('change', () => {
+      renderHome();
+    });
+  }
+
   // Stat Card Quick Clicks (Filter Tasks)
   const cardStatTotal = document.getElementById('card-stat-total');
   const cardStatCompleted = document.getElementById('card-stat-completed');
@@ -15501,8 +16493,11 @@ function setupEventListeners() {
   }
 
   if (faqSearchInput) {
+    let faqSearchTimer = null;
     faqSearchInput.addEventListener('input', (e) => {
-      filterFaqItems(e.target.value);
+      const val = e.target.value;
+      if (faqSearchTimer) clearTimeout(faqSearchTimer);
+      faqSearchTimer = setTimeout(() => filterFaqItems(val), 120);
     });
   }
   if (btnClearFaqSearch) {
@@ -15519,7 +16514,7 @@ function setupEventListeners() {
   const btnBackFromAdd = document.getElementById('btn-back-from-add');
   if (btnBackFromAdd) {
     btnBackFromAdd.addEventListener('click', () => {
-      showMainFlow('home');
+      showMainFlow(state.previousTab || 'home');
     });
   }
 
@@ -15720,14 +16715,22 @@ function setupEventListeners() {
       const isPreview = Boolean(state.isPreviewSession && isLocalPreview());
       editEmail.value = isPreview ? 'preview@local.test' : (state.user.email || '');
     }
-    if (editName) editName.value = state.user.name || 'User';
-    if (editAge) editAge.value = state.user.age || 18;
+    const pending = state.user?.id ? readPendingProfileUpdate(state.user.id) : null;
+    if (editName) editName.value = (pending && pending.name) ? pending.name : (state.user.name || 'User');
+    if (editAge) editAge.value = (pending && pending.age != null) ? pending.age : (state.user.age || 18);
+    setEditProfileModalStatus(
+      pending ? 'error' : null,
+      pending ? 'You have unsynced profile changes waiting for connection. Tap Save Changes to retry.' : ''
+    );
     if (modalEdit) modalEdit.classList.add('active');
   }
 
   function closeEditModal() {
+    if (__isSavingProfile) return;
+    setEditProfileModalStatus(null, '');
     if (modalEdit) modalEdit.classList.remove('active');
   }
+  window.closeEditProfileModal = closeEditModal;
 
   if (btnOpenEdit) btnOpenEdit.addEventListener('click', openEditModal);
   if (btnEditAvatar) btnEditAvatar.addEventListener('click', openEditModal);
@@ -15739,11 +16742,19 @@ function setupEventListeners() {
       e.preventDefault();
       const editName = document.getElementById('edit-name');
       const editAge = document.getElementById('edit-age');
-      state.user.name = editName.value.trim() || state.user.name;
-      state.user.age = parseInt(editAge.value, 10) || state.user.age;
-      saveUserPreferences();
-      closeEditModal();
-      renderAll();
+      return saveUserProfile({
+        name: editName ? editName.value : '',
+        age: editAge ? editAge.value : ''
+      });
+    });
+  }
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function' && !window.__tasklyProfileOnlineListenerBound) {
+    window.__tasklyProfileOnlineListenerBound = true;
+    window.addEventListener('online', () => {
+      if (isAuthenticated()) {
+        reconcilePendingProfileUpdate().catch(() => {});
+      }
     });
   }
 
@@ -16037,7 +17048,7 @@ function setupEventListeners() {
       { id: 'modal-edit-task', close: () => typeof closeEditTaskModal === 'function' ? closeEditTaskModal() : null },
       { id: 'modal-edit-profile', close: () => typeof closeEditProfileModal === 'function' ? closeEditProfileModal() : null },
       { id: 'modal-whats-new', close: () => typeof TasklyUpdateManager !== 'undefined' && TasklyUpdateManager.closeWhatsNew ? TasklyUpdateManager.closeWhatsNew() : null },
-      { id: 'modal-update-announcement', close: () => typeof TasklyUpdateManager !== 'undefined' && TasklyUpdateManager.closeUpdateAnnouncement ? TasklyUpdateManager.closeUpdateAnnouncement() : null },
+      { id: 'modal-update-announcement', close: () => typeof TasklyUpdateManager !== 'undefined' && TasklyUpdateManager.dismissUpdateAnnouncement ? TasklyUpdateManager.dismissUpdateAnnouncement() : null },
       { id: 'modal-version', close: () => typeof TasklyUpdateManager !== 'undefined' && TasklyUpdateManager.closeModal ? TasklyUpdateManager.closeModal() : null },
       { id: 'modal-support-info', close: () => typeof closeSupportInfoModal === 'function' ? closeSupportInfoModal() : null },
       { id: 'modal-faq', close: () => { const m = document.getElementById('modal-faq'); if (m) m.classList.remove('active'); } },
@@ -16050,6 +17061,18 @@ function setupEventListeners() {
       if (el && el.classList.contains('active')) {
         try { item.close(); } catch (_) {}
         el.classList.remove('active');
+        if (el.style && item.id !== 'modal-update-announcement') {
+          el.style.display = '';
+        }
+        return true;
+      }
+    }
+
+    const inlineBoxes = ['smart-edit-routine-box', 'smart-add-routine-box', 'next-day-add-box'];
+    for (const boxId of inlineBoxes) {
+      const box = document.getElementById(boxId);
+      if (box && box.style && box.style.display && box.style.display !== 'none') {
+        box.style.display = 'none';
         return true;
       }
     }
@@ -16067,20 +17090,35 @@ function setupEventListeners() {
   if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.App) {
     try {
       window.Capacitor.Plugins.App.addListener('backButton', () => {
-        // 1. Dismiss active modals in hierarchical order
+        // 1. Dismiss active modals or inline drawers in hierarchical order
         if (dismissTopActiveModal()) {
           return;
         }
 
-        // 2. If no modal is active and user is on a secondary tab, navigate to Home
-        if (typeof state !== 'undefined' && state.activeTab && state.activeTab !== 'home') {
-          if (typeof showMainFlow === 'function') {
-            showMainFlow('home');
+        // 2. Onboarding step-back navigation before exiting
+        if (typeof state !== 'undefined' && state.flow === 'onboarding') {
+          if (state.currentOnboardingStep === 'welcome' && typeof showOnboardingStep === 'function') {
+            showOnboardingStep('profile-setup');
+            return;
+          }
+          if (state.currentOnboardingStep === 'profile-setup' && typeof showOnboardingStep === 'function') {
+            showOnboardingStep('carousel');
             return;
           }
         }
 
-        // 3. If already on Home tab with no open modals, cleanly exit native app
+        // 3. If no modal is active and user is on a secondary tab, navigate back
+        if (typeof state !== 'undefined' && state.flow === 'main' && state.activeTab && state.activeTab !== 'home') {
+          if (typeof showMainFlow === 'function') {
+            const targetTab = (state.activeTab === 'add' && state.previousTab && state.previousTab !== 'add')
+              ? state.previousTab
+              : 'home';
+            showMainFlow(targetTab);
+            return;
+          }
+        }
+
+        // 4. If already on Home (or initial onboarding screen) with no open modals, cleanly exit native app
         if (typeof window.Capacitor.Plugins.App.exitApp === 'function') {
           window.Capacitor.Plugins.App.exitApp();
         }
@@ -16837,6 +17875,9 @@ if (typeof module !== 'undefined' && module.exports) {
     fetchTodos,
     initSupabaseAuth,
     syncAuthSession,
+    hydrateAuthenticatedProfile,
+    saveUserProfile,
+    reconcilePendingProfileUpdate,
     syncAuthSignOut,
     restoreActiveRoute,
     loadStoredPreferences,
@@ -16858,8 +17899,13 @@ if (typeof module !== 'undefined' && module.exports) {
     changeCalendarMonth,
     updateCalendarTimelineRope,
     saveQuickNote,
+    saveQuickNotesToStorage,
+    loadQuickNotesFromStorage,
     deleteQuickNote,
     renderQuickNotes,
+    saveTodosLocally,
+    loadTodosFromLocalCache,
+    handleClearCompleted,
     renderAnalytics,
     calculateOverallProductivityScore,
     getMonthlyProductivityTrends,

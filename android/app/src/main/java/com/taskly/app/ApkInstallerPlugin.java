@@ -164,6 +164,12 @@ public class ApkInstallerPlugin extends Plugin {
             return;
         }
 
+        // Strict integrity: Require a valid 64-character hex SHA-256 checksum before download
+        if (expectedSha256 == null || !expectedSha256.trim().matches("^[a-fA-F0-9]{64}$")) {
+            call.reject("Security Error: Valid 64-character SHA-256 checksum is required for APK installation.");
+            return;
+        }
+
         if (!downloadInProgress.compareAndSet(false, true)) {
             call.reject("An update download is already in progress. Please wait or cancel the current download.");
             return;

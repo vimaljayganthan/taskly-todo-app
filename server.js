@@ -134,9 +134,9 @@ app.get(['/auth/confirmed', '/auth/confirmed.html'], (req, res) => {
 
 const APP_PKG_VERSION = (() => {
   try {
-    return require('./package.json').version || '2.8.2';
+    return require('./package.json').version || '2.9.0';
   } catch (_) {
-    return '2.8.2';
+    return '2.9.0';
   }
 })();
 
@@ -280,9 +280,11 @@ app.isLocalPreviewAllowed = isLocalPreviewAllowed;
 // ==========================================================================
 app.get('/api/config', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  const rawUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
+  const rawAnon = process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
   res.json({
-    supabaseUrl: typeof process.env.SUPABASE_URL === 'string' ? process.env.SUPABASE_URL.trim() : '',
-    supabaseAnonKey: typeof process.env.SUPABASE_ANON_KEY === 'string' ? process.env.SUPABASE_ANON_KEY.trim() : '',
+    supabaseUrl: typeof rawUrl === 'string' ? rawUrl.trim() : '',
+    supabaseAnonKey: typeof rawAnon === 'string' ? rawAnon.trim() : '',
     appUrl: getCanonicalAppUrl(),
     previewModeAllowed: isLocalPreviewAllowed(req)
   });
@@ -638,6 +640,9 @@ app.get('/api/smart-lists/routines', async (req, res, next) => {
   try {
     const smartStore = getScopedSmartListStore(req);
     const date = req.query.date;
+    if (date !== undefined && date !== '' && !isValidYmdDate(String(date))) {
+      return res.status(400).json({ error: 'Invalid date format (YYYY-MM-DD expected)' });
+    }
     const routines = await smartStore.getRoutines(req.user.id, date);
     res.json(routines);
   } catch (err) {
@@ -656,6 +661,9 @@ app.post('/api/smart-lists/routines', async (req, res, next) => {
     const trimmed = title.trim();
     if (trimmed.length > 150) {
       return res.status(400).json({ error: 'Routine title must not exceed 150 characters' });
+    }
+    if (orderIndex !== undefined && (!Number.isInteger(orderIndex) || orderIndex < 0)) {
+      return res.status(400).json({ error: 'orderIndex must be a non-negative integer' });
     }
     const existing = await smartStore.getRoutines(req.user.id);
     if (existing.some(r => r.title.toLowerCase() === trimmed.toLowerCase())) {
@@ -706,6 +714,12 @@ app.delete('/api/smart-lists/routines/:id', async (req, res, next) => {
     if (scope !== undefined && scope !== null && scope !== '' && scope !== 'entire' && scope !== 'occurrence') {
       return res.status(400).json({ error: 'Invalid scope: must be "entire" or "occurrence"' });
     }
+    if (scope === 'occurrence' && (!date || !isValidYmdDate(String(date)))) {
+      return res.status(400).json({ error: 'Valid YYYY-MM-DD date is required when scope is "occurrence"' });
+    }
+    if (date !== undefined && date !== null && date !== '' && !isValidYmdDate(String(date))) {
+      return res.status(400).json({ error: 'Invalid date format (YYYY-MM-DD expected)' });
+    }
     const success = await smartStore.deleteRoutine(req.user.id, id, { date, scope });
     if (!success) return res.status(404).json({ error: 'Routine not found' });
     res.json({ success: true, id, date: date || null, scope: scope || 'entire' });
@@ -719,6 +733,9 @@ app.get('/api/smart-lists/completions', async (req, res, next) => {
   try {
     const smartStore = getScopedSmartListStore(req);
     const date = req.query.date || new Date().toISOString().slice(0, 10);
+    if (!isValidYmdDate(String(date))) {
+      return res.status(400).json({ error: 'Invalid date format (YYYY-MM-DD expected)' });
+    }
     const completions = await smartStore.getCompletions(req.user.id, date);
     res.json(completions);
   } catch (err) {
@@ -786,11 +803,16 @@ app.post('/api/smart-lists/routines/:id/postpone', async (req, res, next) => {
   try {
     const smartStore = getScopedSmartListStore(req);
     const { id } = req.params;
-    const { date, postponedTo } = req.body || {};
+    const body = (req.body && typeof req.body === 'object') ? req.body : {};
+    const date = body.date || body.originalDate;
+    const postponedTo = body.postponedTo || body.postponedDate;
     if (!date || !postponedTo) {
       return res.status(400).json({ error: 'date and postponedTo are required' });
     }
-    const result = await smartStore.postponeRoutine(req.user.id, id, date, postponedTo);
+    if (!isValidYmdDate(String(date)) || !isValidYmdDate(String(postponedTo))) {
+      return res.status(400).json({ error: 'Invalid date format (YYYY-MM-DD expected)' });
+    }
+    const result = await smartStore.postponeRoutine(req.user.id, id, String(date).trim(), String(postponedTo).trim());
     res.json({ success: true, ...result });
   } catch (err) {
     if (err.name === 'ValidationError' || err.statusCode === 400) {
@@ -812,7 +834,10 @@ app.post('/api/smart-lists/routines/:id/cancel', async (req, res, next) => {
     if (!date) {
       return res.status(400).json({ error: 'date is required' });
     }
-    const record = await smartStore.cancelRoutine(req.user.id, id, date, cancellationReason);
+    if (!isValidYmdDate(String(date))) {
+      return res.status(400).json({ error: 'Invalid date format (YYYY-MM-DD expected)' });
+    }
+    const record = await smartStore.cancelRoutine(req.user.id, id, String(date).trim(), cancellationReason);
     res.json({ success: true, record });
   } catch (err) {
     if (err.name === 'ValidationError' || err.statusCode === 400) {
@@ -1221,6 +1246,14 @@ app.post('/api/smart-lists/settings', async (req, res, next) => {
         Intl.DateTimeFormat(undefined, { timeZone: body.timezone.trim() });
       } catch (_) {
         return res.status(400).json({ error: 'Invalid IANA timezone identifier' });
+      }
+    }
+    if (body.dailySummaryEnabled !== undefined && typeof body.dailySummaryEnabled !== 'boolean') {
+      return res.status(400).json({ error: 'dailySummaryEnabled must be a boolean' });
+    }
+    if (body.streakThreshold !== undefined) {
+      if (typeof body.streakThreshold !== 'number' || !Number.isInteger(body.streakThreshold) || body.streakThreshold < 1 || body.streakThreshold > 100) {
+        return res.status(400).json({ error: 'streakThreshold must be an integer between 1 and 100' });
       }
     }
     if (body.streakResetAt !== undefined && body.streakResetAt !== null) {

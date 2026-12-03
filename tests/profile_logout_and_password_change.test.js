@@ -116,22 +116,34 @@ function createMockSupabaseAuth(initialUsers = {}) {
         };
         return { data: { user: session.user, session }, error: null };
       },
-      async updateUser({ password }) {
-        if (!password) {
-          return { data: null, error: { message: 'Password is required' } };
-        }
-        // Find current authenticated user from mock
+      async updateUser({ password, data: metaUpdates } = {}) {
         const currentUserEmail = this._currentEmail;
-        if (!currentUserEmail || !users[currentUserEmail]) {
+        if (!currentUserEmail && !metaUpdates) {
           return { data: null, error: { message: 'User not authenticated' } };
         }
-        users[currentUserEmail].password = password;
+        const resolvedEmail = currentUserEmail || Object.keys(users).find(k => users[k].id === 'user-alice-123');
+        if (!resolvedEmail || !users[resolvedEmail]) {
+          return { data: null, error: { message: 'User not authenticated' } };
+        }
+        if (password !== undefined) {
+          if (!password) {
+            return { data: null, error: { message: 'Password is required' } };
+          }
+          users[resolvedEmail].password = password;
+        }
+        if (metaUpdates && typeof metaUpdates === 'object') {
+          users[resolvedEmail].user_metadata = Object.assign(
+            {},
+            users[resolvedEmail].user_metadata || {},
+            metaUpdates
+          );
+        }
         return {
           data: {
             user: {
-              id: users[currentUserEmail].id,
-              email: currentUserEmail,
-              user_metadata: users[currentUserEmail].user_metadata
+              id: users[resolvedEmail].id,
+              email: resolvedEmail,
+              user_metadata: users[resolvedEmail].user_metadata
             }
           },
           error: null
@@ -390,10 +402,11 @@ describe('Taskly Profile Management, Logout Confirmation & Secure Password Chang
       assert.strictEqual(editEmail.value, 'alice@taskly.test');
     });
 
-    test('Editing name and age preserves email and cannot overwrite email', () => {
+    test('Editing name and age preserves email and cannot overwrite email', async () => {
       app.setupEventListeners();
+      mockSupabase.auth.setCurrentUser('alice@taskly.test');
       app.state.userToken = 'token-alice-123';
-      app.state.user = { id: 'user-alice-123', email: 'alice@taskly.test', name: 'Alice Walker', age: 28 };
+      app.state.user = { id: 'user-alice-123', email: 'alice@taskly.test', name: 'Alice Walker', age: 28, isEmailVerified: true };
 
       const formEdit = document.getElementById('form-edit-profile');
       const editName = document.getElementById('edit-name');
@@ -405,10 +418,13 @@ describe('Taskly Profile Management, Logout Confirmation & Secure Password Chang
       editEmail.value = 'hacker@malicious.test'; // attempt malicious overwrite
 
       formEdit.trigger('submit');
+      await new Promise(r => setTimeout(r, 10));
 
       assert.strictEqual(app.state.user.name, 'Alice Cooper');
       assert.strictEqual(app.state.user.age, 30);
       assert.strictEqual(app.state.user.email, 'alice@taskly.test', 'Email must remain intact and unmodified');
+      assert.strictEqual(mockSupabase.auth.users['alice@taskly.test'].user_metadata.name, 'Alice Cooper');
+      assert.strictEqual(mockSupabase.auth.users['alice@taskly.test'].user_metadata.age, 30);
     });
 
     test('loadStoredPreferences purges email if user token is absent to prevent stale cache leaks', () => {

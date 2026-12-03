@@ -119,12 +119,14 @@ public class MainActivity extends BridgeActivity {
             }
         }
 
-        // Switch off the launch splash theme onto AppTheme.NoActionBar before inflating the UI
-        // (launchShowDuration is 0 so SplashScreen.installSplashScreen() is skipped by Capacitor).
+        // Switch off the launch splash theme onto AppTheme.NoActionBar before AND after
+        // super.onCreate(savedInstanceState), because BridgeActivity.onCreate applies
+        // Capacitor's internal AppTheme.NoActionBar over the manifest theme.
         setTheme(R.style.AppTheme_NoActionBar);
         registerPlugin(ApkInstallerPlugin.class);
         registerPlugin(DeviceCompatPlugin.class);
         super.onCreate(savedInstanceState);
+        setTheme(R.style.AppTheme_NoActionBar);
 
         // Paint window and WebView surface with seamless warm ivory (#FFFAF5) from frame 0
         // so there is never a white/black/dashboard flash while the WebView initializes.
