@@ -101,6 +101,8 @@ jobs:
       - name: Ensure Android Build Tools & Platform SDK
         run: |
           SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
           SDKMGR="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMGR" ]; then
             yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
@@ -108,7 +110,9 @@ jobs:
               "$SDKMGR" "platforms;android-36" "build-tools;36.0.0"
             fi
           fi
-          ls -d "$SDK_DIR"/build-tools/*
+          BT_LATEST=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
+          echo "$BT_LATEST" >> "$GITHUB_PATH"
+          echo "::notice::Android SDK=$SDK_DIR | build-tools=$BT_LATEST"
 
       - name: Fetch Public Baseline Release Artifacts for Validation
         run: |
@@ -123,9 +127,10 @@ jobs:
           npm run test:release-artifacts > /tmp/ci_artifacts.log 2>&1
           RC=$?
           set -e
-          SUMMARY=$(grep -E '^ℹ (tests|pass|fail|skipped) ' /tmp/ci_artifacts.log | tr '\n' '; ')
+          SUMMARY=$(grep -E '^# (tests|pass|fail|skipped) ' /tmp/ci_artifacts.log | tr '\n' '; ')
           if [ $RC -ne 0 ]; then
-            echo "::error::test:release-artifacts failed: $(tail -n 20 /tmp/ci_artifacts.log | tr '\n' ' ')"
+            DETAIL=$(grep -n -A 12 'not ok [0-9]' /tmp/ci_artifacts.log | head -n 40 | tr '\n' ' ')
+            echo "::error::test:release-artifacts failed ($SUMMARY): $DETAIL"
             cat /tmp/ci_artifacts.log
             exit $RC
           fi
