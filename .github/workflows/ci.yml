@@ -60,6 +60,9 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
+      - name: Sync Capacitor Web Assets
+        run: npx cap copy
+
       - name: Syntax & Integrity Validation
         run: |
           node -c server.js
@@ -76,13 +79,15 @@ jobs:
 
       - name: Run Automated Test Suite (Require Zero Skips)
         run: |
-          set -o pipefail
+          set +e
           npm test > /tmp/ci_npm_test.log 2>&1
           RC=$?
+          set -e
           SUMMARY=$(grep -E '^ℹ (tests|suites|pass|fail|skipped) ' /tmp/ci_npm_test.log | tr '\n' '; ')
           if [ $RC -ne 0 ]; then
-            TAIL=$(tail -n 30 /tmp/ci_npm_test.log | tr '\n' ' ')
-            echo "::error::npm test failed ($SUMMARY): $TAIL"
+            FAIL_LINES=$(grep -E '^  ✖ |^✖ ' /tmp/ci_npm_test.log | head -n 15 | tr '\n' ' ')
+            TAIL=$(tail -n 25 /tmp/ci_npm_test.log | tr '\n' ' ')
+            echo "::error::npm test failed ($SUMMARY) Failures: $FAIL_LINES | Tail: $TAIL"
             cat /tmp/ci_npm_test.log
             exit $RC
           fi
@@ -115,9 +120,10 @@ jobs:
 
       - name: Run Release Artifact Verification & Release Status
         run: |
-          set -o pipefail
+          set +e
           npm run test:release-artifacts > /tmp/ci_artifacts.log 2>&1
           RC=$?
+          set -e
           SUMMARY=$(grep -E '^ℹ (tests|pass|fail|skipped) ' /tmp/ci_artifacts.log | tr '\n' '; ')
           if [ $RC -ne 0 ]; then
             echo "::error::test:release-artifacts failed: $(tail -n 20 /tmp/ci_artifacts.log | tr '\n' ' ')"
@@ -129,8 +135,11 @@ jobs:
 
       - name: Run Android Unit Tests
         run: |
-          npx cap copy android
-          if ! ./android/gradlew -p android :app:testDebugUnitTest --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -PTASKLY_STORE_FILE=/tmp/ci-dummy.jks -PTASKLY_STORE_PASSWORD=ci-dummy -PTASKLY_KEY_ALIAS=ci -PTASKLY_KEY_PASSWORD=ci > /tmp/ci_gradle.log 2>&1; then
+          set +e
+          ./android/gradlew -p android :app:testDebugUnitTest --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -PTASKLY_STORE_FILE=/tmp/ci-dummy.jks -PTASKLY_STORE_PASSWORD=ci-dummy -PTASKLY_KEY_ALIAS=ci -PTASKLY_KEY_PASSWORD=ci > /tmp/ci_gradle.log 2>&1
+          RC=$?
+          set -e
+          if [ $RC -ne 0 ]; then
             echo "::error::Android unit tests failed: $(tail -n 30 /tmp/ci_gradle.log | tr '\n' ' ')"
             cat /tmp/ci_gradle.log
             exit 1
