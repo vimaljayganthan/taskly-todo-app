@@ -83,15 +83,14 @@ jobs:
           npm test > /tmp/ci_npm_test.log 2>&1
           RC=$?
           set -e
-          SUMMARY=$(grep -E '^ℹ (tests|suites|pass|fail|skipped) ' /tmp/ci_npm_test.log | tr '\n' '; ')
+          SUMMARY=$(grep -E '^# (tests|suites|pass|fail|skipped) ' /tmp/ci_npm_test.log | tr '\n' '; ')
           if [ $RC -ne 0 ]; then
-            FAIL_LINES=$(grep -E '^  ✖ |^✖ ' /tmp/ci_npm_test.log | head -n 15 | tr '\n' ' ')
-            TAIL=$(tail -n 25 /tmp/ci_npm_test.log | tr '\n' ' ')
-            echo "::error::npm test failed ($SUMMARY) Failures: $FAIL_LINES | Tail: $TAIL"
+            FAIL_DETAIL=$(grep -n -B 1 -A 10 -E 'not ok [0-9]+ - ' /tmp/ci_npm_test.log | head -n 45 | tr '\n' ' ')
+            echo "::error::npm test failed ($SUMMARY) Detail: $FAIL_DETAIL"
             cat /tmp/ci_npm_test.log
             exit $RC
           fi
-          if grep -qE '^ℹ skipped [1-9]' /tmp/ci_npm_test.log; then
+          if grep -qE '^# skipped [1-9]' /tmp/ci_npm_test.log; then
             echo "::error::Expected zero skipped tests in Linux CI ($SUMMARY)"
             cat /tmp/ci_npm_test.log
             exit 1
