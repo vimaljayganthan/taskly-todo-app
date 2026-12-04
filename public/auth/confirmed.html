@@ -385,27 +385,49 @@
           return;
         }
 
-        // 3. Fetch public Supabase configuration from /api/config
-        var supabaseUrl = 'https://liucmamlownxfshnaxtc.supabase.co';
+        // 3. Fetch public Supabase configuration strictly from /api/config (never fall back to production)
+        var supabaseUrl = '';
         var supabaseAnonKey = '';
+        var configFetchError = null;
         try {
-          var configRes = await fetch('/api/config');
-          if (configRes.ok) {
-            var config = await configRes.json();
-            if (config.supabaseUrl) supabaseUrl = config.supabaseUrl;
-            if (config.supabaseAnonKey) supabaseAnonKey = config.supabaseAnonKey;
+          var configRes = await fetch('/api/config', { cache: 'no-store' });
+          if (!configRes.ok) {
+            throw new Error('Server returned HTTP ' + configRes.status + ' from /api/config');
+          }
+          var config = await configRes.json();
+          if (config && typeof config.supabaseUrl === 'string') {
+            supabaseUrl = config.supabaseUrl.trim();
+          }
+          if (config && typeof config.supabaseAnonKey === 'string') {
+            supabaseAnonKey = config.supabaseAnonKey.trim();
           }
         } catch (e) {
-          console.warn('[Config Warning]: Could not fetch /api/config, falling back to defaults:', e.message);
+          configFetchError = e;
+          console.error('[Config Error]: Could not fetch /api/config:', e.message);
         }
 
-        if (!supabaseAnonKey) {
-          // In development or if anon key not exposed, check if window.supabase is available
-          console.warn('[Config]: Missing anon key for client verification.');
+        var hasValidSupabaseUrl = false;
+        if (supabaseUrl) {
+          try {
+            var parsedSupabaseUrl = new URL(supabaseUrl);
+            hasValidSupabaseUrl = parsedSupabaseUrl.protocol === 'https:' ||
+              (parsedSupabaseUrl.protocol === 'http:' && (parsedSupabaseUrl.hostname === 'localhost' || parsedSupabaseUrl.hostname === '127.0.0.1'));
+          } catch (_) {
+            hasValidSupabaseUrl = false;
+          }
+        }
+
+        if (configFetchError || !hasValidSupabaseUrl || !supabaseAnonKey) {
+          var cfgErrEl = document.getElementById('error-message');
+          if (cfgErrEl) {
+            cfgErrEl.textContent = 'Authentication configuration is unavailable. Please reload this page or request a new confirmation link.';
+          }
+          showPanel('panel-error');
+          return;
         }
 
         var client = null;
-        if (typeof window.supabase !== 'undefined' && typeof window.supabase.createClient === 'function' && supabaseUrl && supabaseAnonKey) {
+        if (typeof window.supabase !== 'undefined' && typeof window.supabase.createClient === 'function') {
           client = window.supabase.createClient(supabaseUrl, supabaseAnonKey, {
             auth: {
               persistSession: false,

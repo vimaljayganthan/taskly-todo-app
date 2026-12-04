@@ -450,8 +450,8 @@ describe('Taskly v1.8.0 Build 9 - Critical Bug Fixes and Data Consistency Suite'
   describe('Part 5: Production-Ready Android Build Preparation Configuration', () => {
 
     test('1. android/app/build.gradle specifies versionCode 9 or higher and valid production candidate versionName', () => {
-      assert.match(BUILD_GRADLE, /versionCode\s+(?:9|10|11|12|121|140|150|151|152|153|160|180|190|200|210|220|230|240|250)/);
-      assert.match(BUILD_GRADLE, /versionName\s+["'](?:1\.8\.0|1\.9\.0|2\.0\.0|2\.1\.0|2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0)["']/);
+      assert.match(BUILD_GRADLE, /versionCode\s+(?:9|10|11|12|121|140|150|151|152|153|160|180|190|200|210|220|230|240|250|270)/);
+      assert.match(BUILD_GRADLE, /versionName\s+["'](?:1\.8\.0|1\.9\.0|2\.0\.0|2\.1\.0|2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0|2\.11\.0)["']/);
     });
 
     test('2. public/styles.css includes .workload-custom for Yellow #FACC15 calendar day styling', () => {

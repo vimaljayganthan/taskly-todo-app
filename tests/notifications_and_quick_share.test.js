@@ -392,8 +392,9 @@ describe('Taskly Native Notifications & Quick Share Reminders Suite (All 15 Scen
     await clientApp.TasklyNotifications.scheduleQuickNoteReminder(note, targetDate);
     const scheduled = mockScheduled.find(n => n.extra?.noteId === note.id);
 
-    assert.strictEqual(scheduled.channelId, clientApp.TasklyNotifications.CHANNEL_ID);
-    assert.strictEqual(scheduled.sound, clientApp.TasklyNotifications.NOTIFICATION_SOUND);
+    const activeCfg = clientApp.TasklyNotifications.getActiveChannelConfig();
+    assert.strictEqual(scheduled.channelId, activeCfg.channelId);
+    assert.strictEqual(scheduled.sound, activeCfg.sound);
     assert.strictEqual(scheduled.smallIcon, 'ic_stat_paw');
     assert.strictEqual(scheduled.iconColor, '#F88438');
     assert.strictEqual(scheduled.extra.type, 'quick_note_reminder');

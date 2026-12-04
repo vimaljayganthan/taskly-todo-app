@@ -136,9 +136,9 @@ describe('Taskly Home Dashboard 2-Column Pastel & Quick Share Suite', () => {
   });
 
   describe('4. Complete Task Visibility (No Truncation)', () => {
-    test('renderHome retains all tasks in displayTasks without arbitrary limits', () => {
-      assert.match(APP_JS, /displayTasks\s*=\s*state\.todos;/, 'Expected all tasks displayed when filter is all');
-      assert.doesNotMatch(APP_JS, /displayTasks\s*=\s*state\.todos\.slice\(0,\s*[0-9]+\)/,
+    test('renderHome retains all active tasks in displayTasks without arbitrary limits', () => {
+      assert.match(APP_JS, /displayTasks\s*=\s*homeVisibleTasks;/, 'Expected all active Home tasks displayed when filter is all');
+      assert.doesNotMatch(APP_JS, /displayTasks\s*=\s*(?:state\.todos|homeVisibleTasks)\.slice\(0,\s*[0-9]+\)/,
         'displayTasks must not be artificially sliced or truncated');
     });
   });

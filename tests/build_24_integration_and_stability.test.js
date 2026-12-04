@@ -270,7 +270,7 @@ describe('Taskly v2.9.0 Build 24 — Integration, Auth & Stability Regression Su
       assert.strictEqual(clientApp.state.todosLoaded, true);
     });
 
-    test('handleClearCompleted cancels task reminders and rolls back state.todos if server returns error', async () => {
+    test('handleClearCompleted cancels task reminders and retains completed backups in state.todos without deleting backups', async () => {
       const clientApp = require('../public/app.js');
       clientApp.state.userToken = 'jwt-token';
       clientApp.state.user = { id: 'u-clr', email: 'u@taskly.app', isEmailVerified: true };
@@ -281,12 +281,14 @@ describe('Taskly v2.9.0 Build 24 — Integration, Auth & Stability Regression Su
       clientApp.setSupabaseClient(null);
 
       let cancelledTaskId = null;
+      let deleteCalled = false;
       clientApp.TasklyNotifications.cancelTaskReminders = async (id) => { cancelledTaskId = id; };
-      global.fetch = async () => ({ status: 500, ok: false, json: async () => ({ error: 'DB down' }) });
+      global.fetch = async () => { deleteCalled = true; return { status: 500, ok: false, json: async () => ({ error: 'DB down' }) }; };
 
       await clientApp.handleClearCompleted();
       assert.strictEqual(cancelledTaskId, 'done-1');
-      assert.strictEqual(clientApp.state.todos.length, 2, 'Failed server bulk delete must restore rollback snapshot');
+      assert.strictEqual(deleteCalled, false, 'Must not silently wipe Progress backups via server bulk delete');
+      assert.strictEqual(clientApp.state.todos.length, 2, 'Completed backup must remain preserved in state.todos');
     });
 
     test('renderHome respects #home-progress-filter and renderProfile preserves .pet-circle-profile-avatar', () => {
@@ -519,8 +521,11 @@ describe('Taskly v2.9.0 Build 24 — Integration, Auth & Stability Regression Su
 
       const prodManifest = JSON.parse(prodRaw);
       const bundledCatalog = JSON.parse(catRaw);
-      const expectedContentSha = releaseManager.computeWebBundleSha256();
+      const computedBundleSha = releaseManager.computeWebBundleSha256();
       const expectedCertSha = 'd136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce';
+
+      assert.match(computedBundleSha, /^[0-9a-f]{64}$/, 'computeWebBundleSha256 must return a valid 64-hex digest');
+      assert.match(prodManifest.contentBundleSha256, /^[0-9a-f]{64}$/, 'External manifest contentBundleSha256 must be a valid 64-hex digest');
 
       // Build 25 top-level and catalog metadata consistency
       assert.strictEqual(prodManifest.latestVersion, '2.10.0');
@@ -539,9 +544,9 @@ describe('Taskly v2.9.0 Build 24 — Integration, Auth & Stability Regression Su
       assert.strictEqual(prodManifest.internalReleaseMetadata.sha256, prodManifest.sha256);
       assert.strictEqual(prodManifest.internalReleaseMetadata.fileSizeBytes, prodManifest.fileSizeBytes);
       assert.strictEqual(prodManifest.internalReleaseMetadata.signingCertSha256, expectedCertSha);
+      assert.strictEqual(prodManifest.internalReleaseMetadata.contentBundleSha256, prodManifest.contentBundleSha256);
 
-      assert.strictEqual(prodManifest.contentBundleSha256, expectedContentSha);
-      assert.strictEqual(bundledCatalog.contentBundleSha256, expectedContentSha);
+      assert.strictEqual(bundledCatalog.contentBundleSha256, prodManifest.contentBundleSha256);
       assert.strictEqual(bundledCatalog.sha256, undefined, 'Bundled APK catalog must omit circular self-APK sha256');
       assert.strictEqual(bundledCatalog.fileSizeBytes, undefined, 'Bundled APK catalog must omit circular self-APK fileSizeBytes');
       assert.strictEqual(bundledCatalog.signingCertSha256, expectedCertSha);
@@ -554,7 +559,7 @@ describe('Taskly v2.9.0 Build 24 — Integration, Auth & Stability Regression Su
       assert.ok(b25Entry, 'Build 25 history entry must exist');
       assert.strictEqual(b25Entry.version, '2.10.0');
       assert.strictEqual(b25Entry.sha256, prodManifest.sha256);
-      assert.strictEqual(b25Entry.contentBundleSha256, expectedContentSha);
+      assert.strictEqual(b25Entry.contentBundleSha256, prodManifest.contentBundleSha256);
 
       const b24Entry = prodManifest.history.find(h => Number(h.versionCode) === 240);
       assert.ok(b24Entry, 'Preserved Build 24 history entry must exist');

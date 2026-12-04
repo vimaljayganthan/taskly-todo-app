@@ -143,9 +143,9 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
       assert.ok(['2.4.0', '2.6.0', '2.7.0', '2.8.0', '2.8.1', '2.8.2', '2.9.0', '2.10.0'].includes(PACKAGE_JSON.version), `Unexpected package.json version: ${PACKAGE_JSON.version}`);
     });
 
-    test('android/app/build.gradle configures versionCode 250 (or previous codes) and versionName "2.10.0" (or previous versions)', () => {
-      assert.match(BUILD_GRADLE, /versionCode\s+(?:160|180|190|200|210|220|230|240|250)\b/);
-      assert.match(BUILD_GRADLE, /versionName\s+["'](?:2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0)["']/);
+    test('android/app/build.gradle configures versionCode 270 (or previous codes) and versionName "2.11.0" (or previous versions)', () => {
+      assert.match(BUILD_GRADLE, /versionCode\s+(?:160|180|190|200|210|220|230|240|250|270)\b/);
+      assert.match(BUILD_GRADLE, /versionName\s+["'](?:2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0|2\.11\.0)["']/);
       assert.match(BUILD_GRADLE, /applicationId\s+["']com\.taskly\.app["']/);
     });
 

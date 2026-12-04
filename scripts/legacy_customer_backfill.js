@@ -12,20 +12,77 @@
  * 6. Idempotent: Accounts already possessing app_metadata.is_customer === true are skipped without modification.
  */
 
-const { createClient } = require('/Users/vimaljayganthan/Documents/ToDo/node_modules/@supabase/supabase-js');
-const { validateCustomerRegistrationPayload } = require('../services/customerEligibility');
-
-const supabaseUrl = process.env.SUPABASE_URL;
-const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
-
-let supabase = null;
-if (supabaseUrl && supabaseServiceKey) {
-  supabase = createClient(supabaseUrl, supabaseServiceKey, {
-    auth: { persistSession: false }
-  });
+const path = require('path');
+const { createClient } = require('@supabase/supabase-js');
+let validateCustomerRegistrationPayload = null;
+let customerEligibilityLoadError = null;
+try {
+  ({ validateCustomerRegistrationPayload } = require('../services/customerEligibility'));
+} catch (err) {
+  customerEligibilityLoadError = err;
 }
 
-const isExecuteMode = process.argv.includes('--execute');
+function getAuthoritativeEligibilityValidator() {
+  if (typeof validateCustomerRegistrationPayload !== 'function') {
+    throw new Error(
+      `[Backfill Security Failure] Authoritative eligibility module "../services/customerEligibility" is unavailable: ${customerEligibilityLoadError?.message || 'missing export validateCustomerRegistrationPayload'}. Failing closed without fallback rules.`
+    );
+  }
+  return validateCustomerRegistrationPayload;
+}
+
+const {
+  PRODUCTION_SUPABASE_REF,
+  isStagingMode,
+  getCliFlagValue,
+  applyCliEnvFlags,
+  validateConfirmedSupabaseTarget,
+  bootstrapEnvironment
+} = require('../services/envConfig');
+
+function resolveBackfillConfig({ env = process.env, argv = process.argv, rootDir = path.resolve(__dirname, '..') } = {}) {
+  const args = Array.isArray(argv) ? argv : [];
+  applyCliEnvFlags({ env, argv: args });
+
+  bootstrapEnvironment({ rootDir, env });
+
+  const executeMode = args.includes('--execute');
+  const cliConfirmProjectRef = getCliFlagValue(args, '--confirm-project-ref');
+  const cliTargetRef = getCliFlagValue(args, '--target-ref');
+  const confirmRef = cliConfirmProjectRef || cliTargetRef || null;
+
+  if (isStagingMode(env)) {
+    const rawUrl = String(env.SUPABASE_URL || '');
+    if (rawUrl.toLowerCase().includes(PRODUCTION_SUPABASE_REF) || String(confirmRef || '').trim().toLowerCase() === PRODUCTION_SUPABASE_REF) {
+      throw new Error(`[Backfill Security Violation] Staging mode cannot execute against production project (${PRODUCTION_SUPABASE_REF}).`);
+    }
+    throw new Error('[Backfill Security Violation] Legacy customer backfill requires an explicit service-role key and is blocked in isolated staging mode.');
+  }
+
+  if (executeMode && !cliConfirmProjectRef) {
+    throw new Error('[Backfill Guard] --execute requires explicit CLI flag --confirm-project-ref=<project-ref>.');
+  }
+
+  // Validate target Supabase project unconditionally (including dry-run mode) without trusting inherited BACKFILL_CONFIRM_PROJECT_REF
+  const { supabaseUrl } = validateConfirmedSupabaseTarget({
+    rawUrl: env.SUPABASE_URL,
+    env,
+    confirmRef
+  });
+
+  const supabaseServiceKey = env.SUPABASE_SERVICE_ROLE_KEY;
+  if (!supabaseServiceKey || typeof supabaseServiceKey !== 'string' || !supabaseServiceKey.trim()) {
+    throw new Error('[Backfill Guard] Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in environment.');
+  }
+
+  return {
+    supabaseUrl,
+    supabaseServiceKey: supabaseServiceKey.trim(),
+    executeMode
+  };
+}
+
+let supabase = null;
 
 const DEVELOPER_ADMIN_EMAILS = new Set([
   'tasklypets@gmail.com'
@@ -66,7 +123,8 @@ function evaluateAccountEligibility(user, { customerTokens = [], developerTokens
 
   const rawName = user?.user_metadata?.full_name || user?.user_metadata?.name || '';
   const rawAge = user?.user_metadata?.age || 25;
-  const nameValidation = validateCustomerRegistrationPayload({ name: rawName, age: rawAge });
+  const eligibilityValidator = getAuthoritativeEligibilityValidator();
+  const nameValidation = eligibilityValidator({ name: rawName, age: rawAge });
 
   // 1. Developer Administrator check MUST come FIRST (even before alreadyCustomer)
   if (isAdmin) {
@@ -149,16 +207,20 @@ function evaluateAccountEligibility(user, { customerTokens = [], developerTokens
 }
 
 async function runBackfillAudit() {
-  if (!supabase) {
-    console.error('[Error] Missing SUPABASE_URL or SUPABASE_SERVICE_ROLE_KEY in environment');
-    process.exit(1);
-  }
+  getAuthoritativeEligibilityValidator();
+  const { supabaseUrl, supabaseServiceKey, executeMode } = resolveBackfillConfig({
+    env: process.env,
+    argv: process.argv
+  });
+  supabase = createClient(supabaseUrl, supabaseServiceKey, {
+    auth: { persistSession: false }
+  });
 
   console.log('========================================================================');
-  console.log(`TASKLY LEGACY CUSTOMER ELIGIBILITY ${isExecuteMode ? 'EXECUTION' : 'DRY RUN'}`);
+  console.log(`TASKLY LEGACY CUSTOMER ELIGIBILITY ${executeMode ? 'EXECUTION' : 'DRY RUN'}`);
   console.log('========================================================================');
   console.log(`Target Supabase URL : ${supabaseUrl}`);
-  console.log(`Execution Mode      : ${isExecuteMode ? 'LIVE EXECUTION (AUTHORIZED)' : 'DRY RUN (READ-ONLY)'}`);
+  console.log(`Execution Mode      : ${executeMode ? 'LIVE EXECUTION (AUTHORIZED)' : 'DRY RUN (READ-ONLY)'}`);
   console.log('------------------------------------------------------------------------\n');
 
   const { data: usersData, error: usersErr } = await supabase.auth.admin.listUsers({
@@ -222,7 +284,7 @@ async function runBackfillAudit() {
       report.eligibleForBackfill++;
 
       // If live execution is authorized
-      if (isExecuteMode) {
+      if (executeMode) {
         const AUTHORIZED_BACKFILL_EMAIL = 'vimaljayganthan16@gmail.com';
         if (cleanEmail !== AUTHORIZED_BACKFILL_EMAIL) {
           console.warn(`[Safety Warning] Skipping update for unauthorized account: ${cleanEmail}`);
@@ -289,7 +351,7 @@ async function runBackfillAudit() {
   console.log(`Excluded (Incomplete/Ambiguous): ${report.excludedIncompleteAmbiguous}`);
   console.log('========================================================================\n');
 
-  if (!isExecuteMode) {
+  if (!executeMode) {
     console.log('>>> DRY RUN MODE ACTIVE: Zero production accounts were modified. <<<');
     console.log('>>> Awaiting explicit administrator authorization before execution. <<<\n');
   } else {
@@ -306,4 +368,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { runBackfillAudit, evaluateAccountEligibility };
+module.exports = { runBackfillAudit, evaluateAccountEligibility, resolveBackfillConfig };

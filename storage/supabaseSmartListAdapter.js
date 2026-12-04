@@ -781,15 +781,45 @@ class SupabaseSmartListAdapter {
       return await this.removeOccurrenceFromDate(validUserId, { routineId, date });
     }
 
-    let deletedRows;
+    let existingRoutine;
     try {
-      deletedRows = await this._exec(
+      existingRoutine = await this._exec(
         this.client
           .from(this.tables.routines)
-          .delete()
+          .select('id, deleted_at')
           .eq('id', routineId)
           .eq('user_id', validUserId)
-          .select('id'),
+          .maybeSingle(),
+        'deleteRoutine.find'
+      );
+    } catch (err) {
+      if (err.code === '22P02') return false;
+      throw err;
+    }
+
+    // Nonexistent, cross-user, or already soft-deleted routines are handled idempotently
+    if (!existingRoutine || existingRoutine.deleted_at || existingRoutine.deletedAt) {
+      return false;
+    }
+
+    const nowIso = new Date().toISOString();
+    let updatedRows;
+    try {
+      let query = this.client
+        .from(this.tables.routines)
+        .update({
+          deleted_at: nowIso,
+          updated_at: nowIso
+        })
+        .eq('id', routineId)
+        .eq('user_id', validUserId);
+
+      if (typeof query.is === 'function') {
+        query = query.is('deleted_at', null);
+      }
+
+      updatedRows = await this._exec(
+        query.select('id, deleted_at'),
         'deleteRoutine'
       );
     } catch (err) {
@@ -797,11 +827,13 @@ class SupabaseSmartListAdapter {
       throw err;
     }
 
-    if (!Array.isArray(deletedRows) || deletedRows.length === 0) {
+    if (!Array.isArray(updatedRows) || updatedRows.length === 0) {
       return false;
     }
 
-    // Best-effort cleanup of today/future completion entries if DB does not cascade
+    // Soft deletion does not trigger ON DELETE CASCADE: clean up only today/future
+    // completion rows while preserving all historical completions (< todayStr) for
+    // streak and report history integrity.
     const todayStr = toYmdString(new Date());
     try {
       await this._exec(
@@ -813,8 +845,8 @@ class SupabaseSmartListAdapter {
           .gte('date', todayStr),
         'deleteRoutineFutureCompletions'
       );
-    } catch (_) {
-      // CASCADE delete on smart_routines already removes completions; ignore cleanup no-ops
+    } catch (cleanupErr) {
+      console.warn('[SupabaseSmartListAdapter] Non-fatal future completion cleanup notice:', cleanupErr.message);
     }
 
     return true;
@@ -891,7 +923,7 @@ class SupabaseSmartListAdapter {
       else throw err;
     }
 
-    if (!routineRow) {
+    if (!routineRow || routineRow.deleted_at || routineRow.deletedAt) {
       const err = new Error('Routine not found or access denied');
       err.statusCode = 404;
       throw err;
@@ -1290,7 +1322,7 @@ class SupabaseSmartListAdapter {
             .maybeSingle(),
           'assignRoutineToDate.findRoutine'
         );
-        if (row) routine = mapRoutineFromDb(row);
+        if (row && !row.deleted_at && !row.deletedAt) routine = mapRoutineFromDb(row);
       } catch (err) {
         if (err.code !== '22P02') throw err;
       }
@@ -1538,7 +1570,7 @@ class SupabaseSmartListAdapter {
       routineRow = await this._exec(
         this.client
           .from(this.tables.routines)
-          .select('id')
+          .select('id, deleted_at')
           .eq('id', routineId)
           .eq('user_id', validUserId)
           .maybeSingle(),
@@ -1548,7 +1580,7 @@ class SupabaseSmartListAdapter {
       if (err.code !== '22P02') throw err;
     }
 
-    if (!routineRow) {
+    if (!routineRow || routineRow.deleted_at || routineRow.deletedAt) {
       // Parent deleted: clean up any orphaned completion for this date safely
       try {
         await this._exec(

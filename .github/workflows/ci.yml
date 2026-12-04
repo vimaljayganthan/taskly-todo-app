@@ -2,9 +2,10 @@ name: Continuous Integration
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'ci/**' ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   validate-and-test:
@@ -21,6 +22,18 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Setup Java 21 for Android & Jarsigner
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Install PostgreSQL 16 for Live Migration Tests
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+
       - name: Install Dependencies
         run: npm ci
 
@@ -30,12 +43,42 @@ jobs:
           node -c api/index.js
           node -c public/app.js
           node -c storage/taskStore.js
+          node -c storage/supabaseSmartListAdapter.js
+          node -c services/dailyReportScheduler.js
+          node -c services/envConfig.js
           node -c scripts/migrate-to-firestore.js
           node -c scripts/migrate-to-supabase.js
+          node -c scripts/legacy_customer_backfill.js
+          node -c scripts/verify-live-supabase.js
 
-      - name: Run Automated Test Suite
-        run: npm test
+      - name: Run Automated Test Suite (Require Zero Skips)
+        run: |
+          set -o pipefail
+          npm test | tee /tmp/ci_npm_test.log
+          if grep -qE '^ℹ skipped [1-9]' /tmp/ci_npm_test.log; then
+            echo "ERROR: Expected zero skipped tests in Linux CI."
+            exit 1
+          fi
+
+      - name: Fetch Public Baseline Release Artifacts for Validation
+        run: |
+          curl -fsSL -o releases/taskly-v2.8.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.0-b21/taskly-v2.8.0.apk
+          curl -fsSL -o releases/taskly-v2.9.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.9.0-b24/taskly-v2.9.0.apk
+          curl -fsSL -o releases/taskly-v2.10.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.apk
+          curl -fsSL -o releases/taskly-v2.10.0.aab https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.aab
+
+      - name: Run Release Artifact Verification & Release Status
+        run: |
+          npm run test:release-artifacts
+          node scripts/release-manager.js status
+
+      - name: Run Android Unit Tests
+        run: |
+          npx cap copy android
+          ./android/gradlew -p android :app:testDebugUnitTest --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -PTASKLY_STORE_FILE=/tmp/ci-dummy.jks -PTASKLY_STORE_PASSWORD=ci-dummy -PTASKLY_KEY_ALIAS=ci -PTASKLY_KEY_PASSWORD=ci
+
+      - name: Clean Downloaded Release Binaries Before Docker Build
+        run: rm -f releases/taskly-v2.8.0.apk releases/taskly-v2.9.0.apk releases/taskly-v2.10.0.apk releases/taskly-v2.10.0.aab
 
       - name: Verify Docker Container Build
-        run: |
-          docker build -t taskly-app:test .
+        run: docker build -t taskly-app:test .

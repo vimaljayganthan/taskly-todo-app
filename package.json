@@ -5,6 +5,7 @@
   "main": "index.js",
   "scripts": {
     "start": "node server.js",
+    "start:staging": "TASKLY_ENV=staging TASKLY_ENV_FILE=.env.staging TASKLY_EXPECTED_SUPABASE_REF=dhuxdiqtxdogsmdbgpzd node server.js",
     "dev": "node --watch server.js",
     "test": "node --test --test-concurrency=1",
     "test:release-artifacts": "node --test tests/release_artifacts.verify.js",

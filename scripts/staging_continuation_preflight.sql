@@ -2,7 +2,12 @@
 -- Taskly - Staging Continuation Pre-Flight Check (Migrations 001 & 002 Verification)
 -- File: scripts/staging_continuation_preflight.sql
 -- ==============================================================================
--- Target Project: mbmqybxwibvqzomssopw (Staging)
+-- Target Project: dhuxdiqtxdogsmdbgpzd (Staging)
+-- Target Identity Note:
+--   The project reference dhuxdiqtxdogsmdbgpzd in this script is an expected-target
+--   label only, not independent runtime proof of database identity. PostgreSQL
+--   catalog queries verify schema state only and do not verify the Supabase
+--   project reference; verify your connection target before running this script.
 -- Read-Only:
 --   1. Confirms Base todos, Migration 001, 001 Fix, and Migration 002 are applied.
 --   2. Verifies table existence, relkind, RLS, and FORCE RLS on public.todos.
@@ -463,6 +468,7 @@ BEGIN
   RAISE NOTICE '  - RLS Policies:      Exactly 20 policies verified (4 per table, authenticated only, auth.uid() = user_id)';
   RAISE NOTICE '                       Verified exact USING / WITH CHECK expressions and expected absence of clauses';
   RAISE NOTICE '  - Clean Continuation:All 11 Migration 003 columns, trigger, function, and all 10 Migration 007 support tables confirmed unapplied';
-  RAISE NOTICE 'Staging database mbmqybxwibvqzomssopw is certified ready for Migration 003.';
+  -- Note: dhuxdiqtxdogsmdbgpzd is an expected-target label, not runtime proof of Supabase project identity.
+  RAISE NOTICE 'Expected staging database target dhuxdiqtxdogsmdbgpzd passed schema pre-flight checks for Migration 003.';
   RAISE NOTICE '================================================================================';
 END $$;

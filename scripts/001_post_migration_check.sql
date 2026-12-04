@@ -37,6 +37,9 @@ ORDER BY ordinal_position;
 -- ------------------------------------------------------------------------------
 SELECT
   c.conname AS constraint_name,
+  n.nspname AS local_schema,
+  t.relname AS local_table,
+  la.attname AS local_column,
   fn.nspname AS referenced_schema,
   ft.relname AS referenced_table,
   fa.attname AS referenced_column,
@@ -51,12 +54,14 @@ SELECT
 FROM pg_constraint c
 JOIN pg_class t ON t.oid = c.conrelid
 JOIN pg_namespace n ON n.oid = t.relnamespace
+LEFT JOIN pg_attribute la ON la.attrelid = t.oid AND la.attnum = c.conkey[1]
 JOIN pg_class ft ON ft.oid = c.confrelid
 JOIN pg_namespace fn ON fn.oid = ft.relnamespace
-JOIN pg_attribute fa ON fa.attrelid = ft.oid AND fa.attnum = c.confkey[1]
+LEFT JOIN pg_attribute fa ON fa.attrelid = ft.oid AND fa.attnum = c.confkey[1]
 WHERE n.nspname = 'public'
   AND t.relname = 'todos'
-  AND c.conname = 'fk_todos_user';
+  AND c.conname = 'fk_todos_user'
+  AND c.contype = 'f';
 
 -- ------------------------------------------------------------------------------
 -- Section 3: Row Level Security (RLS) Status
@@ -115,6 +120,13 @@ ORDER BY indexname;
 DO $$
 DECLARE
   -- Foreign key checks
+  v_fk_contype CHAR(1);
+  v_local_schema VARCHAR;
+  v_local_table VARCHAR;
+  v_local_relkind CHAR(1);
+  v_conkey_len INTEGER;
+  v_confkey_len INTEGER;
+  v_local_col VARCHAR;
   v_fk_deltype CHAR(1);
   v_fk_schema VARCHAR;
   v_fk_table VARCHAR;
@@ -130,6 +142,7 @@ DECLARE
   v_with_check TEXT;
   v_roles TEXT[];
   v_cmd TEXT;
+  v_permissive TEXT;
   -- Privilege checks
   v_anon_priv_count INTEGER;
   v_auth_privileges TEXT[];
@@ -231,33 +244,70 @@ BEGIN
   END IF;
 
   -- ----------------------------------------------------------------------------
-  -- 2. Verify Foreign Key Constraint: fk_todos_user -> auth.users(id) ON DELETE RESTRICT
+  -- 2. Verify Foreign Key Constraint: public.todos(user_id) -> auth.users(id) ON DELETE RESTRICT
   -- ----------------------------------------------------------------------------
   SELECT
+    c.contype,
+    n.nspname,
+    t.relname,
+    t.relkind,
+    array_length(c.conkey, 1),
+    array_length(c.confkey, 1),
+    la.attname,
     c.confdeltype,
     fn.nspname,
     ft.relname,
     fa.attname
-  INTO v_fk_deltype, v_fk_schema, v_fk_table, v_fk_col
+  INTO
+    v_fk_contype,
+    v_local_schema,
+    v_local_table,
+    v_local_relkind,
+    v_conkey_len,
+    v_confkey_len,
+    v_local_col,
+    v_fk_deltype,
+    v_fk_schema,
+    v_fk_table,
+    v_fk_col
   FROM pg_constraint c
   JOIN pg_class t ON t.oid = c.conrelid
   JOIN pg_namespace n ON n.oid = t.relnamespace
-  JOIN pg_class ft ON ft.oid = c.confrelid
-  JOIN pg_namespace fn ON fn.oid = ft.relnamespace
-  JOIN pg_attribute fa ON fa.attrelid = ft.oid AND fa.attnum = c.confkey[1]
+  LEFT JOIN pg_attribute la ON la.attrelid = t.oid AND la.attnum = c.conkey[1]
+  LEFT JOIN pg_class ft ON ft.oid = c.confrelid
+  LEFT JOIN pg_namespace fn ON fn.oid = ft.relnamespace
+  LEFT JOIN pg_attribute fa ON fa.attrelid = ft.oid AND fa.attnum = c.confkey[1]
   WHERE n.nspname = 'public'
     AND t.relname = 'todos'
     AND c.conname = 'fk_todos_user';
 
-  IF v_fk_schema IS NULL THEN
+  IF NOT FOUND THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: Foreign key constraint fk_todos_user does not exist on public.todos';
   END IF;
 
-  IF v_fk_schema <> 'auth' OR v_fk_table <> 'users' OR v_fk_col <> 'id' THEN
-    RAISE EXCEPTION 'POST-CHECK FAILED: fk_todos_user must reference auth.users(id), but references %.%(%)', v_fk_schema, v_fk_table, v_fk_col;
+  IF v_fk_contype IS DISTINCT FROM 'f' THEN
+    RAISE EXCEPTION 'POST-CHECK FAILED: Constraint fk_todos_user on public.todos must be a foreign key (contype = "f"), found "%"', v_fk_contype;
   END IF;
 
-  IF v_fk_deltype <> 'r' THEN
+  IF v_local_schema IS DISTINCT FROM 'public'
+     OR v_local_table IS DISTINCT FROM 'todos'
+     OR v_local_relkind IS NULL
+     OR v_local_relkind NOT IN ('r', 'p') THEN
+    RAISE EXCEPTION 'POST-CHECK FAILED: fk_todos_user must belong to table public.todos, found %.% (relkind = %)', v_local_schema, v_local_table, v_local_relkind;
+  END IF;
+
+  IF v_conkey_len IS DISTINCT FROM 1 OR v_local_col IS DISTINCT FROM 'user_id' THEN
+    RAISE EXCEPTION 'POST-CHECK FAILED: fk_todos_user must constrain local column user_id on public.todos, found local column "%" (column count: %)', v_local_col, v_conkey_len;
+  END IF;
+
+  IF v_confkey_len IS DISTINCT FROM 1
+     OR v_fk_schema IS DISTINCT FROM 'auth'
+     OR v_fk_table IS DISTINCT FROM 'users'
+     OR v_fk_col IS DISTINCT FROM 'id' THEN
+    RAISE EXCEPTION 'POST-CHECK FAILED: fk_todos_user must reference auth.users(id), but references %.%(%) (column count: %)', v_fk_schema, v_fk_table, v_fk_col, v_confkey_len;
+  END IF;
+
+  IF v_fk_deltype IS DISTINCT FROM 'r' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: fk_todos_user ON DELETE action is "%" (expected "r" for ON DELETE RESTRICT)', v_fk_deltype;
   END IF;
 
@@ -270,11 +320,11 @@ BEGIN
   JOIN pg_namespace n ON n.oid = c.relnamespace
   WHERE n.nspname = 'public' AND c.relname = 'todos';
 
-  IF NOT v_rls_enabled THEN
+  IF NOT FOUND OR v_rls_enabled IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: Row Level Security is NOT enabled on public.todos';
   END IF;
 
-  IF NOT v_rls_forced THEN
+  IF v_rls_forced IS DISTINCT FROM true THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: Row Level Security is NOT forced on public.todos';
   END IF;
 
@@ -285,7 +335,7 @@ BEGIN
   FROM pg_policies
   WHERE schemaname = 'public' AND tablename = 'todos';
 
-  IF v_policy_count <> 4 THEN
+  IF v_policy_count IS DISTINCT FROM 4 THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: Expected exactly 4 policies on public.todos, found %', v_policy_count;
   END IF;
 
@@ -293,9 +343,9 @@ BEGIN
   SELECT COUNT(*) INTO v_non_auth_policy_count
   FROM pg_policies
   WHERE schemaname = 'public' AND tablename = 'todos'
-    AND roles <> '{authenticated}';
+    AND roles::text[] IS DISTINCT FROM ARRAY['authenticated']::text[];
 
-  IF v_non_auth_policy_count > 0 THEN
+  IF v_non_auth_policy_count IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: Found % policy/policies targeting roles other than authenticated', v_non_auth_policy_count;
   END IF;
 
@@ -310,7 +360,7 @@ BEGIN
       'Allow public delete access'
     );
 
-  IF v_legacy_policy_count > 0 THEN
+  IF v_legacy_policy_count IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: % legacy public policy/policies still exist', v_legacy_policy_count;
   END IF;
 
@@ -318,21 +368,24 @@ BEGIN
   -- 5. Verify Exact Expressions for Each of the Four Authenticated Policies
   -- ----------------------------------------------------------------------------
   -- Policy 1: SELECT
-  SELECT qual, with_check, roles::text[], cmd
-  INTO v_qual, v_with_check, v_roles, v_cmd
+  SELECT qual, with_check, roles::text[], cmd, permissive
+  INTO v_qual, v_with_check, v_roles, v_cmd, v_permissive
   FROM pg_policies
   WHERE schemaname = 'public' AND tablename = 'todos' AND policyname = 'todos_select_authenticated';
 
-  IF v_cmd IS NULL THEN
+  IF NOT FOUND OR v_cmd IS NULL THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: Policy todos_select_authenticated is missing';
   END IF;
-  IF v_cmd <> 'SELECT' THEN
+  IF v_cmd IS DISTINCT FROM 'SELECT' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_select_authenticated cmd is % (expected SELECT)', v_cmd;
   END IF;
-  IF v_roles <> '{authenticated}' THEN
+  IF v_permissive IS DISTINCT FROM 'PERMISSIVE' THEN
+    RAISE EXCEPTION 'POST-CHECK FAILED: todos_select_authenticated permissive is % (expected PERMISSIVE)', v_permissive;
+  END IF;
+  IF v_roles IS DISTINCT FROM ARRAY['authenticated']::TEXT[] THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_select_authenticated roles is % (expected {authenticated})', v_roles;
   END IF;
-  IF replace(v_qual, ' ', '') <> '(auth.uid()=user_id)' THEN
+  IF v_qual IS NULL OR replace(v_qual, ' ', '') IS DISTINCT FROM '(auth.uid()=user_id)' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_select_authenticated USING clause is "%" (expected "(auth.uid() = user_id)")', v_qual;
   END IF;
   IF v_with_check IS NOT NULL THEN
@@ -340,65 +393,74 @@ BEGIN
   END IF;
 
   -- Policy 2: INSERT
-  SELECT qual, with_check, roles::text[], cmd
-  INTO v_qual, v_with_check, v_roles, v_cmd
+  SELECT qual, with_check, roles::text[], cmd, permissive
+  INTO v_qual, v_with_check, v_roles, v_cmd, v_permissive
   FROM pg_policies
   WHERE schemaname = 'public' AND tablename = 'todos' AND policyname = 'todos_insert_authenticated';
 
-  IF v_cmd IS NULL THEN
+  IF NOT FOUND OR v_cmd IS NULL THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: Policy todos_insert_authenticated is missing';
   END IF;
-  IF v_cmd <> 'INSERT' THEN
+  IF v_cmd IS DISTINCT FROM 'INSERT' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_insert_authenticated cmd is % (expected INSERT)', v_cmd;
   END IF;
-  IF v_roles <> '{authenticated}' THEN
+  IF v_permissive IS DISTINCT FROM 'PERMISSIVE' THEN
+    RAISE EXCEPTION 'POST-CHECK FAILED: todos_insert_authenticated permissive is % (expected PERMISSIVE)', v_permissive;
+  END IF;
+  IF v_roles IS DISTINCT FROM ARRAY['authenticated']::TEXT[] THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_insert_authenticated roles is % (expected {authenticated})', v_roles;
   END IF;
   IF v_qual IS NOT NULL THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_insert_authenticated USING clause must be NULL, got %', v_qual;
   END IF;
-  IF replace(v_with_check, ' ', '') <> '(auth.uid()=user_id)' THEN
+  IF v_with_check IS NULL OR replace(v_with_check, ' ', '') IS DISTINCT FROM '(auth.uid()=user_id)' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_insert_authenticated WITH CHECK clause is "%" (expected "(auth.uid() = user_id)")', v_with_check;
   END IF;
 
   -- Policy 3: UPDATE
-  SELECT qual, with_check, roles::text[], cmd
-  INTO v_qual, v_with_check, v_roles, v_cmd
+  SELECT qual, with_check, roles::text[], cmd, permissive
+  INTO v_qual, v_with_check, v_roles, v_cmd, v_permissive
   FROM pg_policies
   WHERE schemaname = 'public' AND tablename = 'todos' AND policyname = 'todos_update_authenticated';
 
-  IF v_cmd IS NULL THEN
+  IF NOT FOUND OR v_cmd IS NULL THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: Policy todos_update_authenticated is missing';
   END IF;
-  IF v_cmd <> 'UPDATE' THEN
+  IF v_cmd IS DISTINCT FROM 'UPDATE' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_update_authenticated cmd is % (expected UPDATE)', v_cmd;
   END IF;
-  IF v_roles <> '{authenticated}' THEN
+  IF v_permissive IS DISTINCT FROM 'PERMISSIVE' THEN
+    RAISE EXCEPTION 'POST-CHECK FAILED: todos_update_authenticated permissive is % (expected PERMISSIVE)', v_permissive;
+  END IF;
+  IF v_roles IS DISTINCT FROM ARRAY['authenticated']::TEXT[] THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_update_authenticated roles is % (expected {authenticated})', v_roles;
   END IF;
-  IF replace(v_qual, ' ', '') <> '(auth.uid()=user_id)' THEN
+  IF v_qual IS NULL OR replace(v_qual, ' ', '') IS DISTINCT FROM '(auth.uid()=user_id)' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_update_authenticated USING clause is "%" (expected "(auth.uid() = user_id)")', v_qual;
   END IF;
-  IF replace(v_with_check, ' ', '') <> '(auth.uid()=user_id)' THEN
+  IF v_with_check IS NULL OR replace(v_with_check, ' ', '') IS DISTINCT FROM '(auth.uid()=user_id)' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_update_authenticated WITH CHECK clause is "%" (expected "(auth.uid() = user_id)")', v_with_check;
   END IF;
 
   -- Policy 4: DELETE
-  SELECT qual, with_check, roles::text[], cmd
-  INTO v_qual, v_with_check, v_roles, v_cmd
+  SELECT qual, with_check, roles::text[], cmd, permissive
+  INTO v_qual, v_with_check, v_roles, v_cmd, v_permissive
   FROM pg_policies
   WHERE schemaname = 'public' AND tablename = 'todos' AND policyname = 'todos_delete_authenticated';
 
-  IF v_cmd IS NULL THEN
+  IF NOT FOUND OR v_cmd IS NULL THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: Policy todos_delete_authenticated is missing';
   END IF;
-  IF v_cmd <> 'DELETE' THEN
+  IF v_cmd IS DISTINCT FROM 'DELETE' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_delete_authenticated cmd is % (expected DELETE)', v_cmd;
   END IF;
-  IF v_roles <> '{authenticated}' THEN
+  IF v_permissive IS DISTINCT FROM 'PERMISSIVE' THEN
+    RAISE EXCEPTION 'POST-CHECK FAILED: todos_delete_authenticated permissive is % (expected PERMISSIVE)', v_permissive;
+  END IF;
+  IF v_roles IS DISTINCT FROM ARRAY['authenticated']::TEXT[] THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_delete_authenticated roles is % (expected {authenticated})', v_roles;
   END IF;
-  IF replace(v_qual, ' ', '') <> '(auth.uid()=user_id)' THEN
+  IF v_qual IS NULL OR replace(v_qual, ' ', '') IS DISTINCT FROM '(auth.uid()=user_id)' THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: todos_delete_authenticated USING clause is "%" (expected "(auth.uid() = user_id)")', v_qual;
   END IF;
   IF v_with_check IS NOT NULL THEN
@@ -412,7 +474,7 @@ BEGIN
   FROM information_schema.role_table_grants
   WHERE table_schema = 'public' AND table_name = 'todos' AND grantee IN ('anon', 'PUBLIC');
 
-  IF v_anon_priv_count > 0 THEN
+  IF v_anon_priv_count IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: anon/PUBLIC still holds % privilege(s) on public.todos', v_anon_priv_count;
   END IF;
 
@@ -424,7 +486,7 @@ BEGIN
     AND table_name = 'todos'
     AND grantee = 'authenticated';
 
-  IF v_auth_privileges IS NULL OR v_auth_privileges <> ARRAY['DELETE', 'INSERT', 'SELECT', 'UPDATE']::TEXT[] THEN
+  IF v_auth_privileges IS NULL OR v_auth_privileges IS DISTINCT FROM ARRAY['DELETE', 'INSERT', 'SELECT', 'UPDATE']::TEXT[] THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: authenticated role privileges on public.todos are % (expected exactly [DELETE, INSERT, SELECT, UPDATE])', v_auth_privileges;
   END IF;
 
@@ -436,7 +498,7 @@ BEGIN
     AND grantee = 'authenticated'
     AND is_grantable = 'YES';
 
-  IF v_grantable_priv_count > 0 THEN
+  IF v_grantable_priv_count IS DISTINCT FROM 0 THEN
     RAISE EXCEPTION 'POST-CHECK FAILED: authenticated role has % grantable privilege(s) (with ADMIN/GRANT OPTION) on public.todos; expected 0', v_grantable_priv_count;
   END IF;
 

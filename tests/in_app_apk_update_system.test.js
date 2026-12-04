@@ -185,7 +185,12 @@ describe('Taskly In-App APK Update System Suite', () => {
         versionCode: 5,
         apkDownloadUrl: 'https://example.com/taskly-v1.4.apk',
         releaseNotes: 'Production 1.4',
-        fileSize: '18 MB'
+        fileSize: '18 MB',
+        fileSizeBytes: 18874368,
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        signingCertSha256: TasklyUpdateManager.config.expectedCertSha256,
+        internalReleaseMetadata: { packageId: 'com.taskly.app' },
+        history: [{ version: '1.4.0', versionCode: 5 }]
       };
 
       // Mock fetch returning production manifest
@@ -209,7 +214,12 @@ describe('Taskly In-App APK Update System Suite', () => {
         latestVersion: '1.4',
         versionCode: 5,
         apkDownloadUrl: 'https://example.com/taskly-v1.4.apk',
-        releaseNotes: 'Production 1.4'
+        releaseNotes: 'Production 1.4',
+        fileSizeBytes: 18874368,
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        signingCertSha256: TasklyUpdateManager.config.expectedCertSha256,
+        internalReleaseMetadata: { packageId: 'com.taskly.app' },
+        history: [{ version: '1.4.0', versionCode: 5 }]
       };
 
       global.fetch = async () => ({
@@ -231,7 +241,11 @@ describe('Taskly In-App APK Update System Suite', () => {
         apkDownloadUrl: 'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v1.5.0/taskly-v1.5.0.apk',
         releaseNotes: 'Approved owner release v1.5.0 with performance upgrades.',
         fileSize: '18.9 MB',
-        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855'
+        fileSizeBytes: 19818086,
+        sha256: 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+        signingCertSha256: TasklyUpdateManager.config.expectedCertSha256,
+        internalReleaseMetadata: { packageId: 'com.taskly.app' },
+        history: [{ version: '1.5.0', versionCode: 6 }]
       };
 
       global.fetch = async () => ({

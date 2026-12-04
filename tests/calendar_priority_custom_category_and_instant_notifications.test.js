@@ -294,6 +294,8 @@ describe('Taskly Priority Intelligence, Custom Category, Android Logo & Instant 
       let scheduledPayload = null;
 
       const origGetPlugin = notifs.getPlugin;
+      const origTheme = app.state.theme;
+      app.state.theme = 'pet';
       notifs.getPlugin = () => ({
         schedule: async (opts) => {
           scheduledPayload = opts;
@@ -318,6 +320,7 @@ describe('Taskly Priority Intelligence, Custom Category, Android Logo & Instant 
         assert.equal(item.channelId, 'taskly-reminders-v3');
         assert.equal(item.sound, 'taskly_meow.wav');
       } finally {
+        app.state.theme = origTheme;
         notifs.getPlugin = origGetPlugin;
       }
     });
@@ -353,6 +356,8 @@ describe('Taskly Priority Intelligence, Custom Category, Android Logo & Instant 
       let scheduledPayload = null;
 
       const origGetPlugin = notifs.getPlugin;
+      const origTheme = app.state.theme;
+      app.state.theme = 'pet';
       notifs.getPlugin = () => ({
         schedule: async (opts) => {
           scheduledPayload = opts;
@@ -372,7 +377,17 @@ describe('Taskly Priority Intelligence, Custom Category, Android Logo & Instant 
         assert.ok(item.schedule, 'Quick Note reminder MUST have schedule for future reminder');
         assert.equal(item.channelId, 'taskly-reminders-v3');
         assert.equal(item.sound, 'taskly_meow.wav');
+
+        app.state.theme = 'light';
+        await notifs.scheduleQuickNoteReminder(
+          { id: 'qn-2', text: 'Non-Pet Note Reminder' },
+          futureDate
+        );
+        const nonPetItem = scheduledPayload.notifications[0];
+        assert.equal(nonPetItem.channelId, 'taskly-sound-melody');
+        assert.equal(nonPetItem.sound, 'taskly_melody.wav');
       } finally {
+        app.state.theme = origTheme;
         notifs.getPlugin = origGetPlugin;
       }
     });

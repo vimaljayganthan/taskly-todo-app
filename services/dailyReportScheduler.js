@@ -14,6 +14,12 @@ const crypto = require('crypto');
 const SmartListStore = require('../storage/smartListStore');
 const HabitStreakService = require('./habitStreakService');
 const {
+  STAGING_SUPABASE_REF,
+  DISCONTINUED_STAGING_SUPABASE_REF,
+  isStagingMode,
+  validateStagingSupabaseUrl
+} = require('./envConfig');
+const {
   getLocalYmdInTimezone,
   getLocalTimeInTimezone,
   addDays,
@@ -21,7 +27,7 @@ const {
 } = HabitStreakService;
 
 // Discontinued Developer / Staging Supabase project reference (strictly forbidden)
-const FORBIDDEN_STAGING_SUPABASE_ID = 'mbmqybxwibvqzomssopw';
+const FORBIDDEN_STAGING_SUPABASE_ID = DISCONTINUED_STAGING_SUPABASE_REF;
 
 class DailyReportScheduler {
   constructor() {
@@ -58,6 +64,13 @@ class DailyReportScheduler {
     if (cleanedUrl.includes(FORBIDDEN_STAGING_SUPABASE_ID)) {
       throw new Error(
         `[DailyReportScheduler Security Violation] Attempted connection to discontinued developer/staging Supabase instance: ${FORBIDDEN_STAGING_SUPABASE_ID}`
+      );
+    }
+
+    if (isStagingMode(process.env)) {
+      validateStagingSupabaseUrl(
+        cleanedUrl,
+        process.env.TASKLY_EXPECTED_SUPABASE_REF || STAGING_SUPABASE_REF
       );
     }
 
@@ -110,50 +123,69 @@ class DailyReportScheduler {
       userList = [userId];
     } else {
       const discoveredUserIds = new Set();
+      const discoveryErrors = [];
 
-      // 1. Discover registered users from auth.admin if available
-      try {
-        if (supabase.auth && supabase.auth.admin && typeof supabase.auth.admin.listUsers === 'function') {
-          const { data: authData } = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
-          if (authData && Array.isArray(authData.users)) {
-            authData.users.forEach(u => {
+      // 1. Optional supplementary discovery from GoTrue auth.admin API.
+      //    Unlike the PostgreSQL table queries below, auth.admin.listUsers is optional
+      //    by design: restricted/non-admin clients and test mocks may omit it or deny
+      //    GoTrue admin access, so its absence or admin-API unavailability does not
+      //    invalidate PostgreSQL table discovery.
+      if (supabase.auth && supabase.auth.admin && typeof supabase.auth.admin.listUsers === 'function') {
+        try {
+          const authRes = await supabase.auth.admin.listUsers({ page: 1, perPage: 1000 });
+          if (authRes && authRes.error) {
+            console.warn(
+              '[DailyReportScheduler] Optional auth.admin.listUsers unavailable:',
+              authRes.error.message || authRes.error
+            );
+          } else if (authRes && authRes.data && Array.isArray(authRes.data.users)) {
+            authRes.data.users.forEach(u => {
               if (u && u.id) discoveredUserIds.add(u.id);
             });
           }
+        } catch (authErr) {
+          console.warn(
+            '[DailyReportScheduler] Optional auth.admin.listUsers notice:',
+            authErr && authErr.message ? authErr.message : String(authErr)
+          );
         }
-      } catch (authErr) {
-        console.warn('[DailyReportScheduler] auth.admin.listUsers notice:', authErr.message);
       }
 
-      // 2. Discover accounts with saved routine settings
-      try {
-        const { data: settingsRows } = await supabase.from('smart_routine_settings').select('user_id');
-        if (Array.isArray(settingsRows)) {
-          settingsRows.forEach(r => {
-            if (r && r.user_id) discoveredUserIds.add(r.user_id);
-          });
+      // 2. Authoritative database table discovery across smart_routine_settings,
+      //    smart_routines, and todos. Any returned Supabase { error }, thrown exception,
+      //    or malformed response means the user list cannot be reliably established and
+      //    must fail closed rather than fabricating a partial or zero-user success result.
+      const requiredDiscoveryTables = ['smart_routine_settings', 'smart_routines', 'todos'];
+      for (const tableName of requiredDiscoveryTables) {
+        try {
+          const res = await supabase.from(tableName).select('user_id');
+          if (res && res.error) {
+            const msg = res.error.message || res.error.details || res.error.code || String(res.error);
+            discoveryErrors.push(`${tableName}: ${msg}`);
+          } else if (res && Array.isArray(res.data)) {
+            res.data.forEach(r => {
+              if (r && r.user_id) discoveredUserIds.add(r.user_id);
+            });
+          } else {
+            discoveryErrors.push(`${tableName}: unexpected empty or non-array response`);
+          }
+        } catch (err) {
+          discoveryErrors.push(`${tableName}: ${err && err.message ? err.message : String(err)}`);
         }
-      } catch (_) {}
+      }
 
-      // 3. Discover accounts with existing smart routines
-      try {
-        const { data: routineRows } = await supabase.from('smart_routines').select('user_id');
-        if (Array.isArray(routineRows)) {
-          routineRows.forEach(r => {
-            if (r && r.user_id) discoveredUserIds.add(r.user_id);
-          });
-        }
-      } catch (_) {}
-
-      // 4. Discover accounts with tasks (todos)
-      try {
-        const { data: todoRows } = await supabase.from('todos').select('user_id');
-        if (Array.isArray(todoRows)) {
-          todoRows.forEach(r => {
-            if (r && r.user_id) discoveredUserIds.add(r.user_id);
-          });
-        }
-      } catch (_) {}
+      if (discoveryErrors.length > 0) {
+        const combinedError = `Account discovery failed across required Supabase source(s): ${discoveryErrors.join('; ')}`;
+        console.error(`[DailyReportScheduler] ${combinedError}`);
+        return {
+          success: false,
+          error: combinedError,
+          discoveryErrors,
+          processedUsersCount: 0,
+          reconciledReports: 0,
+          results: []
+        };
+      }
 
       userList = Array.from(discoveredUserIds).filter(Boolean);
     }
@@ -161,24 +193,44 @@ class DailyReportScheduler {
     const results = [];
 
     for (const targetUserId of userList) {
-      // 1. Load user settings
+      // 1. Load user settings (fail closed on DB errors to avoid bypassing disabled flag or deleted_report_dates)
       let settings = {
         daily_summary_enabled: true,
         daily_summary_time: '22:00',
         timezone: 'UTC'
       };
+      let settingsFetchFailed = false;
+      let settingsFetchError = null;
 
       try {
-        const { data: settingsData } = await supabase
+        const { data: settingsData, error: settingsErr } = await supabase
           .from('smart_routine_settings')
           .select('*')
           .eq('user_id', targetUserId)
           .limit(1);
 
-        if (Array.isArray(settingsData) && settingsData[0]) {
+        if (settingsErr) {
+          settingsFetchFailed = true;
+          settingsFetchError = settingsErr.message || String(settingsErr);
+        } else if (Array.isArray(settingsData) && settingsData[0]) {
           settings = { ...settings, ...settingsData[0] };
         }
-      } catch (_) {}
+      } catch (err) {
+        settingsFetchFailed = true;
+        settingsFetchError = err.message || String(err);
+      }
+
+      if (settingsFetchFailed) {
+        console.warn(`[DailyReportScheduler] Skipping user ${targetUserId} due to settings fetch error:`, settingsFetchError);
+        results.push({
+          userId: targetUserId,
+          reconciledCount: 0,
+          reports: [],
+          skippedDueToError: true,
+          error: settingsFetchError
+        });
+        continue;
+      }
 
       const isEnabled = settings.daily_summary_enabled !== false && settings.dailySummaryEnabled !== false;
       if (!isEnabled) {
@@ -190,42 +242,96 @@ class DailyReportScheduler {
       const localYmd = getLocalYmdInTimezone(now, tz);
       const localHm = getLocalTimeInTimezone(now, tz);
 
-      // 2. Fetch routines for this user
+      // 2. Fetch routines for this user (abort user on DB error to prevent false 0-routine reports)
       let routines = [];
+      let routinesFetchFailed = false;
+      let routinesFetchError = null;
       try {
-        const { data: routineRows } = await supabase
+        const { data: routineRows, error: routinesErr } = await supabase
           .from('smart_routines')
           .select('*')
           .eq('user_id', targetUserId);
-        if (Array.isArray(routineRows)) {
+        if (routinesErr) {
+          routinesFetchFailed = true;
+          routinesFetchError = routinesErr.message || String(routinesErr);
+        } else if (Array.isArray(routineRows)) {
           routines = routineRows.filter(r => !r.deleted_at && !r.deletedAt);
         }
-      } catch (_) {}
+      } catch (err) {
+        routinesFetchFailed = true;
+        routinesFetchError = err.message || String(err);
+      }
+
+      if (routinesFetchFailed) {
+        console.warn(`[DailyReportScheduler] Skipping user ${targetUserId} due to routines fetch error:`, routinesFetchError);
+        results.push({
+          userId: targetUserId,
+          reconciledCount: 0,
+          reports: [],
+          skippedDueToError: true,
+          error: routinesFetchError
+        });
+        continue;
+      }
 
       // 3. Fetch existing reports to ensure idempotency (never duplicate or overwrite)
       let existingReports = [];
+      let reportsFetchFailed = false;
+      let reportsFetchError = null;
       try {
-        const { data: reportRows } = await supabase
+        const { data: reportRows, error: reportsErr } = await supabase
           .from('smart_routine_reports')
           .select('*')
           .eq('user_id', targetUserId)
           .order('date', { ascending: true });
-        if (Array.isArray(reportRows)) {
+        if (reportsErr) {
+          reportsFetchFailed = true;
+          reportsFetchError = reportsErr.message || String(reportsErr);
+        } else if (Array.isArray(reportRows)) {
           existingReports = reportRows;
         }
-      } catch (_) {}
+      } catch (err) {
+        reportsFetchFailed = true;
+        reportsFetchError = err.message || String(err);
+      }
 
-      const existingDates = new Set(existingReports.map(r => r.date));
+      if (reportsFetchFailed) {
+        console.warn(`[DailyReportScheduler] Skipping user ${targetUserId} due to reports fetch error:`, reportsFetchError);
+        results.push({
+          userId: targetUserId,
+          reconciledCount: 0,
+          reports: [],
+          skippedDueToError: true,
+          error: reportsFetchError
+        });
+        continue;
+      }
+
+      const existingDates = new Set(
+        existingReports
+          .map(r => (typeof r.date === 'string' ? r.date.slice(0, 10) : r.date))
+          .filter(Boolean)
+      );
+
+      let rawDeletedDates = settings.deleted_report_dates !== undefined
+        ? settings.deleted_report_dates
+        : settings.deletedReportDates;
+      if (typeof rawDeletedDates === 'string') {
+        try { rawDeletedDates = JSON.parse(rawDeletedDates); } catch (_) { rawDeletedDates = []; }
+      }
       const deletedDates = new Set(
-        Array.isArray(settings.deleted_report_dates)
-          ? settings.deleted_report_dates
-          : (Array.isArray(settings.deletedReportDates) ? settings.deletedReportDates : [])
+        Array.isArray(rawDeletedDates)
+          ? rawDeletedDates.map(d => (typeof d === 'string' ? d.trim().slice(0, 10) : '')).filter(Boolean)
+          : []
       );
 
       // 4. Determine reconciliation date bounds
       let startDate = localYmd;
       if (existingReports.length > 0) {
-        const minReportDate = existingReports[0].date;
+        const minReportDate = existingReports.reduce((earliest, r) => {
+          const d = typeof r.date === 'string' ? r.date.slice(0, 10) : r.date;
+          return (d && d < earliest) ? d : earliest;
+        }, localYmd);
         if (minReportDate < startDate) startDate = minReportDate;
       }
       if (routines.length > 0) {
@@ -295,29 +401,44 @@ class DailyReportScheduler {
             return true;
           });
 
-          let totalCount = eligibleRoutines.length;
-          let completedRoutines = [];
-          let incompleteRoutines = [];
-          let cancelledCount = 0;
+          const totalCount = eligibleRoutines.length;
+          const completedRoutines = [];
+          const incompleteRoutines = [];
+          const postponedRoutines = [];
+          const cancelledRoutines = [];
 
           eligibleRoutines.forEach(r => {
             const c = compMap.get(r.id);
-            const isCompleted = c && (c.completed === true || c.status === 'completed');
-            const isCancelled = c && (c.status === 'cancelled' || c.status === 'removed');
+            const displayTitle = (c && (c.title_override || c.titleOverride || c.title)) || r.title;
+            const normalizedStatus = c
+              ? (c.status === 'completed' || (!c.status && c.completed === true)
+                  ? 'completed'
+                  : (c.status === 'postponed'
+                      ? 'postponed'
+                      : (c.status === 'cancelled' || c.status === 'removed' || c.removed === true
+                          ? 'cancelled'
+                          : (c.completed === true ? 'completed' : 'pending'))))
+              : 'pending';
 
-            if (isCompleted) {
-              completedRoutines.push(r.title);
-            } else if (isCancelled) {
-              cancelledCount++;
+            if (normalizedStatus === 'completed') {
+              completedRoutines.push(displayTitle);
+            } else if (normalizedStatus === 'postponed') {
+              postponedRoutines.push(displayTitle);
+            } else if (normalizedStatus === 'cancelled') {
+              cancelledRoutines.push(displayTitle);
             } else {
-              incompleteRoutines.push(r.title);
+              incompleteRoutines.push(displayTitle);
             }
           });
 
-          const eligibleCount = Math.max(0, totalCount - cancelledCount);
           const completedCount = completedRoutines.length;
           const incompleteCount = incompleteRoutines.length;
+          const postponedCount = postponedRoutines.length;
+          const cancelledCount = cancelledRoutines.length;
+          const eligibleCount = Math.max(0, totalCount - cancelledCount);
           const completionRate = eligibleCount > 0 ? Math.round((completedCount / eligibleCount) * 100) : 0;
+          // 80% rule with > 0 completed eligible routines; all-postponed (rate=0) and all-cancelled (eligibleCount=0) never qualify
+          const isStreakQualified = (eligibleCount > 0) && (completedCount > 0) && (completionRate >= 80);
 
           let status = 'Not Started';
           let statusBadge = 'Not Started';
@@ -348,13 +469,19 @@ class DailyReportScheduler {
             user_id: targetUserId,
             date: cursor,
             total_routines: totalCount,
+            eligible_count: eligibleCount,
             completed_count: completedCount,
             incomplete_count: incompleteCount,
+            postponed_count: postponedCount,
+            cancelled_count: cancelledCount,
             completion_rate: completionRate,
+            is_streak_qualified: isStreakQualified,
             status: status,
             status_badge: statusBadge,
             completed_routines: completedRoutines,
             incomplete_routines: incompleteRoutines,
+            postponed_routines: postponedRoutines,
+            cancelled_routines: cancelledRoutines,
             carry_forward_decision: 'pending',
             created_at: new Date().toISOString()
           };
@@ -375,6 +502,8 @@ class DailyReportScheduler {
             if (!upsertErr) {
               existingDates.add(cursor);
               userReconciledReports.push(reportPayload);
+            } else {
+              console.error(`[DailyReportScheduler] Upsert error for user ${targetUserId} date ${cursor}:`, upsertErr.message || upsertErr);
             }
           } catch (insertErr) {
             console.error(`[DailyReportScheduler] Error upserting report for user ${targetUserId} date ${cursor}:`, insertErr.message);
@@ -385,19 +514,22 @@ class DailyReportScheduler {
 
       // Enforce strict 10-day rolling history limit in Supabase (Build 16)
       try {
-        const { data: allUserReports } = await supabase
+        const { data: allUserReports, error: retErr } = await supabase
           .from('smart_routine_reports')
           .select('id, date')
           .eq('user_id', targetUserId)
           .order('date', { ascending: false });
 
-        if (Array.isArray(allUserReports) && allUserReports.length > 10) {
+        if (!retErr && Array.isArray(allUserReports) && allUserReports.length > 10) {
           const pruneIds = allUserReports.slice(10).map(r => r.id);
-          await supabase
+          const { error: pruneErr } = await supabase
             .from('smart_routine_reports')
             .delete()
             .in('id', pruneIds)
             .eq('user_id', targetUserId);
+          if (pruneErr) {
+            console.warn(`[DailyReportScheduler] Supabase 10-day retention prune error for user ${targetUserId}:`, pruneErr.message || pruneErr);
+          }
         }
       } catch (retentionErr) {
         console.warn(`[DailyReportScheduler] Supabase 10-day retention pruning error for user ${targetUserId}:`, retentionErr.message);
@@ -488,6 +620,11 @@ class DailyReportScheduler {
 
     const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
     const isProduction = process.env.NODE_ENV === 'production' || isVercel;
+
+    if (isStagingMode(process.env) || process.env.ENABLE_LOCAL_SCHEDULER === 'false') {
+      console.log('[DailyReportScheduler] In-memory scheduler explicitly disabled in staging mode.');
+      return;
+    }
 
     if (isProduction && process.env.ENABLE_LOCAL_SCHEDULER !== 'true') {
       console.log('[DailyReportScheduler] In-memory scheduler disabled in production/Vercel in favor of Vercel Cron.');
