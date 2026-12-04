@@ -488,12 +488,15 @@ describe('Phase 1 Remediation — Strict Local Staging Isolation & Guardrails', 
     assert.strictEqual(hashFileIfExists(dotEnvPath), beforeEnvHash);
     assert.strictEqual(hashFileIfExists(dotEnvBackupPath), beforeBackupHash);
 
-    // Verify repo .env.staging structure & start:staging script metadata
-    const repoStagingParsed = parseEnvContent(fs.readFileSync(path.join(ROOT_DIR, '.env.staging'), 'utf8'));
-    assert.strictEqual(repoStagingParsed.PORT, '3001');
-    assert.strictEqual(repoStagingParsed.DATA_STORE, 'supabase');
-    assert.strictEqual(repoStagingParsed.SUPABASE_URL, STAGING_SUPABASE_URL);
-    assert.strictEqual(repoStagingParsed.ENABLE_LOCAL_SCHEDULER, 'false');
+    // Verify repo .env.staging structure when present locally (gitignored in clean CI checkouts) & start:staging script metadata
+    const repoStagingPath = path.join(ROOT_DIR, '.env.staging');
+    if (fs.existsSync(repoStagingPath)) {
+      const repoStagingParsed = parseEnvContent(fs.readFileSync(repoStagingPath, 'utf8'));
+      assert.strictEqual(repoStagingParsed.PORT, '3001');
+      assert.strictEqual(repoStagingParsed.DATA_STORE, 'supabase');
+      assert.strictEqual(repoStagingParsed.SUPABASE_URL, STAGING_SUPABASE_URL);
+      assert.strictEqual(repoStagingParsed.ENABLE_LOCAL_SCHEDULER, 'false');
+    }
     assert.match(validateStagingPublishableKey.toString(), /replace_with/);
 
     const pkg = JSON.parse(fs.readFileSync(path.join(ROOT_DIR, 'package.json'), 'utf8'));
