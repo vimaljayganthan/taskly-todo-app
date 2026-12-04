@@ -110,9 +110,16 @@ jobs:
               "$SDKMGR" "platforms;android-36" "build-tools;36.0.0"
             fi
           fi
-          BT_LATEST=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
-          echo "$BT_LATEST" >> "$GITHUB_PATH"
-          echo "::notice::Android SDK=$SDK_DIR | build-tools=$BT_LATEST"
+          BT_36="$SDK_DIR/build-tools/36.0.0"
+          if [ -x "$BT_36/apksigner" ]; then
+            echo "APKSIGNER_BIN=$BT_36/apksigner" >> "$GITHUB_ENV"
+            echo "$BT_36" >> "$GITHUB_PATH"
+            echo "::notice::Android SDK=$SDK_DIR | APKSIGNER_BIN=$BT_36/apksigner"
+          else
+            BT_LATEST=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
+            echo "$BT_LATEST" >> "$GITHUB_PATH"
+            echo "::notice::Android SDK=$SDK_DIR | build-tools=$BT_LATEST"
+          fi
 
       - name: Fetch Public Baseline Release Artifacts for Validation
         run: |
