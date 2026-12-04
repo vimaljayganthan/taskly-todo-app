@@ -30,11 +30,31 @@ jobs:
 
       - name: Ensure PostgreSQL 16 Binaries Available
         run: |
+          set +e
           if [ ! -x /usr/lib/postgresql/16/bin/initdb ]; then
-            sudo apt-get update || true
-            sudo apt-get install -y postgresql-16
+            {
+              echo "OS: $(grep PRETTY_NAME /etc/os-release || true)"
+              sudo apt-get update
+              if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-16; then
+                sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg lsb-release
+                CODENAME=$(lsb_release -cs)
+                curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql-archive-keyring.gpg
+                echo "deb [signed-by=/usr/share/keyrings/postgresql-archive-keyring.gpg] https://apt.postgresql.org/pub/repos/apt ${CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+                sudo apt-get update
+                sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-16
+              fi
+            } > /tmp/pg16_install.log 2>&1
+            RC=$?
+            if [ $RC -ne 0 ]; then
+              ERR_TAIL=$(tail -n 25 /tmp/pg16_install.log | tr '\n' ' ')
+              echo "::error::PostgreSQL 16 install failed (rc=$RC): $ERR_TAIL"
+              cat /tmp/pg16_install.log
+              exit $RC
+            fi
           fi
-          /usr/lib/postgresql/16/bin/postgres --version
+          set -e
+          PG_VER=$(/usr/lib/postgresql/16/bin/postgres --version)
+          echo "::notice::PostgreSQL ready: $PG_VER"
           echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
 
       - name: Install Dependencies
@@ -57,11 +77,22 @@ jobs:
       - name: Run Automated Test Suite (Require Zero Skips)
         run: |
           set -o pipefail
-          npm test | tee /tmp/ci_npm_test.log
+          npm test > /tmp/ci_npm_test.log 2>&1
+          RC=$?
+          SUMMARY=$(grep -E '^ℹ (tests|suites|pass|fail|skipped) ' /tmp/ci_npm_test.log | tr '\n' '; ')
+          if [ $RC -ne 0 ]; then
+            TAIL=$(tail -n 30 /tmp/ci_npm_test.log | tr '\n' ' ')
+            echo "::error::npm test failed ($SUMMARY): $TAIL"
+            cat /tmp/ci_npm_test.log
+            exit $RC
+          fi
           if grep -qE '^ℹ skipped [1-9]' /tmp/ci_npm_test.log; then
-            echo "ERROR: Expected zero skipped tests in Linux CI."
+            echo "::error::Expected zero skipped tests in Linux CI ($SUMMARY)"
+            cat /tmp/ci_npm_test.log
             exit 1
           fi
+          PG009_LINE=$(grep -E 'PostgreSQL 16 local test cluster is running' /tmp/ci_npm_test.log | tr '\n' ' ')
+          echo "::notice::npm test passed ($SUMMARY) | Migration 009: $PG009_LINE"
 
       - name: Ensure Android Build Tools & Platform SDK
         run: |
@@ -84,16 +115,33 @@ jobs:
 
       - name: Run Release Artifact Verification & Release Status
         run: |
-          npm run test:release-artifacts
+          set -o pipefail
+          npm run test:release-artifacts > /tmp/ci_artifacts.log 2>&1
+          RC=$?
+          SUMMARY=$(grep -E '^ℹ (tests|pass|fail|skipped) ' /tmp/ci_artifacts.log | tr '\n' '; ')
+          if [ $RC -ne 0 ]; then
+            echo "::error::test:release-artifacts failed: $(tail -n 20 /tmp/ci_artifacts.log | tr '\n' ' ')"
+            cat /tmp/ci_artifacts.log
+            exit $RC
+          fi
+          echo "::notice::test:release-artifacts passed ($SUMMARY)"
           node scripts/release-manager.js status
 
       - name: Run Android Unit Tests
         run: |
           npx cap copy android
-          ./android/gradlew -p android :app:testDebugUnitTest --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -PTASKLY_STORE_FILE=/tmp/ci-dummy.jks -PTASKLY_STORE_PASSWORD=ci-dummy -PTASKLY_KEY_ALIAS=ci -PTASKLY_KEY_PASSWORD=ci
+          if ! ./android/gradlew -p android :app:testDebugUnitTest --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -PTASKLY_STORE_FILE=/tmp/ci-dummy.jks -PTASKLY_STORE_PASSWORD=ci-dummy -PTASKLY_KEY_ALIAS=ci -PTASKLY_KEY_PASSWORD=ci > /tmp/ci_gradle.log 2>&1; then
+            echo "::error::Android unit tests failed: $(tail -n 30 /tmp/ci_gradle.log | tr '\n' ' ')"
+            cat /tmp/ci_gradle.log
+            exit 1
+          fi
+          XML_SUMMARY=$(grep -h '<testsuite ' android/app/build/test-results/testDebugUnitTest/*.xml | tr '\n' ' ')
+          echo "::notice::Android unit tests passed: $XML_SUMMARY"
 
       - name: Clean Downloaded Release Binaries Before Docker Build
         run: rm -f releases/taskly-v2.8.0.apk releases/taskly-v2.9.0.apk releases/taskly-v2.10.0.apk releases/taskly-v2.10.0.aab
 
       - name: Verify Docker Container Build
-        run: docker build -t taskly-app:test .
+        run: |
+          docker build -t taskly-app:test .
+          echo "::notice::Docker image build taskly-app:test succeeded"
