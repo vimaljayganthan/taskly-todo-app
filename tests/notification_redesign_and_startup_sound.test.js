@@ -165,6 +165,14 @@ describe('Taskly Notification Redesign & Unwanted Startup Sound Bug Fix Suite', 
   });
 
   describe('2. Android Notification Redesign & Pet Theme Hierarchy (7 Types)', () => {
+    let originalTheme;
+    beforeEach(() => {
+      originalTheme = app.state.theme;
+      app.state.theme = 'pet';
+    });
+    afterEach(() => {
+      app.state.theme = originalTheme;
+    });
     test('1. New Task Created: Pet Theme badge, orange accent, and rich BigText', async () => {
       await app.TasklyNotifications.notifyImmediate({
         title: 'Taskly · Task Created',

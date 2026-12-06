@@ -31,6 +31,7 @@ function findPgBinDir() {
   const candidates = [
     '/opt/homebrew/opt/postgresql@16/bin',
     '/usr/local/opt/postgresql@16/bin',
+    '/usr/lib/postgresql/16/bin',
     '/opt/homebrew/bin',
     '/usr/local/bin',
     '/usr/bin'

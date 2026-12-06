@@ -234,22 +234,31 @@ describe('Taskly Custom Category Deletion & Notification Logo Suite', () => {
       }
     });
 
-    test('All notification types preserve taskly-reminders-v3 channel and taskly_meow.wav sound', async () => {
+    test('All notification types use Pet sound when Pet theme is active and Calm Melody otherwise', async () => {
       const notifs = app.TasklyNotifications;
       const scheduled = [];
       const origPlugin = notifs.getPlugin;
+      const origTheme = app.state.theme;
       notifs.getPlugin = () => ({
         schedule: async (opts) => { scheduled.push(...opts.notifications); },
         cancel: async () => {}
       });
 
       try {
+        app.state.theme = 'pet';
         await notifs.notifyImmediate({ title: 'Sound Test', description: 'Meow Check', type: 'task_created' });
-        const last = scheduled[scheduled.length - 1];
-        assert.strictEqual(last.channelId, 'taskly-reminders-v3');
-        assert.strictEqual(last.sound, 'taskly_meow.wav');
-        assert.strictEqual(last.iconColor, '#F88438');
+        const petNotif = scheduled[scheduled.length - 1];
+        assert.strictEqual(petNotif.channelId, 'taskly-reminders-v3');
+        assert.strictEqual(petNotif.sound, 'taskly_meow.wav');
+        assert.strictEqual(petNotif.iconColor, '#F88438');
+
+        app.state.theme = 'light';
+        await notifs.notifyImmediate({ title: 'Sound Test', description: 'Melody Check', type: 'task_created' });
+        const nonPetNotif = scheduled[scheduled.length - 1];
+        assert.strictEqual(nonPetNotif.channelId, 'taskly-sound-melody');
+        assert.strictEqual(nonPetNotif.sound, 'taskly_melody.wav');
       } finally {
+        app.state.theme = origTheme;
         notifs.getPlugin = origPlugin;
       }
     });

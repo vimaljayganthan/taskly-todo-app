@@ -124,9 +124,9 @@ const app = require('../public/app');
 // =============================================================================
 describe('Part 1: Static Architecture and Gradle Configuration', () => {
 
-  test('1. android/app/build.gradle is configured for v2.10.0 Build 25 (or previous releases)', () => {
-    assert.match(BUILD_GRADLE, /versionCode\s+(?:10|11|12|121|140|150|151|152|153|160|180|190|200|210|220|230|240|250)/);
-    assert.match(BUILD_GRADLE, /versionName\s+["'](?:1\.9\.0|2\.0\.0|2\.1\.0|2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0)["']/);
+  test('1. android/app/build.gradle is configured for v2.11.0 Build 27 (or previous releases)', () => {
+    assert.match(BUILD_GRADLE, /versionCode\s+(?:10|11|12|121|140|150|151|152|153|160|180|190|200|210|220|230|240|250|270)/);
+    assert.match(BUILD_GRADLE, /versionName\s+["'](?:1\.9\.0|2\.0\.0|2\.1\.0|2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0|2\.11\.0)["']/);
     assert.match(BUILD_GRADLE, /applicationId\s+["']com\.taskly\.app["']/);
   });
 
@@ -802,9 +802,9 @@ describe('Part 10: Build 10 Current Version History & What\'s New Integration Su
     assert.deepStrictEqual(PROD_MANIFEST, PUBLIC_MANIFEST);
   });
 
-  test('2. android/app/build.gradle configures versionName 2.10.0 (or previous releases) and versionCode 250 (or previous codes)', () => {
-    assert.ok(/versionCode\s+(?:121|140|150|151|152|153|160|180|190|200|210|220|230|240|250)\b/.test(BUILD_GRADLE), 'build.gradle defines versionCode');
-    assert.ok(/versionName\s+["'](?:2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0)["']/.test(BUILD_GRADLE), 'build.gradle defines versionName');
+  test('2. android/app/build.gradle configures versionName 2.11.0 (or previous releases) and versionCode 270 (or previous codes)', () => {
+    assert.ok(/versionCode\s+(?:121|140|150|151|152|153|160|180|190|200|210|220|230|240|250|270)\b/.test(BUILD_GRADLE), 'build.gradle defines versionCode');
+    assert.ok(/versionName\s+["'](?:2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0|2\.11\.0)["']/.test(BUILD_GRADLE), 'build.gradle defines versionName');
   });
 
   test('3. Decoupling: getApprovedReleaseHistory() strictly returns approved releases from manifest (25 releases, top is v2.10.0)', () => {

@@ -14,26 +14,56 @@
  * ==============================================================================
  */
 
-const fs = require('fs');
 const path = require('path');
+const http = require('http');
 const readline = require('readline');
+const {
+  STAGING_SUPABASE_REF,
+  isStagingMode,
+  isServiceRoleKey,
+  applyCliEnvFlags,
+  validateSupabaseProjectUrl,
+  validateStagingSupabaseUrl,
+  bootstrapEnvironment
+} = require('../services/envConfig');
 
-// Load environment configuration
-const envPath = path.join(__dirname, '..', '.env');
-if (fs.existsSync(envPath)) {
-  try {
-    if (typeof process.loadEnvFile === 'function') {
-      process.loadEnvFile(envPath);
-    } else {
-      require('dotenv').config({ path: envPath });
-    }
-  } catch (_) {}
+function resolveVerificationConfig({ env = process.env, argv = process.argv, rootDir = path.resolve(__dirname, '..') } = {}) {
+  applyCliEnvFlags({ env, argv });
+
+  bootstrapEnvironment({ rootDir, env });
+
+  const rawUrl = typeof env.SUPABASE_URL === 'string' ? env.SUPABASE_URL.trim() : '';
+  if (!rawUrl) {
+    throw new Error('[Live Verification Guard] SUPABASE_URL is required (production fallback is disabled).');
+  }
+
+  const supabaseUrl = isStagingMode(env)
+    ? validateStagingSupabaseUrl(rawUrl, STAGING_SUPABASE_REF)
+    : validateSupabaseProjectUrl(rawUrl, { guardLabel: 'Live Verification Guard' }).supabaseUrl;
+
+  const anonKeyRaw = env.SUPABASE_ANON_KEY || env.SUPABASE_PUBLISHABLE_KEY || '';
+  const supabaseAnonKey = typeof anonKeyRaw === 'string' ? anonKeyRaw.trim() : '';
+  if (!supabaseAnonKey) {
+    throw new Error('[Live Verification Guard] SUPABASE_ANON_KEY (or SUPABASE_PUBLISHABLE_KEY) is required.');
+  }
+  if (isServiceRoleKey(supabaseAnonKey)) {
+    throw new Error('[Live Verification Guard] Secret/service-role key cannot be used for live verification.');
+  }
+
+  const parsedPort = Number(env.PORT || (isStagingMode(env) ? 3001 : 3000));
+  if (!Number.isInteger(parsedPort) || parsedPort < 1 || parsedPort > 65535) {
+    throw new Error(`[Live Verification Guard] Invalid PORT configured: ${env.PORT}`);
+  }
+
+  return {
+    supabaseUrl,
+    supabaseAnonKey,
+    port: parsedPort,
+    isStaging: isStagingMode(env)
+  };
 }
 
 const { createClient } = require('@supabase/supabase-js');
-
-const SUPABASE_URL = process.env.SUPABASE_URL || 'https://liucmamlownxfshnaxtc.supabase.co';
-const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY;
 
 function askQuestion(query) {
   return new Promise(resolve => {
@@ -130,14 +160,16 @@ async function runLiveVerification() {
   console.log('         TASKLY LIVE SUPABASE & MULTI-USER RLS INTEGRATION AUDIT                ');
   console.log('================================================================================\n');
 
-  if (!SUPABASE_ANON_KEY) {
-    console.error('[ERROR] SUPABASE_ANON_KEY is missing from environment or .env');
-    process.exit(1);
-  }
+  const {
+    supabaseUrl: SUPABASE_URL,
+    supabaseAnonKey: SUPABASE_ANON_KEY,
+    port: activePort
+  } = resolveVerificationConfig({ env: process.env, argv: process.argv });
 
   console.log(`[Config] Supabase Project URL: ${SUPABASE_URL}`);
-  console.log(`[Config] Publishable Key configured: ${SUPABASE_ANON_KEY.slice(0, 15)}...`);
-  console.log(`[Config] Security Check: Verified key is NOT service_role\n`);
+  console.log(`[Config] Local API Server Port: ${activePort}`);
+  console.log('[Config] Publishable/Anon Key configured: [PRESENT]');
+  console.log('[Config] Security Check: Verified key is NOT service_role\n');
 
   const { userA, userB } = await getTestCredentials();
 
@@ -523,37 +555,14 @@ async function runLiveVerification() {
     // Suite 4: End-to-End Task API Token Validation (Requirement 7 & 8)
     // ============================================================================
     console.log('\n--- 4. Task API Token Validation via Express Server ---');
-    const http = require('http');
 
-    function makeApiCall(method, pathUrl, token, body = null) {
-      return new Promise((resolve, reject) => {
-        const payload = body ? JSON.stringify(body) : null;
-        const headers = { 'content-type': 'application/json' };
-        if (token) headers['authorization'] = `Bearer ${token}`;
-        if (payload) headers['content-length'] = Buffer.byteLength(payload);
-
-        const req = http.request({
-          hostname: 'localhost',
-          port: 3000,
-          path: pathUrl,
-          method: method,
-          headers: headers
-        }, res => {
-          let resBody = '';
-          res.on('data', chunk => resBody += chunk);
-          res.on('end', () => {
-            try {
-              resolve({ status: res.statusCode, body: JSON.parse(resBody) });
-            } catch (_) {
-              resolve({ status: res.statusCode, body: resBody });
-            }
-          });
-        });
-        req.on('error', reject);
-        if (payload) req.write(payload);
-        req.end();
-      });
-    }
+    const makeApiCall = (method, pathUrl, token, body = null) => sendServerApiRequest({
+      method,
+      pathUrl,
+      token,
+      body,
+      port: activePort
+    });
 
     // 7.1: Request with no token returns 401
     const noTokenRes = await makeApiCall('GET', '/api/todos', null);
@@ -650,6 +659,36 @@ async function runLiveVerification() {
   return report;
 }
 
+function sendServerApiRequest({ method, pathUrl, token, body = null, port, hostname = 'localhost', httpClient = http }) {
+  return new Promise((resolve, reject) => {
+    const payload = body ? JSON.stringify(body) : null;
+    const headers = { 'content-type': 'application/json' };
+    if (token) headers['authorization'] = `Bearer ${token}`;
+    if (payload) headers['content-length'] = Buffer.byteLength(payload);
+
+    const req = httpClient.request({
+      hostname,
+      port,
+      path: pathUrl,
+      method,
+      headers
+    }, res => {
+      let resBody = '';
+      res.on('data', chunk => { resBody += chunk; });
+      res.on('end', () => {
+        try {
+          resolve({ status: res.statusCode, body: JSON.parse(resBody) });
+        } catch (_) {
+          resolve({ status: res.statusCode, body: resBody });
+        }
+      });
+    });
+    req.on('error', reject);
+    if (payload) req.write(payload);
+    req.end();
+  });
+}
+
 if (require.main === module) {
   runLiveVerification().catch(err => {
     console.error('Fatal execution error:', err);
@@ -657,5 +696,5 @@ if (require.main === module) {
   });
 }
 
-module.exports = { runLiveVerification };
+module.exports = { runLiveVerification, resolveVerificationConfig, sendServerApiRequest };
 

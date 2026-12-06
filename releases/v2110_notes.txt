@@ -1,0 +1,42 @@
+## Taskly v2.11.0 — Build 27
+
+### Version & Build Information
+- **Version**: `2.11.0` (`versionCode: 270`, Build 27)
+- **Previous Published Baseline**: `2.10.0` (`versionCode: 250`, Build 25)
+- **Target Platform**: Android Native (`com.taskly.app`, `minSdkVersion 24`, `targetSdkVersion 36`), Web & PWA assets synchronized
+
+### New Features
+- **Persistent Todo Backup & History**: Every created or completed todo is automatically retained in the Progress Todo Backup & History section with `All`, `Active`, `In Progress`, `Overdue`, and `Completed` filters plus explicit permanent deletion.
+- **Dismiss Completed Tasks from Home**: Updated Home quick-clear (`Clear Completed from Home`) to clear completed cards smoothly from the Home list while preserving Progress backup records and analytics momentum.
+- **Cross-Device Todo Tombstones (`410 TODO_DELETED`)**: Added persistent deletion tombstones (`todo_tombstones` table and atomic delete RPCs in Migration `012`) alongside HTTP `410 TODO_DELETED` server guards so deleted todos never reappear after offline edits or multi-device synchronization.
+
+### Improvements
+- **Theme-Automatic Notification Sounds**: Notification alerts automatically use **Cat Meow** (`taskly_meow.wav`) in Pet Theme and **Calm Melody** (`taskly_melody.wav`) in Standard themes, replacing manual sound selection with a read-only active theme sound card and runtime channel rescheduling that preserves snoozed reminders and daily routine summaries.
+- **Calendar Default Month View & Toggle**: Restored Month View as the default Calendar layout with clean Week Strip toggling, aligned headers, and preserved navigation state.
+- **Cold-Launch Home Routing**: Terminated cold launches complete the 5-scene welcome animation and land directly on the Home dashboard without altering background resume, activity recreation, in-app tab navigation, or signed-out auth protection.
+
+### Bug Fixes
+- **Concurrent Create & Complete Preservation**: Preserved optimistic completion status and `completedAt` / `inProgress` timestamps when a newly created todo is modified before its `POST` request resolves.
+- **In-App Update Checker & Fallback Validation**: Fixed stuck update states, failed timestamp pollution, strict signing-certificate/package validation on both primary and fallback endpoints, and Build 27 / `versionCode 270` display alignment.
+- **Capacitor Asset Synchronization**: Synchronized updated web assets cleanly into Android and iOS Capacitor asset bundles before assembling the release APK.
+
+### Synchronization & Data-Integrity Improvements
+- **Conflict-Safe Offline Queue**: Offline creates, updates, and deletes queue in `TasklyTodoBackups`, flush cleanly upon reconnect or before sign-out, check server tombstones before replaying upserts, and propagate `completedAt` and `inProgress` fields across storage adapters.
+- **Smart Routine Carry-Forward & Scheduler Hardening**: Hardened carry-forward rollback, timezone/cron evaluation, missing-day recovery, and per-user soft-delete isolation in `SupabaseSmartListAdapter` and `DailyReportScheduler`.
+
+### Security & Reliability Improvements
+- **Project-Scoped Supabase Configuration & Cross-Project Purge**: Scoped cached Supabase configuration by origin, added strict URL/key validation, tore down stale auth listeners/clients on switch, and purged cross-project `sb-*` session tokens automatically.
+- **Staging Environment Isolation & DB Guardrails**: Enforced strict `.env.staging` isolation in `services/envConfig.js` and CLI scripts, disabled the in-memory scheduler in staging mode, and added PostgreSQL migrations `011` and `012` with strict fail-closed verification.
+
+### Known Limitations
+- **Pre-Promotion Scope**: Published manifests (`releases/version-manifest.json`, `public/version-manifest.json`, `public/release-history.json`, `package.json`, and `public/sw.js`) remain pinned to published `v2.10.0` (Build 25) until explicit owner promotion.
+- **Environment Verification Scope**: Local Docker container builds (`docker` not installed locally), live host-cluster PostgreSQL 16 Migration `009` execution (macOS host `kern.sysv.shmmni = 32` SysV shared-memory exhaustion), live staging/production Supabase runs, and physical-device hardware runs were not executed in this release-prep run.
+
+### Release Verification Metadata
+- **Version**: `2.11.0` (`versionCode: 270`, Build 27)
+- **Package ID**: `com.taskly.app`
+- **APK Filename**: `taskly-v2.11.0.apk`
+- **APK Size**: `19,260,774` bytes (`18.4 MB`)
+- **APK SHA-256**: `81fe5c4b6f7692c636888f961db84999a3ce8e73e10aea24343ba46cfe449ebb`
+- **Signing Schemes**: APK Signature Scheme v2/v3 (verified by `apksigner`)
+- **Production Signing Certificate SHA-256**: `D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE`

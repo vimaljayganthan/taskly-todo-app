@@ -2,6 +2,8 @@ const { test, describe, before } = require('node:test');
 const assert = require('node:assert');
 const { runSupabaseMigration } = require('../scripts/migrate-to-supabase.js');
 
+const TEST_USER_ID = '11111111-1111-4111-8111-111111111111';
+
 describe('Safe Supabase Migration Test Suite', () => {
   let mockRows;
   let mockSupabase;
@@ -43,6 +45,7 @@ describe('Safe Supabase Migration Test Suite', () => {
     const summary = await runSupabaseMigration({
       supabase: mockSupabase,
       tasks,
+      targetUserId: TEST_USER_ID,
       dryRun: true
     });
 
@@ -83,6 +86,7 @@ describe('Safe Supabase Migration Test Suite', () => {
     const summary = await runSupabaseMigration({
       supabase: mockSupabase,
       tasks,
+      targetUserId: TEST_USER_ID,
       dryRun: false
     });
 
@@ -113,6 +117,7 @@ describe('Safe Supabase Migration Test Suite', () => {
     const summary = await runSupabaseMigration({
       supabase: mockSupabase,
       tasks: exactDuplicates,
+      targetUserId: TEST_USER_ID,
       dryRun: false
     });
 
@@ -142,6 +147,7 @@ describe('Safe Supabase Migration Test Suite', () => {
     const summary = await runSupabaseMigration({
       supabase: mockSupabase,
       tasks: conflictingTask,
+      targetUserId: TEST_USER_ID,
       dryRun: false
     });
 
@@ -156,7 +162,7 @@ describe('Safe Supabase Migration Test Suite', () => {
   });
 
   test('Same ID, different user: ownership conflict', async () => {
-    // sb-mig-1 was created with DEFAULT_PRIMARY_USER_ID ('8fdf606c-4746-49ef-bbde-e38d85ed5797')
+    // sb-mig-1 was created with TEST_USER_ID
     const conflictingTasks = [
       { id: 'sb-mig-1', title: 'Task to Steal', completed: false }
     ];
@@ -174,7 +180,7 @@ describe('Safe Supabase Migration Test Suite', () => {
 
     // Confirm original ownership is completely preserved
     const row = mockRows.get('sb-mig-1');
-    assert.strictEqual(row.user_id, '8fdf606c-4746-49ef-bbde-e38d85ed5797');
+    assert.strictEqual(row.user_id, TEST_USER_ID);
     assert.notStrictEqual(row.user_id, 'malicious-or-different-user-9999');
   });
 
@@ -199,6 +205,7 @@ describe('Safe Supabase Migration Test Suite', () => {
     const summaryPriority = await runSupabaseMigration({
       supabase: mockSupabase,
       tasks: priorityMismatch,
+      targetUserId: TEST_USER_ID,
       dryRun: false
     });
 
@@ -227,6 +234,7 @@ describe('Safe Supabase Migration Test Suite', () => {
     const summaryReminder = await runSupabaseMigration({
       supabase: mockSupabase,
       tasks: reminderMismatch,
+      targetUserId: TEST_USER_ID,
       dryRun: false
     });
 
@@ -263,6 +271,7 @@ describe('Safe Supabase Migration Test Suite', () => {
     const summary = await runSupabaseMigration({
       supabase: mockSupabase,
       tasks: batchWithConflict,
+      targetUserId: TEST_USER_ID,
       dryRun: false
     });
 
@@ -281,6 +290,7 @@ describe('Safe Supabase Migration Test Suite', () => {
     const summary = await runSupabaseMigration({
       supabase: mockSupabase,
       tasks: malformed,
+      targetUserId: TEST_USER_ID,
       dryRun: false
     });
 

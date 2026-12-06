@@ -632,4 +632,362 @@ describe('Taskly — Daily Routine Summary Production Readiness Suite', () => {
       process.env.NODE_ENV = 'test';
     });
   });
+
+  // ============================================================================
+  // 15. Migration 003 Report Parity, Deleted Dates & Error Fail-Closed
+  // ============================================================================
+  describe('15. Migration 003 Report Parity, Deleted Dates & Error Fail-Closed', () => {
+    test('Populates Migration 003 fields accurately across completed, incomplete, postponed, and cancelled states', async () => {
+      const mockSupabase = createMockSupabase({
+        users: ['u-parity-1'],
+        settings: [{ user_id: 'u-parity-1', timezone: 'UTC', daily_summary_time: '22:00', daily_summary_enabled: true }],
+        routines: [
+          { id: 'r-comp', user_id: 'u-parity-1', title: 'Hydrate', created_at: '2026-11-10T08:00:00Z' },
+          { id: 'r-pend', user_id: 'u-parity-1', title: 'Journal', created_at: '2026-11-10T08:00:00Z' },
+          { id: 'r-post', user_id: 'u-parity-1', title: 'Deep Clean', created_at: '2026-11-10T08:00:00Z' },
+          { id: 'r-canc', user_id: 'u-parity-1', title: 'Outdoor Run', created_at: '2026-11-10T08:00:00Z' }
+        ],
+        completions: [
+          { user_id: 'u-parity-1', routine_id: 'r-comp', date: '2026-11-10', status: 'completed', completed: true },
+          { user_id: 'u-parity-1', routine_id: 'r-post', date: '2026-11-10', status: 'postponed', completed: false },
+          { user_id: 'u-parity-1', routine_id: 'r-canc', date: '2026-11-10', status: 'cancelled', completed: false }
+        ]
+      });
+
+      DailyReportScheduler.setTestClient(mockSupabase);
+
+      const res = await DailyReportScheduler.processTick({
+        now: new Date('2026-11-10T22:30:00Z'),
+        userId: 'u-parity-1',
+        forceToday: false
+      });
+
+      assert.strictEqual(res.success, true);
+      assert.strictEqual(res.reconciledReports, 1);
+
+      const rep = mockSupabase._tables.smart_routine_reports.find(r => r.date === '2026-11-10');
+      assert.ok(rep);
+      assert.strictEqual(rep.total_routines, 4);
+      assert.strictEqual(rep.eligible_count, 3);
+      assert.strictEqual(rep.completed_count, 1);
+      assert.strictEqual(rep.incomplete_count, 1);
+      assert.strictEqual(rep.postponed_count, 1);
+      assert.strictEqual(rep.cancelled_count, 1);
+      assert.strictEqual(rep.completion_rate, 33);
+      assert.strictEqual(rep.is_streak_qualified, false);
+      assert.deepStrictEqual(rep.completed_routines, ['Hydrate']);
+      assert.deepStrictEqual(rep.incomplete_routines, ['Journal']);
+      assert.deepStrictEqual(rep.postponed_routines, ['Deep Clean']);
+      assert.deepStrictEqual(rep.cancelled_routines, ['Outdoor Run']);
+      assert.strictEqual(rep.status, 'Partially Completed');
+      assert.strictEqual(rep.status_badge, 'Needs Focus');
+    });
+
+    test('All-postponed and all-cancelled days never qualify for streaks while 80%+ eligible days qualify', async () => {
+      const mockSupabase = createMockSupabase({
+        users: ['u-streak-edge'],
+        settings: [{ user_id: 'u-streak-edge', timezone: 'UTC', daily_summary_time: '22:00', daily_summary_enabled: true }],
+        routines: [
+          { id: 'r1', user_id: 'u-streak-edge', title: 'Habit 1', created_at: '2026-11-10T08:00:00Z' },
+          { id: 'r2', user_id: 'u-streak-edge', title: 'Habit 2', created_at: '2026-11-10T08:00:00Z' }
+        ],
+        completions: [
+          // Nov 10: All postponed -> rate 0%, eligible 2, is_streak_qualified = false
+          { user_id: 'u-streak-edge', routine_id: 'r1', date: '2026-11-10', status: 'postponed', completed: false },
+          { user_id: 'u-streak-edge', routine_id: 'r2', date: '2026-11-10', status: 'postponed', completed: false },
+          // Nov 11: All cancelled -> rate 0%, eligible 0, is_streak_qualified = false
+          { user_id: 'u-streak-edge', routine_id: 'r1', date: '2026-11-11', status: 'cancelled', completed: false },
+          { user_id: 'u-streak-edge', routine_id: 'r2', date: '2026-11-11', status: 'cancelled', completed: false },
+          // Nov 12: 1 completed, 1 cancelled -> 1/1 eligible = 100%, is_streak_qualified = true
+          { user_id: 'u-streak-edge', routine_id: 'r1', date: '2026-11-12', status: 'completed', completed: true },
+          { user_id: 'u-streak-edge', routine_id: 'r2', date: '2026-11-12', status: 'cancelled', completed: false }
+        ]
+      });
+
+      DailyReportScheduler.setTestClient(mockSupabase);
+
+      const tick = await DailyReportScheduler.processTick({
+        now: new Date('2026-11-12T22:30:00Z'),
+        userId: 'u-streak-edge',
+        forceToday: false
+      });
+      assert.strictEqual(tick.reconciledReports, 3);
+
+      const nov10 = mockSupabase._tables.smart_routine_reports.find(r => r.date === '2026-11-10');
+      assert.strictEqual(nov10.eligible_count, 2);
+      assert.strictEqual(nov10.postponed_count, 2);
+      assert.strictEqual(nov10.incomplete_count, 0);
+      assert.strictEqual(nov10.completion_rate, 0);
+      assert.strictEqual(nov10.is_streak_qualified, false);
+      assert.strictEqual(nov10.status, 'Not Started');
+      assert.deepStrictEqual(nov10.postponed_routines, ['Habit 1', 'Habit 2']);
+
+      const nov11 = mockSupabase._tables.smart_routine_reports.find(r => r.date === '2026-11-11');
+      assert.strictEqual(nov11.eligible_count, 0);
+      assert.strictEqual(nov11.cancelled_count, 2);
+      assert.strictEqual(nov11.incomplete_count, 0);
+      assert.strictEqual(nov11.completion_rate, 0);
+      assert.strictEqual(nov11.is_streak_qualified, false);
+      assert.strictEqual(nov11.status, 'Not Started');
+      assert.deepStrictEqual(nov11.cancelled_routines, ['Habit 1', 'Habit 2']);
+
+      const nov12 = mockSupabase._tables.smart_routine_reports.find(r => r.date === '2026-11-12');
+      assert.strictEqual(nov12.eligible_count, 1);
+      assert.strictEqual(nov12.completed_count, 1);
+      assert.strictEqual(nov12.cancelled_count, 1);
+      assert.strictEqual(nov12.completion_rate, 100);
+      assert.strictEqual(nov12.is_streak_qualified, true);
+      assert.strictEqual(nov12.status, 'Fully Completed');
+
+      // Subsequent tick is idempotent
+      const secondTick = await DailyReportScheduler.processTick({
+        now: new Date('2026-11-12T22:45:00Z'),
+        userId: 'u-streak-edge',
+        forceToday: false
+      });
+      assert.strictEqual(secondTick.reconciledReports, 0);
+      assert.strictEqual(mockSupabase._tables.smart_routine_reports.length, 3);
+    });
+
+    test('deleted_report_dates prevents report regeneration while generating other missing dates', async () => {
+      const mockSupabase = createMockSupabase({
+        users: ['u-del-dates'],
+        settings: [{
+          user_id: 'u-del-dates',
+          timezone: 'UTC',
+          daily_summary_time: '22:00',
+          daily_summary_enabled: true,
+          deleted_report_dates: ['2026-11-11']
+        }],
+        routines: [
+          { id: 'r1', user_id: 'u-del-dates', title: 'Morning Walk', created_at: '2026-11-10T08:00:00Z' }
+        ],
+        completions: []
+      });
+
+      DailyReportScheduler.setTestClient(mockSupabase);
+
+      const res = await DailyReportScheduler.processTick({
+        now: new Date('2026-11-12T22:30:00Z'),
+        userId: 'u-del-dates',
+        forceToday: false
+      });
+
+      assert.strictEqual(res.success, true);
+      const dates = mockSupabase._tables.smart_routine_reports.map(r => r.date).sort();
+      assert.deepStrictEqual(dates, ['2026-11-10', '2026-11-12']);
+    });
+
+    test('Database errors on settings, routines, existing reports, or completions do not generate false reports', async () => {
+      const buildFailingClient = (failingTable) => {
+        const upserted = [];
+        return {
+          _upserted: upserted,
+          from(tableName) {
+            const chain = {
+              select() { return chain; },
+              eq() { return chain; },
+              in() { return chain; },
+              order() { return chain; },
+              limit() {
+                if (tableName === failingTable) {
+                  return Promise.resolve({ data: null, error: { code: '500', message: `${tableName} failure` } });
+                }
+                if (tableName === 'smart_routine_settings') {
+                  return Promise.resolve({
+                    data: [{ user_id: 'u-err', daily_summary_enabled: true, daily_summary_time: '00:00', timezone: 'UTC' }],
+                    error: null
+                  });
+                }
+                return Promise.resolve({ data: [], error: null });
+              },
+              upsert(payload) {
+                upserted.push(payload);
+                return Promise.resolve({ data: payload, error: null });
+              },
+              then(resolve) {
+                if (tableName === failingTable) {
+                  return Promise.resolve({ data: null, error: { code: '500', message: `${tableName} failure` } }).then(resolve);
+                }
+                if (tableName === 'smart_routines') {
+                  return Promise.resolve({
+                    data: [{ id: 'r1', user_id: 'u-err', title: 'Read', created_at: '2026-11-10T08:00:00Z' }],
+                    error: null
+                  }).then(resolve);
+                }
+                if (tableName === 'smart_routine_reports') {
+                  return Promise.resolve({ data: [], error: null }).then(resolve);
+                }
+                if (tableName === 'smart_routine_completions') {
+                  return Promise.resolve({ data: [], error: null }).then(resolve);
+                }
+                return Promise.resolve({ data: [], error: null }).then(resolve);
+              }
+            };
+            return chain;
+          }
+        };
+      };
+
+      for (const failingTable of ['smart_routine_settings', 'smart_routines', 'smart_routine_reports', 'smart_routine_completions']) {
+        const client = buildFailingClient(failingTable);
+        DailyReportScheduler.setTestClient(client);
+        const res = await DailyReportScheduler.processTick({
+          now: new Date('2026-11-10T22:30:00Z'),
+          userId: 'u-err',
+          forceToday: true
+        });
+        assert.strictEqual(res.reconciledReports, 0, `Failing ${failingTable} query must generate 0 false reports`);
+        assert.strictEqual(client._upserted.length, 0, `Failing ${failingTable} query must never upsert reports`);
+      }
+    });
+  });
+
+  // ============================================================================
+  // 16. Account Discovery Fail-Closed Error & Exception Handling
+  // ============================================================================
+  describe('16. Account Discovery Fail-Closed Error & Exception Handling', () => {
+    function buildDiscoveryClient({ tableModes = {}, authMode = 'ok', includeExistingUserInOkTables = false } = {}) {
+      const upserted = [];
+      return {
+        _upserted: upserted,
+        auth: authMode === 'missing'
+          ? undefined
+          : {
+              admin: {
+                async listUsers() {
+                  if (authMode === 'error') {
+                    return { data: null, error: { message: 'auth admin disabled' } };
+                  }
+                  if (authMode === 'throw') {
+                    throw new Error('auth admin network unavailable');
+                  }
+                  return {
+                    data: { users: includeExistingUserInOkTables ? [{ id: 'u-auth-1' }] : [] },
+                    error: null
+                  };
+                }
+              }
+            },
+        from(tableName) {
+          const mode = tableModes[tableName] || 'ok';
+          return {
+            select() { return this; },
+            eq() { return this; },
+            in() { return this; },
+            order() { return this; },
+            limit() {
+              if (tableName === 'smart_routine_settings') {
+                return Promise.resolve({
+                  data: [{ user_id: 'u-tbl-1', daily_summary_enabled: true, daily_summary_time: '00:00', timezone: 'UTC' }],
+                  error: null
+                });
+              }
+              return Promise.resolve({ data: [], error: null });
+            },
+            upsert(payload) {
+              upserted.push(payload);
+              return Promise.resolve({ data: payload, error: null });
+            },
+            then(resolve, reject) {
+              if (mode === 'throw') {
+                return Promise.reject(new Error(`${tableName} connection reset`)).then(resolve, reject);
+              }
+              if (mode === 'error') {
+                return Promise.resolve({
+                  data: null,
+                  error: { code: '503', message: `${tableName} query failed` }
+                }).then(resolve, reject);
+              }
+              if (includeExistingUserInOkTables && tableName === 'smart_routine_settings') {
+                return Promise.resolve({ data: [{ user_id: 'u-tbl-1' }], error: null }).then(resolve, reject);
+              }
+              if (includeExistingUserInOkTables && tableName === 'smart_routines') {
+                return Promise.resolve({
+                  data: [{ id: 'r1', user_id: 'u-tbl-1', title: 'Read', created_at: '2026-11-10T08:00:00Z' }],
+                  error: null
+                }).then(resolve, reject);
+              }
+              return Promise.resolve({ data: [], error: null }).then(resolve, reject);
+            }
+          };
+        }
+      };
+    }
+
+    test('Returned Supabase { error } on smart_routine_settings, smart_routines, or todos fails closed without fabricating zero-user success', async () => {
+      process.env.CRON_SECRET = 'valid-test-secret-discovery';
+
+      for (const table of ['smart_routine_settings', 'smart_routines', 'todos']) {
+        const client = buildDiscoveryClient({
+          tableModes: { [table]: 'error' },
+          includeExistingUserInOkTables: true
+        });
+        DailyReportScheduler.setTestClient(client);
+
+        const res = await DailyReportScheduler.processTick({
+          now: new Date('2026-11-10T22:30:00Z'),
+          forceToday: true
+        });
+
+        assert.strictEqual(res.success, false, `Discovery { error } on ${table} must return success=false`);
+        assert.match(res.error, new RegExp(`${table}: ${table} query failed`));
+        assert.ok(Array.isArray(res.discoveryErrors) && res.discoveryErrors.length === 1);
+        assert.strictEqual(res.processedUsersCount, 0);
+        assert.strictEqual(res.reconciledReports, 0);
+        assert.strictEqual(client._upserted.length, 0, 'Must never write partial/misleading reports on discovery error');
+
+        // Cron HTTP endpoint surfaces explicit failure (500) rather than fabricated 200 zero-user success
+        const httpRes = await makeRequest({
+          method: 'GET',
+          url: '/api/cron/daily-reports',
+          headers: { authorization: 'Bearer valid-test-secret-discovery' }
+        });
+        assert.strictEqual(httpRes.status, 500);
+        assert.strictEqual(httpRes.body.success, false);
+        assert.match(httpRes.body.error, new RegExp(table));
+      }
+    });
+
+    test('Thrown exceptions on smart_routine_settings, smart_routines, or todos fail closed with useful error', async () => {
+      for (const table of ['smart_routine_settings', 'smart_routines', 'todos']) {
+        const client = buildDiscoveryClient({
+          tableModes: { [table]: 'throw' },
+          includeExistingUserInOkTables: true
+        });
+        DailyReportScheduler.setTestClient(client);
+
+        const res = await DailyReportScheduler.processTick({
+          now: new Date('2026-11-10T22:30:00Z'),
+          forceToday: true
+        });
+
+        assert.strictEqual(res.success, false, `Thrown exception on ${table} must return success=false`);
+        assert.match(res.error, new RegExp(`${table}: ${table} connection reset`));
+        assert.strictEqual(res.processedUsersCount, 0);
+        assert.strictEqual(res.reconciledReports, 0);
+        assert.strictEqual(client._upserted.length, 0);
+      }
+    });
+
+    test('Optional auth.admin.listUsers unavailability (missing, error, or throw) preserves normal PostgreSQL discovery', async () => {
+      for (const authMode of ['missing', 'error', 'throw']) {
+        const client = buildDiscoveryClient({
+          authMode,
+          includeExistingUserInOkTables: true
+        });
+        DailyReportScheduler.setTestClient(client);
+
+        const res = await DailyReportScheduler.processTick({
+          now: new Date('2026-11-10T22:30:00Z'),
+          forceToday: true
+        });
+
+        assert.strictEqual(res.success, true, `auth.admin.listUsers (${authMode}) must not block table discovery`);
+        assert.strictEqual(res.processedUsersCount, 1);
+        assert.strictEqual(res.reconciledReports, 1);
+        assert.strictEqual(client._upserted.length, 1);
+      }
+    });
+  });
 });

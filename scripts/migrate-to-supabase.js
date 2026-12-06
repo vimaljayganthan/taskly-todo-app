@@ -14,11 +14,65 @@
 
 const fs = require('fs');
 const path = require('path');
+const {
+  isStagingMode,
+  getCliFlagValue,
+  applyCliEnvFlags,
+  validateConfirmedSupabaseTarget,
+  bootstrapEnvironment
+} = require('../services/envConfig');
 
 const DEFAULT_SOURCE_FILE = path.join(__dirname, '..', 'data', 'todos.json');
 const BACKUP_SOURCE_FILE = path.join(__dirname, '..', 'data', 'todos.backup.json');
 const TABLE_NAME = 'todos';
-const DEFAULT_PRIMARY_USER_ID = '8fdf606c-4746-49ef-bbde-e38d85ed5797';
+
+function resolveMigrationConfig({ env = process.env, argv = process.argv, rootDir = path.resolve(__dirname, '..') } = {}) {
+  applyCliEnvFlags({ env, argv });
+
+  bootstrapEnvironment({ rootDir, env });
+
+  const stagingActive = isStagingMode(env);
+  const cliConfirmProjectRef = getCliFlagValue(argv, '--confirm-project-ref');
+  const cliTargetRef = getCliFlagValue(argv, '--target-ref');
+
+  // Production / non-staging requires per-invocation CLI --confirm-project-ref=<ref>
+  // Never allow inherited MIGRATION_TARGET_REF or TASKLY_EXPECTED_SUPABASE_REF from .env or shell to substitute
+  if (!stagingActive && !cliConfirmProjectRef) {
+    throw new Error(
+      '[Migration Guard] Production/non-staging migration requires explicit per-invocation CLI flag --confirm-project-ref=<ref>.'
+    );
+  }
+
+  const confirmRef = stagingActive
+    ? (cliConfirmProjectRef || cliTargetRef || null)
+    : cliConfirmProjectRef;
+
+  const { supabaseUrl, projectRef } = validateConfirmedSupabaseTarget({
+    rawUrl: env.SUPABASE_URL,
+    env,
+    confirmRef
+  });
+
+  const supabaseKey = env.SUPABASE_SERVICE_ROLE_KEY || env.SUPABASE_ANON_KEY || env.SUPABASE_KEY;
+  if (!supabaseKey || typeof supabaseKey !== 'string' || !supabaseKey.trim()) {
+    throw new Error('[Migration Guard] Missing Supabase API key (SUPABASE_ANON_KEY or SUPABASE_SERVICE_ROLE_KEY).');
+  }
+
+  const targetUserId = getCliFlagValue(argv, '--user-id') || (typeof env.MIGRATION_USER_ID === 'string' ? env.MIGRATION_USER_ID.trim() : '');
+  if (!targetUserId) {
+    throw new Error(
+      '[Migration Guard] Explicit target user ID is required (--user-id=<uuid> or MIGRATION_USER_ID). Silent default user targeting is disabled.'
+    );
+  }
+
+  return {
+    supabaseUrl,
+    supabaseKey: supabaseKey.trim(),
+    projectRef,
+    targetUserId,
+    isStaging: isStagingMode(env)
+  };
+}
 
 /**
  * Normalizes a task payload to match the database schema column naming and types.
@@ -129,13 +183,17 @@ function compareTaskFields(existing, expected) {
  * @param {boolean} [options.dryRun=false] - If true, simulates migration without writing
  * @returns {Promise<Object>} Migration audit summary
  */
-async function runSupabaseMigration({ supabase, tasks, tableName = TABLE_NAME, targetUserId = process.env.MIGRATION_USER_ID || DEFAULT_PRIMARY_USER_ID, dryRun = false }) {
+async function runSupabaseMigration({ supabase, tasks, tableName = TABLE_NAME, targetUserId, dryRun = false }) {
   if (!supabase) {
     throw new Error('Supabase client instance is required for migration');
   }
   if (!Array.isArray(tasks)) {
     throw new Error('Tasks must be an array of task objects');
   }
+  if (typeof targetUserId !== 'string' || !targetUserId.trim()) {
+    throw new Error('Explicit targetUserId is required for migration (silent default user targeting is disabled)');
+  }
+  const resolvedTargetUserId = targetUserId.trim();
 
   const results = {
     totalSource: tasks.length,
@@ -147,7 +205,7 @@ async function runSupabaseMigration({ supabase, tasks, tableName = TABLE_NAME, t
   };
 
   console.log(`\n--- Starting Taskly Supabase Migration [Dry-run: ${dryRun}] ---`);
-  console.log(`Target User UUID: ${targetUserId || '(none)'}`);
+  console.log(`Target User UUID: ${resolvedTargetUserId}`);
   console.log(`Source records to evaluate: ${tasks.length}`);
 
   // Phase 1: Pre-flight evaluation of all records in the batch
@@ -165,7 +223,7 @@ async function runSupabaseMigration({ supabase, tasks, tableName = TABLE_NAME, t
       continue;
     }
 
-    const payload = normalizeTaskPayload(task, targetUserId);
+    const payload = normalizeTaskPayload(task, resolvedTargetUserId);
 
     try {
       // Check if task exists in Supabase
@@ -181,8 +239,8 @@ async function runSupabaseMigration({ supabase, tasks, tableName = TABLE_NAME, t
 
       if (existing) {
         // 1. Ownership mismatch check: prevent silently reassigning an existing task to another user
-        if (targetUserId && existing.user_id && existing.user_id !== targetUserId) {
-          const mismatchErr = `Ownership conflict: Task "${task.title}" (ID: ${task.id}) already exists but belongs to user ${existing.user_id} (not target ${targetUserId})`;
+        if (existing.user_id && existing.user_id !== resolvedTargetUserId) {
+          const mismatchErr = `Ownership conflict: Task "${task.title}" (ID: ${task.id}) already exists but belongs to user ${existing.user_id} (not target ${resolvedTargetUserId})`;
           console.error(`[CONFLICT] ${mismatchErr}`);
           results.failed++;
           results.records.push({ id: task.id, title: task.title, status: 'FAILED_OWNERSHIP_MISMATCH', error: mismatchErr });
@@ -284,9 +342,19 @@ async function runSupabaseMigration({ supabase, tasks, tableName = TABLE_NAME, t
  */
 async function main() {
   const isDryRun = process.argv.includes('--dry-run');
+
+  let migConfig;
+  try {
+    migConfig = resolveMigrationConfig({ env: process.env, argv: process.argv });
+  } catch (err) {
+    console.error(`[FATAL] ${err.message}`);
+    process.exit(1);
+  }
+
   const sourcePath = process.env.MIGRATION_SOURCE_FILE || (fs.existsSync(DEFAULT_SOURCE_FILE) ? DEFAULT_SOURCE_FILE : BACKUP_SOURCE_FILE);
 
   console.log('Taskly Supabase Migration Utility');
+  console.log(`Target Project Ref: ${migConfig.projectRef} (${migConfig.isStaging ? 'staging' : 'non-staging'})`);
   console.log(`Reading source file: ${sourcePath}`);
 
   if (!fs.existsSync(sourcePath)) {
@@ -306,14 +374,7 @@ async function main() {
     process.exit(1);
   }
 
-  const supabaseUrl = process.env.SUPABASE_URL;
-  const supabaseKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_ANON_KEY || process.env.SUPABASE_KEY;
-
-  if (!supabaseUrl || !supabaseKey) {
-    console.error('[FATAL] Missing Supabase configuration. Please set SUPABASE_URL and SUPABASE_ANON_KEY (or SUPABASE_SERVICE_ROLE_KEY).');
-    console.error('Example: SUPABASE_URL=https://xyz.supabase.co SUPABASE_ANON_KEY=... npm run migrate:supabase');
-    process.exit(1);
-  }
+  const { supabaseUrl, supabaseKey, targetUserId } = migConfig;
 
   let supabase;
   try {
@@ -333,7 +394,7 @@ async function main() {
   }
 
   try {
-    const summary = await runSupabaseMigration({ supabase, tasks, dryRun: isDryRun });
+    const summary = await runSupabaseMigration({ supabase, tasks, targetUserId, dryRun: isDryRun });
     if (summary.failed > 0) {
       console.warn(`[WARNING] Migration completed with ${summary.failed} failures.`);
       process.exit(1);
@@ -352,6 +413,7 @@ if (require.main === module) {
 module.exports = {
   runSupabaseMigration,
   compareTaskFields,
-  normalizeTaskPayload
+  normalizeTaskPayload,
+  resolveMigrationConfig
 };
 

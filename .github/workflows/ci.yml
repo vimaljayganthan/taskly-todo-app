@@ -2,9 +2,10 @@ name: Continuous Integration
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, 'ci/**' ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 jobs:
   validate-and-test:
@@ -21,8 +22,48 @@ jobs:
           node-version: '22'
           cache: 'npm'
 
+      - name: Setup Java 21 for Android & Jarsigner
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Ensure PostgreSQL 16 Binaries Available
+        run: |
+          set +e
+          if [ ! -x /usr/lib/postgresql/16/bin/initdb ]; then
+            {
+              echo "OS: $(grep PRETTY_NAME /etc/os-release || true)"
+              sudo apt-get update
+              if ! sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-16; then
+                sudo DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gnupg lsb-release
+                CODENAME=$(lsb_release -cs)
+                curl -fsSL https://www.postgresql.org/media/keys/ACCC4CF8.asc | sudo gpg --dearmor -o /usr/share/keyrings/postgresql-archive-keyring.gpg
+                echo "deb [signed-by=/usr/share/keyrings/postgresql-archive-keyring.gpg] https://apt.postgresql.org/pub/repos/apt ${CODENAME}-pgdg main" | sudo tee /etc/apt/sources.list.d/pgdg.list
+                sudo apt-get update
+                sudo DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-16
+              fi
+            } > /tmp/pg16_install.log 2>&1
+            RC=$?
+            if [ $RC -ne 0 ]; then
+              ERR_TAIL=$(tail -n 25 /tmp/pg16_install.log | tr '\n' ' ')
+              echo "::error::PostgreSQL 16 install failed (rc=$RC): $ERR_TAIL"
+              cat /tmp/pg16_install.log
+              exit $RC
+            fi
+          fi
+          set -e
+          PG_VER=$(/usr/lib/postgresql/16/bin/postgres --version)
+          echo "::notice::PostgreSQL ready: $PG_VER"
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+
       - name: Install Dependencies
         run: npm ci
+
+      - name: Sync Capacitor Web Assets & Android Plugin Config
+        run: |
+          npx cap copy
+          npx cap update android
 
       - name: Syntax & Integrity Validation
         run: |
@@ -30,12 +71,99 @@ jobs:
           node -c api/index.js
           node -c public/app.js
           node -c storage/taskStore.js
+          node -c storage/supabaseSmartListAdapter.js
+          node -c services/dailyReportScheduler.js
+          node -c services/envConfig.js
           node -c scripts/migrate-to-firestore.js
           node -c scripts/migrate-to-supabase.js
+          node -c scripts/legacy_customer_backfill.js
+          node -c scripts/verify-live-supabase.js
 
-      - name: Run Automated Test Suite
-        run: npm test
+      - name: Run Automated Test Suite (Require Zero Skips)
+        run: |
+          set +e
+          npm test > /tmp/ci_npm_test.log 2>&1
+          RC=$?
+          set -e
+          SUMMARY=$(grep -E '^# (tests|suites|pass|fail|skipped) ' /tmp/ci_npm_test.log | tr '\n' '; ')
+          if [ $RC -ne 0 ]; then
+            FAIL_DETAIL=$(grep -n -B 1 -A 10 -E 'not ok [0-9]+ - ' /tmp/ci_npm_test.log | head -n 45 | tr '\n' ' ')
+            echo "::error::npm test failed ($SUMMARY) Detail: $FAIL_DETAIL"
+            cat /tmp/ci_npm_test.log
+            exit $RC
+          fi
+          if grep -qE '^# skipped [1-9]' /tmp/ci_npm_test.log; then
+            echo "::error::Expected zero skipped tests in Linux CI ($SUMMARY)"
+            cat /tmp/ci_npm_test.log
+            exit 1
+          fi
+          PG009_LINE=$(grep -E 'PostgreSQL 16 local test cluster is running' /tmp/ci_npm_test.log | tr '\n' ' ')
+          echo "::notice::npm test passed ($SUMMARY) | Migration 009: $PG009_LINE"
+
+      - name: Ensure Android Build Tools & Platform SDK
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          SDKMGR="$SDK_DIR/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses > /dev/null 2>&1 || true
+            if [ ! -d "$SDK_DIR/platforms/android-36" ] || [ ! -d "$SDK_DIR/build-tools/36.0.0" ]; then
+              "$SDKMGR" "platforms;android-36" "build-tools;36.0.0"
+            fi
+          fi
+          BT_36="$SDK_DIR/build-tools/36.0.0"
+          if [ -x "$BT_36/apksigner" ]; then
+            echo "APKSIGNER_BIN=$BT_36/apksigner" >> "$GITHUB_ENV"
+            echo "$BT_36" >> "$GITHUB_PATH"
+            echo "::notice::Android SDK=$SDK_DIR | APKSIGNER_BIN=$BT_36/apksigner"
+          else
+            BT_LATEST=$(ls -d "$SDK_DIR"/build-tools/* | sort -V | tail -n 1)
+            echo "$BT_LATEST" >> "$GITHUB_PATH"
+            echo "::notice::Android SDK=$SDK_DIR | build-tools=$BT_LATEST"
+          fi
+
+      - name: Fetch Public Baseline Release Artifacts for Validation
+        run: |
+          curl -fsSL -o releases/taskly-v2.8.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.0-b21/taskly-v2.8.0.apk
+          curl -fsSL -o releases/taskly-v2.9.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.9.0-b24/taskly-v2.9.0.apk
+          curl -fsSL -o releases/taskly-v2.10.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.apk
+          curl -fsSL -o releases/taskly-v2.10.0.aab https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.aab
+
+      - name: Run Release Artifact Verification & Release Status
+        run: |
+          set +e
+          npm run test:release-artifacts > /tmp/ci_artifacts.log 2>&1
+          RC=$?
+          set -e
+          SUMMARY=$(grep -E '^# (tests|pass|fail|skipped) ' /tmp/ci_artifacts.log | tr '\n' '; ')
+          if [ $RC -ne 0 ]; then
+            DETAIL=$(grep -n -A 12 'not ok [0-9]' /tmp/ci_artifacts.log | head -n 40 | tr '\n' ' ')
+            echo "::error::test:release-artifacts failed ($SUMMARY): $DETAIL"
+            cat /tmp/ci_artifacts.log
+            exit $RC
+          fi
+          echo "::notice::test:release-artifacts passed ($SUMMARY)"
+          node scripts/release-manager.js status
+
+      - name: Run Android Unit Tests
+        run: |
+          set +e
+          ./android/gradlew -p android :app:testDebugUnitTest --no-daemon -Dorg.gradle.java.home="$JAVA_HOME" -PTASKLY_STORE_FILE=/tmp/ci-dummy.jks -PTASKLY_STORE_PASSWORD=ci-dummy -PTASKLY_KEY_ALIAS=ci -PTASKLY_KEY_PASSWORD=ci > /tmp/ci_gradle.log 2>&1
+          RC=$?
+          set -e
+          if [ $RC -ne 0 ]; then
+            echo "::error::Android unit tests failed: $(tail -n 30 /tmp/ci_gradle.log | tr '\n' ' ')"
+            cat /tmp/ci_gradle.log
+            exit 1
+          fi
+          XML_SUMMARY=$(grep -h '<testsuite ' android/app/build/test-results/testDebugUnitTest/*.xml | tr '\n' ' ')
+          echo "::notice::Android unit tests passed: $XML_SUMMARY"
+
+      - name: Clean Downloaded Release Binaries Before Docker Build
+        run: rm -f releases/taskly-v2.8.0.apk releases/taskly-v2.9.0.apk releases/taskly-v2.10.0.apk releases/taskly-v2.10.0.aab
 
       - name: Verify Docker Container Build
         run: |
           docker build -t taskly-app:test .
+          echo "::notice::Docker image build taskly-app:test succeeded"

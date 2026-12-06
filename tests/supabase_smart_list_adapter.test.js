@@ -795,6 +795,374 @@ describe('Phase 1 & 2 — SupabaseSmartListAdapter Complete Regression Suite', (
       assert.ok(mig010.includes('ADD COLUMN IF NOT EXISTS recurrence VARCHAR(20)'));
       assert.ok(mig010.includes('Non-Destructive Rollback Plan'));
     });
+
+    test('Migration 010 hardening: project marker, independent schema convergence, conflict aborts, safe index drop & non-FORCE RLS verification', () => {
+      const raw010 = fs.readFileSync(path.join(ROOT_DIR, 'scripts', '010_smart_lists_adapter_columns.sql'), 'utf8');
+      const stripSqlComments = (sql) => sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--.*$/gm, '');
+      const sql010 = stripSqlComments(raw010);
+
+      // 1. Predecessor docs, staging marker immediately after BEGIN, disclaimer, and honest rollback notes
+      assert.match(raw010, /004_daily_report_scheduler_schema\.sql \(explicitly excluded; NOT required\)/i);
+      assert.match(raw010, /006_smart_routine_deletion_safety\.sql \(explicitly excluded; NOT required\)/i);
+      assert.match(raw010, /Migrations 007–009 \(excluded\)/i);
+      assert.match(raw010, /operator[\s\S]*assertions? within PostgreSQL only[\s\S]*NOT authoritative Supabase[\s\S]*project detection/i);
+      assert.doesNotMatch(raw010, /(postgres:\/\/|postgresql:\/\/|eyJ[A-Za-z0-9_-]{10,}|sb_secret_|sbp_)/i);
+      assert.match(sql010, /\bBEGIN;\s*SET LOCAL taskly\.target_project_ref = 'dhuxdiqtxdogsmdbgpzd';/i);
+      assert.match(sql010, /c_forbidden_prod_ref CONSTANT TEXT := 'liucmamlownxfshnaxtc';/);
+      assert.match(sql010, /NOTIFY pgrst,\s*'reload schema';\s*COMMIT;/i);
+      assert.doesNotMatch(sql010, /FORCE ROW LEVEL SECURITY/i);
+      assert.match(raw010, /NOT automatically reversible/i);
+      assert.match(raw010, /do NOT perform a complete rollback/i);
+
+      // 2. Column verification, CHECK definition checks, pre-drop index safety checks, and 4-table RLS/ACL verification
+      assert.match(sql010, /Migration 010 conflict on public\.smart_routines\.%/);
+      assert.match(sql010, /Migration 010 conflict on public\.smart_routine_reports\.%/);
+      assert.match(sql010, /Migration 010 conflict on public\.smart_routine_settings\.%/);
+      assert.match(sql010, /c\.conname = 'chk_smart_routines_recurrence'[\s\S]*Migration 010 conflict: Constraint chk_smart_routines_recurrence/);
+      assert.match(sql010, /c\.conname = 'chk_smart_routines_date_range'[\s\S]*Migration 010 conflict: Constraint chk_smart_routines_date_range/);
+      assert.match(sql010, /c\.relname = 'idx_smart_completions_user_routine_date'[\s\S]*v_is_constraint_owned IS DISTINCT FROM false[\s\S]*DROP INDEX IF EXISTS public\.idx_smart_completions_user_routine_date;/i);
+      assert.match(sql010, /v_rls_forced IS DISTINCT FROM false[\s\S]*Preserve non-FORCE RLS design failed/);
+
+      // Behavioral model mirroring Migration 010 checks
+      const EXPECTED_REF = 'dhuxdiqtxdogsmdbgpzd';
+      const FORBIDDEN_PROD = 'liucmamlownxfshnaxtc';
+      const clean = (v) => (typeof v === 'string' && v.trim() !== '' ? v.trim() : null);
+
+      const normalizeDefault = (val, isBool = false) => {
+        if (val == null) return null;
+        const stripped = String(val)
+          .replace(/\s*::\s*(character varying|varchar|text|jsonb|date|timestamptz|timestamp with time zone)\s*/gi, '')
+          .trim();
+        if (stripped.toLowerCase() === 'null') return null;
+        return isBool ? stripped.toLowerCase() : stripped;
+      };
+
+      const EXPECTED_COLUMNS = {
+        smart_routines: [
+          { name: 'start_date', udt: 'date', maxLen: null, nullable: 'YES', defaultNorm: null },
+          { name: 'end_date', udt: 'date', maxLen: null, nullable: 'YES', defaultNorm: null },
+          { name: 'recurrence', udt: 'varchar', maxLen: 20, nullable: 'NO', defaultNorm: "'daily'" },
+          { name: 'deleted_at', udt: 'timestamptz', maxLen: null, nullable: 'YES', defaultNorm: null }
+        ],
+        smart_routine_reports: [
+          { name: 'status_badge', udt: 'varchar', maxLen: 50, nullable: 'YES', defaultNorm: "'Not Started'" },
+          { name: 'closing_statement', udt: 'text', maxLen: null, nullable: 'YES', defaultNorm: null },
+          { name: 'is_reconciled', udt: 'bool', maxLen: null, nullable: 'NO', defaultNorm: 'false' },
+          { name: 'routines_snapshot', udt: 'jsonb', maxLen: null, nullable: 'NO', defaultNorm: "'[]'" }
+        ],
+        smart_routine_settings: [
+          { name: 'timezone', udt: 'varchar', maxLen: 50, nullable: 'NO', defaultNorm: "'UTC'" },
+          { name: 'deleted_report_dates', udt: 'jsonb', maxLen: null, nullable: 'NO', defaultNorm: "'[]'" }
+        ]
+      };
+
+      const simulateMigration010 = (state) => {
+        const next = structuredClone(state);
+        // 0A. Transaction marker & environment guard
+        const tEnv = clean(next.settings?.['taskly.env'])?.toLowerCase() || null;
+        const aEnv = clean(next.settings?.['app.environment'])?.toLowerCase() || null;
+        if (tEnv === 'production' || aEnv === 'production'
+            || (tEnv !== null && tEnv !== 'staging')
+            || (aEnv !== null && aEnv !== 'staging')) {
+          throw new Error('ENV_LOCK_REJECTED');
+        }
+        const refs = {
+          target: clean(next.settings?.['taskly.target_project_ref']),
+          expected: clean(next.settings?.['taskly.expected_supabase_ref']),
+          app: clean(next.settings?.['app.supabase_project_ref']),
+          sb: clean(next.settings?.['supabase.project_ref'])
+        };
+        if (Object.values(refs).includes(FORBIDDEN_PROD)) throw new Error('FORBIDDEN_PRODUCTION_REF');
+        const resolved = refs.target || refs.expected || refs.app || refs.sb;
+        if (!resolved) throw new Error('MISSING_PROJECT_ASSERTION');
+        if (Object.values(refs).some((r) => r !== null && r !== EXPECTED_REF)) {
+          throw new Error('PROJECT_ASSERTION_MISMATCH');
+        }
+
+        // 0B. Prerequisite tables & applied 003/004-streak/005 columns (excluded scheduler/006 NOT required)
+        for (const tbl of ['smart_routines', 'smart_routine_completions', 'smart_routine_reports', 'smart_routine_settings']) {
+          if (!next.tables?.[tbl]) throw new Error(`MISSING_TABLE:${tbl}`);
+        }
+        const prereqCols = [
+          ['smart_routine_completions', 'status'],
+          ['smart_routine_reports', 'is_streak_qualified'],
+          ['smart_routine_completions', 'original_date'],
+          ['smart_routine_settings', 'streak_reset_at'],
+          ['smart_routine_completions', 'title_override']
+        ];
+        for (const [tbl, col] of prereqCols) {
+          if (!next.columns?.[tbl]?.[col]) throw new Error(`MISSING_PREREQ_COL:${tbl}.${col}`);
+        }
+
+        // Sections 1-3: Add columns idempotently & verify exact types/maxLen/nullability/defaults
+        for (const [tbl, specs] of Object.entries(EXPECTED_COLUMNS)) {
+          for (const spec of specs) {
+            if (!next.columns[tbl][spec.name]) {
+              next.columns[tbl][spec.name] = {
+                udt: spec.udt,
+                maxLen: spec.maxLen,
+                nullable: spec.nullable,
+                defaultValue: spec.defaultNorm
+              };
+            }
+            const actual = next.columns[tbl][spec.name];
+            const actualDef = normalizeDefault(actual.defaultValue, spec.udt === 'bool');
+            if (actual.udt !== spec.udt
+                || (spec.maxLen !== null && actual.maxLen !== spec.maxLen)
+                || actual.nullable !== spec.nullable
+                || actualDef !== spec.defaultNorm) {
+              throw new Error(`COLUMN_CONFLICT:${tbl}.${spec.name}`);
+            }
+          }
+        }
+
+        // Section 1 constraints
+        const normConstraint = (def, extraTypes = '') => String(def || '')
+          .toLowerCase()
+          .replace(new RegExp(`::(character varying|varchar|text${extraTypes ? '|' + extraTypes : ''})(\\[\\])?`, 'g'), '')
+          .replace(/["()\s]/g, '');
+
+        const recCon = next.constraints?.chk_smart_routines_recurrence;
+        if (!recCon) {
+          next.constraints.chk_smart_routines_recurrence = {
+            contype: 'c',
+            validated: true,
+            def: "CHECK (((recurrence)::text = ANY ((ARRAY['daily'::character varying, 'once'::character varying])::text[])))"
+          };
+        } else {
+          const n = normConstraint(recCon.def);
+          const allowed = new Set([
+            "checkrecurrence=anyarray['daily','once']",
+            "checkrecurrence=anyarray['once','daily']",
+            "checkrecurrencein'daily','once'",
+            "checkrecurrencein'once','daily'"
+          ]);
+          if (recCon.contype !== 'c' || recCon.validated !== true || !allowed.has(n)) {
+            throw new Error('CONSTRAINT_CONFLICT:chk_smart_routines_recurrence');
+          }
+        }
+
+        const rngCon = next.constraints?.chk_smart_routines_date_range;
+        if (!rngCon) {
+          next.constraints.chk_smart_routines_date_range = {
+            contype: 'c',
+            validated: true,
+            def: 'CHECK (((end_date IS NULL) OR (start_date IS NULL) OR (end_date >= start_date)))'
+          };
+        } else {
+          const n = normConstraint(rngCon.def, 'date');
+          const allowed = new Set([
+            'checkend_dateisnullorstart_dateisnullorend_date>=start_date',
+            'checkstart_dateisnullorend_dateisnullorend_date>=start_date',
+            'checkend_dateisnullorstart_dateisnullorstart_date<=end_date',
+            'checkstart_dateisnullorend_dateisnullorstart_date<=end_date'
+          ]);
+          if (rngCon.contype !== 'c' || rngCon.validated !== true || !allowed.has(n)) {
+            throw new Error('CONSTRAINT_CONFLICT:chk_smart_routines_date_range');
+          }
+        }
+
+        // Section 4: Verify idx_smart_completions_user_routine_date BEFORE dropping
+        const redIdx = next.indexes?.idx_smart_completions_user_routine_date;
+        if (redIdx) {
+          if (redIdx.relkind !== 'i' || redIdx.schema !== 'public' || redIdx.table !== 'smart_routine_completions'
+              || redIdx.unique !== false || redIdx.primary !== false || redIdx.hasExpr !== false || redIdx.hasPred !== false
+              || (redIdx.cols || []).join(',') !== 'user_id,routine_id,date'
+              || redIdx.constraintOwned !== false) {
+            throw new Error('REDUNDANT_INDEX_CONFLICT');
+          }
+          const canonUq = next.constraints?.uq_smart_completions_user_routine_date;
+          if (!canonUq || canonUq.contype !== 'u' || canonUq.validated !== true
+              || (canonUq.cols || []).join(',') !== 'user_id,routine_id,date') {
+            throw new Error('CANONICAL_UNIQUE_CONSTRAINT_MISSING');
+          }
+          delete next.indexes.idx_smart_completions_user_routine_date;
+        }
+
+        // Section 6: Verify idx_smart_routines_user_active, non-FORCE RLS, 16 policies, and ACLs
+        const activeIdx = next.indexes?.idx_smart_routines_user_active;
+        if (!activeIdx || activeIdx.table !== 'smart_routines' || !activeIdx.valid || !activeIdx.ready
+            || activeIdx.hasExpr || !activeIdx.hasPred
+            || normConstraint(activeIdx.pred) !== 'deleted_atisnull'
+            || (activeIdx.cols || []).join(',') !== 'user_id,order_index,created_at'
+            || (activeIdx.descFlags || []).join(',') !== 'false,false,false') {
+          throw new Error('ACTIVE_INDEX_POSTCHECK_FAILED');
+        }
+
+        for (const tbl of ['smart_routines', 'smart_routine_completions', 'smart_routine_reports', 'smart_routine_settings']) {
+          const rls = next.rls?.[tbl];
+          if (!rls || rls.enabled !== true) throw new Error(`RLS_NOT_ENABLED:${tbl}`);
+          if (rls.forced !== false) throw new Error(`FORCE_RLS_FORBIDDEN:${tbl}`);
+          const pols = next.policies?.[tbl] || [];
+          if (pols.length !== 4 || pols.some((p) => p.roles.join(',') !== 'authenticated' || !/auth\.uid\(\)=user_id|user_id=auth\.uid\(\)/.test(p.exprNormalized))) {
+            throw new Error(`POLICY_CHECK_FAILED:${tbl}`);
+          }
+          const acl = next.acls?.[tbl];
+          if (!acl || (acl.authenticated || []).slice().sort().join(',') !== 'DELETE,INSERT,SELECT,UPDATE'
+              || acl.grantableCount > 0 || acl.unauthCount > 0) {
+            throw new Error(`ACL_CHECK_FAILED:${tbl}`);
+          }
+        }
+        next.reloadedSchema = true;
+        return next;
+      };
+
+      const makePolicySet = (prefix) => [
+        { name: `${prefix}_select_policy`, roles: ['authenticated'], exprNormalized: '(auth.uid()=user_id)' },
+        { name: `${prefix}_insert_policy`, roles: ['authenticated'], exprNormalized: '(auth.uid()=user_id)' },
+        { name: `${prefix}_update_policy`, roles: ['authenticated'], exprNormalized: '(auth.uid()=user_id)' },
+        { name: `${prefix}_delete_policy`, roles: ['authenticated'], exprNormalized: '(auth.uid()=user_id)' }
+      ];
+
+      const validStagingState = () => ({
+        settings: { 'taskly.target_project_ref': 'dhuxdiqtxdogsmdbgpzd' },
+        tables: { smart_routines: true, smart_routine_completions: true, smart_routine_reports: true, smart_routine_settings: true },
+        columns: {
+          smart_routines: {},
+          smart_routine_completions: { status: { udt: 'varchar' }, original_date: { udt: 'date' }, title_override: { udt: 'text' } },
+          smart_routine_reports: { is_streak_qualified: { udt: 'bool' } },
+          smart_routine_settings: { streak_reset_at: { udt: 'timestamptz' } }
+        },
+        constraints: {
+          uq_smart_completions_user_routine_date: { contype: 'u', validated: true, cols: ['user_id', 'routine_id', 'date'] }
+        },
+        indexes: {
+          idx_smart_completions_user_routine_date: {
+            relkind: 'i',
+            schema: 'public',
+            table: 'smart_routine_completions',
+            unique: false,
+            primary: false,
+            hasExpr: false,
+            hasPred: false,
+            cols: ['user_id', 'routine_id', 'date'],
+            constraintOwned: false
+          },
+          idx_smart_routines_user_active: {
+            table: 'smart_routines',
+            valid: true,
+            ready: true,
+            hasExpr: false,
+            hasPred: true,
+            pred: '(deleted_at IS NULL)',
+            cols: ['user_id', 'order_index', 'created_at'],
+            descFlags: [false, false, false]
+          }
+        },
+        rls: {
+          smart_routines: { enabled: true, forced: false },
+          smart_routine_completions: { enabled: true, forced: false },
+          smart_routine_reports: { enabled: true, forced: false },
+          smart_routine_settings: { enabled: true, forced: false }
+        },
+        policies: {
+          smart_routines: makePolicySet('smart_routines'),
+          smart_routine_completions: makePolicySet('smart_completions'),
+          smart_routine_reports: makePolicySet('smart_reports'),
+          smart_routine_settings: makePolicySet('smart_settings')
+        },
+        acls: {
+          smart_routines: { authenticated: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'], grantableCount: 0, unauthCount: 0 },
+          smart_routine_completions: { authenticated: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'], grantableCount: 0, unauthCount: 0 },
+          smart_routine_reports: { authenticated: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'], grantableCount: 0, unauthCount: 0 },
+          smart_routine_settings: { authenticated: ['DELETE', 'INSERT', 'SELECT', 'UPDATE'], grantableCount: 0, unauthCount: 0 }
+        }
+      });
+
+      // A. First run (even without excluded 004_scheduler/006!) + idempotent second run succeed
+      const afterFirst = simulateMigration010(validStagingState());
+      assert.strictEqual(afterFirst.reloadedSchema, true);
+      assert.strictEqual(afterFirst.indexes.idx_smart_completions_user_routine_date, undefined);
+      assert.strictEqual(afterFirst.columns.smart_routine_reports.status_badge.defaultValue, "'Not Started'");
+      assert.strictEqual(afterFirst.columns.smart_routine_settings.timezone.defaultValue, "'UTC'");
+
+      // Re-run with PostgreSQL type casts preserved in defaults succeeds cleanly
+      afterFirst.columns.smart_routine_reports.status_badge.defaultValue = "'Not Started'::character varying";
+      afterFirst.columns.smart_routine_reports.routines_snapshot.defaultValue = "'[]'::jsonb";
+      afterFirst.columns.smart_routine_settings.timezone.defaultValue = "'UTC'::character varying";
+      const afterSecond = simulateMigration010(afterFirst);
+      assert.strictEqual(afterSecond.reloadedSchema, true);
+
+      // B. Wrong / production project assertions fail closed
+      assert.throws(() => simulateMigration010({ ...validStagingState(), settings: {} }), /MISSING_PROJECT_ASSERTION/);
+      assert.throws(() => simulateMigration010({
+        ...validStagingState(),
+        settings: { 'taskly.target_project_ref': 'liucmamlownxfshnaxtc' }
+      }), /FORBIDDEN_PRODUCTION_REF/);
+      assert.throws(() => simulateMigration010({
+        ...validStagingState(),
+        settings: { 'taskly.target_project_ref': 'dhuxdiqtxdogsmdbgpzd', 'supabase.project_ref': 'otherref' }
+      }), /PROJECT_ASSERTION_MISMATCH/);
+      assert.throws(() => simulateMigration010({
+        ...validStagingState(),
+        settings: { 'taskly.target_project_ref': 'dhuxdiqtxdogsmdbgpzd', 'taskly.env': 'production' }
+      }), /ENV_LOCK_REJECTED/);
+
+      // C. Missing prerequisites fail closed
+      const missingTbl = validStagingState();
+      missingTbl.tables.smart_routine_settings = false;
+      assert.throws(() => simulateMigration010(missingTbl), /MISSING_TABLE:smart_routine_settings/);
+
+      const missingPreCol = validStagingState();
+      delete missingPreCol.columns.smart_routine_completions.title_override;
+      assert.throws(() => simulateMigration010(missingPreCol), /MISSING_PREREQ_COL:smart_routine_completions\.title_override/);
+
+      // D. Conflicting existing column definitions fail closed
+      const badBadge = validStagingState();
+      badBadge.columns.smart_routine_reports.status_badge = { udt: 'varchar', maxLen: 50, nullable: 'YES', defaultValue: "'Pending'::character varying" };
+      assert.throws(() => simulateMigration010(badBadge), /COLUMN_CONFLICT:smart_routine_reports\.status_badge/);
+
+      const badTz = validStagingState();
+      badTz.columns.smart_routine_settings.timezone = { udt: 'text', maxLen: null, nullable: 'NO', defaultValue: "'UTC'" };
+      assert.throws(() => simulateMigration010(badTz), /COLUMN_CONFLICT:smart_routine_settings\.timezone/);
+
+      // E. Conflicting same-name CHECK constraints fail closed
+      const badRecCon = validStagingState();
+      badRecCon.constraints.chk_smart_routines_recurrence = {
+        contype: 'c',
+        validated: true,
+        def: "CHECK ((recurrence)::text = ANY (ARRAY['daily'::text, 'weekly'::text]))"
+      };
+      assert.throws(() => simulateMigration010(badRecCon), /CONSTRAINT_CONFLICT:chk_smart_routines_recurrence/);
+
+      const badRangeCon = validStagingState();
+      badRangeCon.constraints.chk_smart_routines_date_range = {
+        contype: 'c',
+        validated: true,
+        def: 'CHECK ((end_date > start_date))'
+      };
+      assert.throws(() => simulateMigration010(badRangeCon), /CONSTRAINT_CONFLICT:chk_smart_routines_date_range/);
+
+      // F. Unexpected index definitions refuse DROP INDEX
+      const constraintOwnedIdx = validStagingState();
+      constraintOwnedIdx.indexes.idx_smart_completions_user_routine_date.constraintOwned = true;
+      assert.throws(() => simulateMigration010(constraintOwnedIdx), /REDUNDANT_INDEX_CONFLICT/);
+
+      const uniqueIdx = validStagingState();
+      uniqueIdx.indexes.idx_smart_completions_user_routine_date.unique = true;
+      assert.throws(() => simulateMigration010(uniqueIdx), /REDUNDANT_INDEX_CONFLICT/);
+
+      const partialIdx = validStagingState();
+      partialIdx.indexes.idx_smart_completions_user_routine_date.hasPred = true;
+      assert.throws(() => simulateMigration010(partialIdx), /REDUNDANT_INDEX_CONFLICT/);
+
+      const wrongColsIdx = validStagingState();
+      wrongColsIdx.indexes.idx_smart_completions_user_routine_date.cols = ['date', 'user_id', 'routine_id'];
+      assert.throws(() => simulateMigration010(wrongColsIdx), /REDUNDANT_INDEX_CONFLICT/);
+
+      // G. FORCE RLS, weakened policy, or excess grant fails post-verification
+      const forceRls = validStagingState();
+      forceRls.rls.smart_routines.forced = true;
+      assert.throws(() => simulateMigration010(forceRls), /FORCE_RLS_FORBIDDEN:smart_routines/);
+
+      const weakPol = validStagingState();
+      weakPol.policies.smart_routine_reports[0].exprNormalized = 'true';
+      assert.throws(() => simulateMigration010(weakPol), /POLICY_CHECK_FAILED:smart_routine_reports/);
+
+      const extraAcl = validStagingState();
+      extraAcl.acls.smart_routine_settings.authenticated = ['DELETE', 'INSERT', 'SELECT', 'TRIGGER', 'UPDATE'];
+      assert.throws(() => simulateMigration010(extraAcl), /ACL_CHECK_FAILED:smart_routine_settings/);
+    });
   });
 
   // ==========================================================================
@@ -948,6 +1316,130 @@ describe('Phase 1 & 2 — SupabaseSmartListAdapter Complete Regression Suite', (
       const savedRep = await legacyAdapter.saveReport(USER_ALICE, { date: '2026-12-04', completedRoutines: ['A'], incompleteRoutines: [], routinesSnapshot: [{ id: 'x' }], isReconciled: true });
       assert.strictEqual(savedRep.isReconciled, true);
       assert.deepStrictEqual(savedRep.routinesSnapshot, [{ id: 'x' }]);
+    });
+  });
+
+  // ==========================================================================
+  // 9. Soft Deletion (deleted_at) & Historical Preservation Parity
+  // ==========================================================================
+  describe('9. Soft Deletion (deleted_at) & Historical Preservation Parity', () => {
+    test('deleteRoutine sets deleted_at without physical deletion, preserves historical completions, and cleans future completions', async () => {
+      const today = new Date().toISOString().slice(0, 10);
+      const yesterdayDt = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      const tomorrowDt = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+
+      const trackedOps = [];
+      const baseClient = db.createClient(USER_ALICE);
+      const trackedClient = {
+        auth: baseClient.auth,
+        from(tableName) {
+          const qb = baseClient.from(tableName);
+          const origDelete = qb.delete.bind(qb);
+          const origUpdate = qb.update.bind(qb);
+          qb.delete = () => {
+            trackedOps.push({ table: tableName, op: 'delete' });
+            return origDelete();
+          };
+          qb.update = (payload) => {
+            trackedOps.push({ table: tableName, op: 'update', payload });
+            return origUpdate(payload);
+          };
+          return qb;
+        }
+      };
+
+      const trackedAdapter = new SupabaseSmartListAdapter(trackedClient);
+      const routine = await trackedAdapter.addRoutine(USER_ALICE, { title: 'Evening Meditation' });
+
+      await trackedAdapter.setRoutineStatus(USER_ALICE, { routineId: routine.id, date: yesterdayDt, status: 'completed' });
+      await trackedAdapter.setRoutineStatus(USER_ALICE, { routineId: routine.id, date: today, status: 'pending' });
+      await trackedAdapter.setRoutineStatus(USER_ALICE, { routineId: routine.id, date: tomorrowDt, status: 'pending' });
+
+      const deleted = await trackedAdapter.deleteRoutine(USER_ALICE, routine.id);
+      assert.strictEqual(deleted, true);
+
+      // 1. No physical deletion occurred on smart_routines; soft delete set deleted_at
+      assert.strictEqual(
+        trackedOps.some(o => o.table === 'smart_routines' && o.op === 'delete'),
+        false,
+        'Physical DELETE must never run on smart_routines'
+      );
+      assert.strictEqual(
+        trackedOps.some(o => o.table === 'smart_routines' && o.op === 'update' && typeof o.payload.deleted_at === 'string'),
+        true,
+        'Soft-delete UPDATE must set deleted_at'
+      );
+
+      const storedRow = db.tables.smart_routines.find(r => r.id === routine.id);
+      assert.ok(storedRow, 'Soft-deleted routine row must remain in smart_routines');
+      assert.ok(storedRow.deleted_at, 'deleted_at timestamp must be populated');
+
+      // 2. getRoutines excludes soft-deleted routine across fresh reads
+      assert.strictEqual((await aliceAdapter.getRoutines(USER_ALICE)).some(r => r.id === routine.id), false);
+
+      // 3. Historical completion (< today) is preserved; today & future completions are cleaned up
+      const yesterdayComps = await aliceAdapter.getCompletions(USER_ALICE, yesterdayDt);
+      assert.strictEqual(yesterdayComps.some(c => c.routineId === routine.id && c.status === 'completed'), true);
+      const todayComps = await aliceAdapter.getCompletions(USER_ALICE, today);
+      assert.strictEqual(todayComps.some(c => c.routineId === routine.id), false);
+      const tomorrowComps = await aliceAdapter.getCompletions(USER_ALICE, tomorrowDt);
+      assert.strictEqual(tomorrowComps.some(c => c.routineId === routine.id), false);
+
+      // 4. Repeated deletion is idempotent and leaves original deleted_at + history intact
+      const originalDeletedAt = storedRow.deleted_at;
+      const secondDelete = await trackedAdapter.deleteRoutine(USER_ALICE, routine.id);
+      assert.strictEqual(secondDelete, false);
+      assert.strictEqual(db.tables.smart_routines.find(r => r.id === routine.id).deleted_at, originalDeletedAt);
+      assert.strictEqual((await aliceAdapter.getCompletions(USER_ALICE, yesterdayDt)).length, 1);
+
+      // 5. Nonexistent routine deletion returns false safely
+      assert.strictEqual(await trackedAdapter.deleteRoutine(USER_ALICE, '99999999-9999-4999-8999-999999999999'), false);
+    });
+
+    test('Cross-user deletion is rejected without affecting target routine or completions and failed soft-delete never falls back to physical delete', async () => {
+      const yesterdayDt = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+      const aliceRoutine = await aliceAdapter.addRoutine(USER_ALICE, { title: 'Alice Protected Routine' });
+      await aliceAdapter.setRoutineStatus(USER_ALICE, { routineId: aliceRoutine.id, date: yesterdayDt, status: 'completed' });
+
+      // Cross-user delete attempt by Bob must return false and leave Alice's routine active
+      const bobAttempt = await bobAdapter.deleteRoutine(USER_BOB, aliceRoutine.id);
+      assert.strictEqual(bobAttempt, false);
+      const storedRow = db.tables.smart_routines.find(r => r.id === aliceRoutine.id);
+      assert.strictEqual(storedRow.deleted_at || null, null);
+      assert.strictEqual((await aliceAdapter.getCompletions(USER_ALICE, yesterdayDt)).length, 1);
+
+      // Occurrence deletion keeps master routine active (deleted_at stays null)
+      const tomorrowDt = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+      const occRes = await aliceAdapter.deleteRoutine(USER_ALICE, aliceRoutine.id, { scope: 'occurrence', date: tomorrowDt });
+      assert.strictEqual(occRes.success, true);
+      assert.strictEqual(db.tables.smart_routines.find(r => r.id === aliceRoutine.id).deleted_at || null, null);
+
+      // Soft-delete update failure must throw and NEVER fall back to physical delete
+      let physicalDeleteAttempted = false;
+      const failingClient = db.createClient(USER_ALICE);
+      const origFrom = failingClient.from.bind(failingClient);
+      failingClient.from = (table) => {
+        const qb = origFrom(table);
+        const origDelete = qb.delete.bind(qb);
+        qb.delete = () => {
+          if (table === 'smart_routines') physicalDeleteAttempted = true;
+          return origDelete();
+        };
+        qb.update = () => ({
+          eq() { return this; },
+          is() { return this; },
+          select: async () => ({ data: null, error: { code: '42703', message: 'column "deleted_at" does not exist' } })
+        });
+        return qb;
+      };
+
+      const failingAdapter = new SupabaseSmartListAdapter(failingClient);
+      await assert.rejects(
+        () => failingAdapter.deleteRoutine(USER_ALICE, aliceRoutine.id),
+        err => /deleted_at/i.test(err.message)
+      );
+      assert.strictEqual(physicalDeleteAttempted, false, 'Failed soft-delete must NEVER fall back to physical deletion');
+      assert.ok(db.tables.smart_routines.find(r => r.id === aliceRoutine.id), 'Routine must still exist after failed soft-delete');
     });
   });
 });

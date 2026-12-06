@@ -220,10 +220,13 @@ describe('Taskly Android Notification Sound & UI/UX Optimization Suite', () => {
   describe('4. Notification Type Verification (All Types Deliver Sound & Channel)', () => {
     let scheduledRecords;
     let originalPlugin;
+    let originalTheme;
 
     beforeEach(() => {
       scheduledRecords = [];
       originalPlugin = app.TasklyNotifications.getPlugin;
+      originalTheme = app.state.theme;
+      app.state.theme = 'pet';
       app.TasklyNotifications.getPlugin = () => ({
         schedule: async (opts) => {
           scheduledRecords.push(...opts.notifications);
@@ -234,6 +237,7 @@ describe('Taskly Android Notification Sound & UI/UX Optimization Suite', () => {
     });
 
     afterEach(() => {
+      app.state.theme = originalTheme;
       app.TasklyNotifications.getPlugin = originalPlugin;
     });
 

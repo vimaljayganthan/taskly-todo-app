@@ -566,13 +566,15 @@ CREATE INDEX IF NOT EXISTS idx_smart_reports_user_streak
 -- Target only unmigrated reports where:
 --   - total_routines > 0
 --   - cancelled_count = 0 (prevents overwriting legitimate Build 11 reports where all routines were cancelled)
+--   - postponed_count = 0 (prevents overwriting Build 11+ reports where all routines were postponed)
 --   - eligible_count = 0 (ensures idempotency on repeated execution)
 UPDATE public.smart_routine_reports
 SET eligible_count = total_routines,
     is_streak_qualified = (total_routines > 0 AND completed_count > 0 AND completion_rate >= 80)
 WHERE eligible_count = 0
   AND total_routines > 0
-  AND cancelled_count = 0;
+  AND cancelled_count = 0
+  AND postponed_count = 0;
 
 
 -- ------------------------------------------------------------------------------

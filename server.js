@@ -1,17 +1,9 @@
 const fs = require('fs');
 const path = require('path');
+const { bootstrapEnvironment, isStagingMode } = require('./services/envConfig');
 
-// Safely load local .env before configuration is initialized
-const envPath = path.join(__dirname, '.env');
-if (fs.existsSync(envPath)) {
-  try {
-    if (typeof process.loadEnvFile === 'function') {
-      process.loadEnvFile(envPath);
-    } else {
-      require('dotenv').config({ path: envPath });
-    }
-  } catch (_) {}
-}
+// Bootstrap environment strictly (staging mode loads .env.staging only and fails closed)
+bootstrapEnvironment({ rootDir: __dirname });
 
 const express = require('express');
 const crypto = require('crypto');
@@ -463,11 +455,24 @@ app.get('/api/todos', async (req, res, next) => {
   }
 });
 
+// GET /api/todos/tombstones - Retrieve server-side deletion tombstones scoped to authenticated user
+app.get('/api/todos/tombstones', async (req, res, next) => {
+  try {
+    const storage = getScopedStorage(req);
+    const tombstones = typeof storage.getTombstones === 'function'
+      ? await storage.getTombstones(req.user.id)
+      : [];
+    res.json({ tombstones });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // POST /api/todos - Add a new todo scoped to authenticated user
 app.post('/api/todos', async (req, res, next) => {
   try {
     const body = (req.body && typeof req.body === 'object') ? req.body : {};
-    const { title, dueDate, description, priority, category, time, reminder } = body;
+    const { id: clientId, title, dueDate, description, priority, category, time, reminder, completed, completedAt } = body;
     if (!title || typeof title !== 'string' || !title.trim()) {
       return res.status(400).json({ error: 'Title is required' });
     }
@@ -501,8 +506,17 @@ app.post('/api/todos', async (req, res, next) => {
       }
     }
 
+    const validClientId = (typeof clientId === 'string' && /^[A-Za-z0-9_-]{8,80}$/.test(clientId.trim()))
+      ? clientId.trim()
+      : crypto.randomUUID();
+    const nowIso = new Date().toISOString();
+    const isCompleted = Boolean(completed);
+    const resolvedCompletedAt = isCompleted
+      ? (typeof completedAt === 'string' && completedAt.trim() ? completedAt.trim() : nowIso)
+      : null;
+
     const newTodo = {
-      id: crypto.randomUUID(),
+      id: validClientId,
       userId: req.user.id,
       user_id: req.user.id,
       title: trimmedTitle,
@@ -512,15 +526,26 @@ app.post('/api/todos', async (req, res, next) => {
       priority: parsedPriority,
       category: parsedCategory,
       reminder: Boolean(reminder),
-      completed: false,
-      createdAt: new Date().toISOString()
+      completed: isCompleted,
+      createdAt: nowIso,
+      completedAt: resolvedCompletedAt
     };
 
     const storage = getScopedStorage(req);
-    await storage.createTask(newTodo, req.user.id);
+    const createdTodo = await storage.createTask(newTodo, req.user.id);
 
-    res.status(201).json(newTodo);
+    res.status(201).json(createdTodo || newTodo);
   } catch (err) {
+    if (err && err.statusCode === 410) {
+      return res.status(410).json({
+        error: err.message || 'Task was deleted and cannot be recreated with the same ID',
+        code: err.code || 'TODO_DELETED',
+        deleted: true
+      });
+    }
+    if (err && (err.statusCode === 409 || err.statusCode === 403 || err.statusCode === 400)) {
+      return res.status(err.statusCode).json({ error: err.message });
+    }
     next(err);
   }
 });
@@ -530,15 +555,22 @@ app.patch('/api/todos/:id', async (req, res, next) => {
   try {
     const { id } = req.params;
     const body = (req.body && typeof req.body === 'object') ? req.body : {};
-    const { completed, title, dueDate, description, priority, category, time, reminder } = body;
+    const { completed, completedAt, title, dueDate, description, priority, category, time, reminder, inProgress } = body;
     const storage = getScopedStorage(req);
 
+    const nowIso = new Date().toISOString();
     const updateFields = {
-      updatedAt: new Date().toISOString()
+      updatedAt: nowIso
     };
 
     if (typeof completed === 'boolean') {
       updateFields.completed = completed;
+      updateFields.completedAt = completed
+        ? (typeof completedAt === 'string' && completedAt.trim() ? completedAt.trim() : nowIso)
+        : null;
+    }
+    if (typeof inProgress === 'boolean') {
+      updateFields.inProgress = inProgress;
     }
 
     if (typeof title === 'string') {
@@ -593,6 +625,16 @@ app.patch('/api/todos/:id', async (req, res, next) => {
 
     const updated = await storage.updateTask(id, updateFields, req.user.id);
     if (!updated) {
+      const tombstoned = typeof storage.isTombstoned === 'function'
+        ? await storage.isTombstoned(id, req.user.id)
+        : false;
+      if (tombstoned) {
+        return res.status(410).json({
+          error: 'Task was permanently deleted',
+          code: 'TODO_DELETED',
+          deleted: true
+        });
+      }
       return res.status(404).json({ error: 'Task not found' });
     }
 
@@ -1449,7 +1491,9 @@ async function startServer() {
     console.log(`To-Do server is running on http://localhost:${PORT}`);
     const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
     const isProduction = process.env.NODE_ENV === 'production' || isVercel;
-    if (isProduction && process.env.ENABLE_LOCAL_SCHEDULER !== 'true') {
+    if (isStagingMode() || process.env.ENABLE_LOCAL_SCHEDULER === 'false') {
+      console.log('[Scheduler] In-memory scheduler explicitly disabled in staging mode.');
+    } else if (isProduction && process.env.ENABLE_LOCAL_SCHEDULER !== 'true') {
       console.log('[Scheduler] In-memory scheduler disabled in production/Vercel. Daily routine reports are managed via Vercel Cron at /api/cron/daily-reports.');
     } else {
       DailyReportScheduler.start();

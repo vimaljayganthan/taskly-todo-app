@@ -179,10 +179,13 @@ describe('Taskly Dark Mode Contrast & Cat Meow Notification Sound Suite', () => 
   describe('3. Notification Scheduling & Isolation Integrity', () => {
     let scheduledRecords;
     let originalPlugin;
+    let originalTheme;
 
     beforeEach(() => {
       scheduledRecords = [];
       originalPlugin = app.TasklyNotifications.getPlugin;
+      originalTheme = app.state.theme;
+      app.state.theme = 'pet';
       app.TasklyNotifications.getPlugin = () => ({
         schedule: async (opts) => { scheduledRecords.push(...opts.notifications); },
         cancel: async () => {}
@@ -191,6 +194,7 @@ describe('Taskly Dark Mode Contrast & Cat Meow Notification Sound Suite', () => 
     });
 
     afterEach(() => {
+      app.state.theme = originalTheme;
       app.TasklyNotifications.getPlugin = originalPlugin;
     });
 
