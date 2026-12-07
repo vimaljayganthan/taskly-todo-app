@@ -236,6 +236,10 @@ public final class ApkUpdaterValidator {
                 );
             } catch (UpdaterException ex) {
                 lastError = ex;
+                if (cancellationCheck != null && cancellationCheck.isCancelled()) {
+                    safeDelete(targetApkFile);
+                    return new DownloadResult(targetApkFile, urlString, 0, null, 0, 0, null, 0, attempt, true);
+                }
                 if (!ex.retryable || attempt >= attempts) {
                     throw ex;
                 }

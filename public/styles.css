@@ -961,6 +961,7 @@ body.keyboard-open #main-flow {
 }
 
 .custom-checkbox {
+  position: relative;
   width: 22px;
   height: 22px;
   border-radius: 8px;
@@ -976,6 +977,19 @@ body.keyboard-open #main-flow {
   font-weight: 800;
   margin-top: 2px;
   color: transparent;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.custom-checkbox::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 .custom-checkbox:hover {
@@ -1867,6 +1881,7 @@ body.keyboard-open #main-flow {
 }
 
 .timeline-status-btn {
+  position: relative;
   width: 26px;
   height: 26px;
   border-radius: 50%;
@@ -1879,6 +1894,19 @@ body.keyboard-open #main-flow {
   flex-shrink: 0;
   transition: all var(--transition-fast);
   color: #FFFFFF;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+.timeline-status-btn::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 .timeline-status-btn.checked {
@@ -4928,6 +4956,7 @@ body.onboarding-active .desktop-header,
   color: var(--text-primary);
   outline: none;
   flex: 1;
+  min-width: 0;
   -webkit-appearance: none;
   box-shadow: none;
   color-scheme: light;
@@ -5372,8 +5401,10 @@ body.onboarding-active .desktop-header,
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   flex-shrink: 0;
+  position: relative;
+  z-index: 3;
 }
 
 .tl-percent {
@@ -5383,8 +5414,9 @@ body.onboarding-active .desktop-header,
 }
 
 .tl-check-round {
-  width: 22px;
-  height: 22px;
+  position: relative;
+  width: 26px;
+  height: 26px;
   border-radius: var(--radius-full);
   border: 2px solid var(--border);
   display: flex;
@@ -5392,15 +5424,37 @@ body.onboarding-active .desktop-header,
   justify-content: center;
   cursor: pointer;
   color: #FFFFFF;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 800;
   background: var(--surface);
   transition: all 0.2s;
   padding: 0;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  z-index: 2;
+}
+
+.tl-check-round::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 44px;
+  height: 44px;
+  transform: translate(-50%, -50%);
 }
 
 .tl-check-round.checked {
-  background: var(--mint);
-  border-color: var(--mint);
+  background: #10B981;
+  border-color: #10B981;
+  color: #FFFFFF;
+}
+
+.tl-status-col .btn-task-edit {
+  position: relative;
+  z-index: 2;
+  margin-top: 4px;
 }
 
 /* Home Header Mascot */
@@ -5937,7 +5991,7 @@ body.onboarding-active .desktop-header,
 
 .btn-notif-cream {
   background-color: #FFF4EC;
-  color: var(--text-primary, #2B180E);
+  color: #2B180E;
   border: 1px solid #F5DAC9;
   border-radius: 9999px;
   min-height: 38px;
@@ -6447,6 +6501,7 @@ html {
 
   /* Natural single-column ordering on mobile */
   #home-stats-card { order: 1; }
+  #home-quick-capture,
   #home-quickcapture-card { order: 2; }
   #card-pinned-quick-share { order: 3; }
   #home-tasks-section { order: 4; }
@@ -6510,6 +6565,7 @@ html {
   }
 
   #home-stats-card { grid-column: 1; order: 1; }
+  #home-quick-capture,
   #home-quickcapture-card { grid-column: 1; order: 2; }
   #home-tasks-section { grid-column: 2; order: 3; }
   #card-pinned-quick-share { grid-column: 3; order: 4; }
@@ -6534,6 +6590,7 @@ html {
   }
 
   #home-stats-card { grid-column: 1; }
+  #home-quick-capture,
   #home-quickcapture-card { grid-column: 1; }
   .desktop-only-widget { grid-column: 1; }
   #home-tasks-section { grid-column: 2 / span 2; }
@@ -12780,25 +12837,29 @@ html {
   transform: scale(0.96);
 }
 
-.status-pill-completed {
+.status-pill-completed,
+.btn-routine-status-pill.status-completed {
   background: #DCFCE7 !important;
   color: #15803D !important;
   border-color: #86EFAC !important;
 }
 
-.status-pill-pending {
+.status-pill-pending,
+.btn-routine-status-pill.status-pending {
   background: #F8FAFC !important;
   color: #475569 !important;
   border-color: #CBD5E1 !important;
 }
 
-.status-pill-postponed {
+.status-pill-postponed,
+.btn-routine-status-pill.status-postponed {
   background: #FEF3C7 !important;
   color: #B45309 !important;
   border-color: #FCD34D !important;
 }
 
-.status-pill-cancelled {
+.status-pill-cancelled,
+.btn-routine-status-pill.status-cancelled {
   background: #F1F5F9 !important;
   color: #64748B !important;
   border-color: #E2E8F0 !important;
@@ -13050,19 +13111,22 @@ html {
   border-color: #334155 !important;
 }
 
-[data-theme="dark"] .status-pill-completed {
+[data-theme="dark"] .status-pill-completed,
+[data-theme="dark"] .btn-routine-status-pill.status-completed {
   background: #064E3B !important;
   color: #6EE7B7 !important;
   border-color: #059669 !important;
 }
 
-[data-theme="dark"] .status-pill-postponed {
+[data-theme="dark"] .status-pill-postponed,
+[data-theme="dark"] .btn-routine-status-pill.status-postponed {
   background: #451A03 !important;
   color: #FCD34D !important;
   border-color: #B45309 !important;
 }
 
-[data-theme="dark"] .status-pill-cancelled {
+[data-theme="dark"] .status-pill-cancelled,
+[data-theme="dark"] .btn-routine-status-pill.status-cancelled {
   background: #1E293B !important;
   color: #94A3B8 !important;
   border-color: #334155 !important;
@@ -13406,6 +13470,30 @@ html {
   margin-top: 1px;
 }
 
+#section-habit-analytics .progress-routine-breakdown-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 8px;
+  margin-top: 12px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+#section-habit-analytics .progress-routine-breakdown-row .breakdown-chip {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+@media (min-width: 768px) {
+  #section-habit-analytics .progress-routine-breakdown-row {
+    gap: 10px;
+  }
+}
+
 /* Monthly Weeks Breakdown */
 .monthly-weeks-list {
   display: flex;
@@ -13618,6 +13706,18 @@ html {
 
 [data-theme="dark"] .habit-cons-lbl {
   color: #E2E8F0 !important;
+}
+
+[data-theme="dark"] #section-habit-analytics .progress-routine-breakdown-row .chip-completed {
+  background: #064E3B !important;
+  color: #A7F3D0 !important;
+  border-color: #047857 !important;
+}
+
+[data-theme="dark"] #section-habit-analytics .progress-routine-breakdown-row .chip-pending {
+  background: #0C4A6E !important;
+  color: #BAE6FD !important;
+  border-color: #0284C7 !important;
 }
 
 [data-theme="dark"] .monthly-week-lbl {
@@ -13886,15 +13986,18 @@ html {
   border-color: #CBD5E1;
 }
 
-.next-day-card-left {
+.next-day-card-left,
+.next-day-routine-left {
   display: flex;
   align-items: center;
   gap: 8px;
   flex: 1 1 160px;
   min-width: 0;
+  flex-wrap: wrap;
 }
 
-.next-day-status-pill {
+.next-day-status-pill,
+.routine-tomorrow-status {
   font-size: 0.72rem;
   font-weight: 700;
   padding: 3px 8px;
@@ -13903,19 +14006,22 @@ html {
   flex-shrink: 0;
 }
 
-.next-day-status-pill.pending {
+.next-day-status-pill.pending,
+.routine-tomorrow-status.status-pending {
   background: #F1F5F9;
   color: #475569;
   border: 1px solid #CBD5E1;
 }
 
-.next-day-status-pill.completed {
+.next-day-status-pill.completed,
+.routine-tomorrow-status.status-completed {
   background: rgba(16, 185, 129, 0.12);
   color: #059669;
   border: 1px solid rgba(16, 185, 129, 0.3);
 }
 
-.next-day-info {
+.next-day-info,
+.next-day-meta {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -13923,7 +14029,15 @@ html {
   flex: 1;
 }
 
-.next-day-routine-name {
+.next-day-meta {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.next-day-routine-name,
+.next-day-title {
   margin: 0;
   font-size: 0.875rem;
   font-weight: 600;
@@ -13948,13 +14062,15 @@ html {
   border-radius: 4px;
 }
 
-.routine-origin-badge.carried-forward {
+.routine-origin-badge.carried-forward,
+.routine-origin-badge.badge-carried {
   background: rgba(245, 158, 11, 0.12);
   color: #D97706;
   border: 1px solid rgba(245, 158, 11, 0.25);
 }
 
-.routine-origin-badge.scheduled {
+.routine-origin-badge.scheduled,
+.routine-origin-badge.badge-scheduled {
   background: rgba(59, 130, 246, 0.08);
   color: #3B82F6;
   border: 1px solid rgba(59, 130, 246, 0.2);
@@ -15974,6 +16090,32 @@ html.taskly-launch-gate-active #taskly-launch-animation:not(.active) .taskly-lau
   color: #B6C2CF !important;
 }
 
+[data-theme="dark"] #tab-calendar .timeline-status-btn,
+[data-theme="dark"] .timeline-card .tl-check-round {
+  border-color: #60A5FA !important;
+  background: #0F172A !important;
+  color: transparent !important;
+}
+
+[data-theme="dark"] #tab-calendar .timeline-status-btn.checked,
+[data-theme="dark"] .timeline-card .tl-check-round.checked {
+  background: #10B981 !important;
+  border-color: #10B981 !important;
+  color: #FFFFFF !important;
+}
+
+[data-theme="dark"] .cal-timeline-item.completed .timeline-title {
+  color: #94A3B8 !important;
+}
+
+[data-theme="dark"] .cal-timeline-item.completed .timeline-sub {
+  color: #94A3B8 !important;
+}
+
+[data-theme="dark"] .cal-timeline-item.completed .tl-percent {
+  color: #34D399 !important;
+}
+
 [data-theme="dark"] .paper-report-sheet,
 [data-theme="dark"] .paper-summary-body,
 [data-theme="dark"] .paper-section-card,
@@ -16703,4 +16845,93 @@ html.taskly-launch-gate-active #taskly-launch-animation:not(.active) .taskly-lau
 
 [data-theme="pastel"] .btn-inapp-update-open {
   background: #7C3AED !important;
+}
+
+/* Stability & Contrast Hardening Overrides */
+[data-theme="dark"] .heatmap-label {
+  color: #E2E8F0 !important;
+}
+
+[data-theme="dark"] .btn-notif-cream {
+  background-color: #253241 !important;
+  color: #F1F5F9 !important;
+  border-color: #3B4B5C !important;
+}
+
+[data-theme="dark"] .btn-notif-cream:hover {
+  background-color: #334155 !important;
+  border-color: #475569 !important;
+}
+
+[data-theme="dark"] .qc-input-row,
+[data-theme="dark"] .qc-input-field {
+  color-scheme: dark !important;
+}
+
+[data-theme="dark"] .next-day-title {
+  color: #F8FAFC !important;
+}
+
+[data-theme="dark"] .routine-tomorrow-status.status-pending {
+  background: #1E293B !important;
+  color: #CBD5E1 !important;
+  border-color: #334155 !important;
+}
+
+[data-theme="dark"] .routine-tomorrow-status.status-completed {
+  background: #064E3B !important;
+  color: #6EE7B7 !important;
+  border-color: #059669 !important;
+}
+
+[data-theme="dark"] .routine-origin-badge.badge-carried {
+  background: #451A03 !important;
+  color: #FCD34D !important;
+  border-color: #B45309 !important;
+}
+
+[data-theme="dark"] .routine-origin-badge.badge-scheduled {
+  background: #0C4A6E !important;
+  color: #7DD3FC !important;
+  border-color: #0284C7 !important;
+}
+
+[data-theme="dark"] .auth-error-msg {
+  background: rgba(127, 29, 29, 0.35) !important;
+  border-color: #F87171 !important;
+  color: #FECACA !important;
+}
+
+[data-theme="dark"] .auth-success-msg {
+  background: rgba(6, 78, 59, 0.35) !important;
+  border-color: #34D399 !important;
+  color: #A7F3D0 !important;
+}
+
+/* Mobile Profile bottom clearance so floating support button does not overlap final action buttons */
+@media (max-width: 767px) {
+  #tab-profile.tab-view {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* Narrow-viewport wrapping & overflow protection */
+.task-item,
+.tl-text-box,
+#section-quick-notes .section-title-wrap {
+  min-width: 0;
+}
+
+.tl-text-box {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.btn-task-delete,
+.btn-task-edit {
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }

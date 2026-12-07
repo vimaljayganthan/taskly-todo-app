@@ -682,4 +682,52 @@ describe('Taskly Build 27 — Progress Section, Three-Dot Task Recovery & Lifecy
     assert.strictEqual(h.getEl('summary-metric-cancelled').textContent, '1');
     assert.strictEqual(h.getEl('summary-metric-rate').textContent, '33%');
   });
+
+  test('Phase 10: Progress Habit Streaks & Routine Consistency keeps only Done and Pending chips while preserving all other stats and internal 4-state logic', async () => {
+    const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+    const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'public', 'styles.css'), 'utf8');
+
+    const rowMatch = indexHtml.match(/<div class="smart-breakdown-row progress-routine-breakdown-row" id="progress-routine-breakdown-row">([\s\S]*?)<\/div>/);
+    assert.ok(rowMatch, '#progress-routine-breakdown-row must exist in Progress Habit card');
+    assert.ok(rowMatch[1].includes('id="progress-routine-chip-completed"'));
+    assert.ok(rowMatch[1].includes('id="progress-routine-chip-pending"'));
+    assert.ok(!rowMatch[1].includes('progress-routine-chip-postponed'));
+    assert.ok(!rowMatch[1].includes('progress-routine-chip-cancelled'));
+    assert.ok(!rowMatch[1].includes('Postponed'));
+    assert.ok(!rowMatch[1].includes('Cancelled'));
+
+    assert.match(stylesCss, /#section-habit-analytics \.progress-routine-breakdown-row\s*\{[^}]*display:\s*flex/);
+    assert.ok(stylesCss.includes('[data-theme="dark"] #section-habit-analytics .progress-routine-breakdown-row .chip-completed'));
+    assert.ok(stylesCss.includes('[data-theme="dark"] #section-habit-analytics .progress-routine-breakdown-row .chip-pending'));
+
+    const sm = app.SmartListsManager;
+    const today = sm.getTodayYmd();
+    sm.state.routines = [
+      { id: 'pr-1', title: 'Done Routine' },
+      { id: 'pr-2', title: 'Pending Routine' },
+      { id: 'pr-3', title: 'Postponed Routine' },
+      { id: 'pr-4', title: 'Cancelled Routine' }
+    ];
+    sm.state.completions = {
+      [`pr-1_${today}`]: { status: 'completed', completed: true },
+      [`pr-2_${today}`]: { status: 'pending', completed: false },
+      [`pr-3_${today}`]: { status: 'postponed', completed: false, postponedToDate: sm.getNextDayYmd(today) },
+      [`pr-4_${today}`]: { status: 'cancelled', completed: false, cancellationReason: 'Sick' }
+    };
+    sm.computeLocalStreaksAndStats(today);
+
+    app.state.todos = [
+      { id: 'pt-1', title: 'Task A', completed: true, dueDate: today, completedAt: new Date().toISOString(), createdAt: new Date().toISOString() },
+      { id: 'pt-2', title: 'Task B', completed: false, dueDate: today, createdAt: new Date().toISOString() }
+    ];
+    app.renderAnalytics();
+
+    assert.strictEqual(h.getEl('progress-routine-chip-completed').textContent, '✓ 1 Done');
+    assert.strictEqual(h.getEl('progress-routine-chip-pending').textContent, '○ 1 Pending');
+    assert.strictEqual(h.getEl('progress-habit-daily-rate').textContent, '33%'); // 1 completed out of 3 eligible (cancelled excluded)
+    assert.strictEqual(sm.state.dailyStats.postponedCount, 1);
+    assert.strictEqual(sm.state.dailyStats.cancelledCount, 1);
+    assert.strictEqual(String(h.getEl('overview-completed-val').textContent), '1');
+    assert.strictEqual(String(h.getEl('overview-pending-val').textContent), '1');
+  });
 });

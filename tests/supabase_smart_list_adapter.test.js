@@ -30,6 +30,7 @@ const {
   resetSmartListStore
 } = SmartListStore;
 const DailyReportScheduler = require('../services/dailyReportScheduler');
+const { toYmdString, addDays } = require('../services/habitStreakService');
 const { setStorage, resetStorage } = require('../storage/taskStore');
 
 const VALID_DB_STATUSES = new Set(['completed', 'pending', 'postponed', 'cancelled']);
@@ -393,7 +394,7 @@ describe('Phase 1 & 2 — SupabaseSmartListAdapter Complete Regression Suite', (
     });
 
     test('Tomorrow-only assignment and occurrence title override with applyToFuture preserve today title', async () => {
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const todayStr = toYmdString(new Date());
       const tomorrowStr = '2099-05-02';
 
       const assigned = await aliceAdapter.assignRoutineToDate(USER_ALICE, {
@@ -1324,9 +1325,9 @@ describe('Phase 1 & 2 — SupabaseSmartListAdapter Complete Regression Suite', (
   // ==========================================================================
   describe('9. Soft Deletion (deleted_at) & Historical Preservation Parity', () => {
     test('deleteRoutine sets deleted_at without physical deletion, preserves historical completions, and cleans future completions', async () => {
-      const today = new Date().toISOString().slice(0, 10);
-      const yesterdayDt = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-      const tomorrowDt = new Date(Date.now() + 86400000).toISOString().slice(0, 10);
+      const today = toYmdString(new Date());
+      const yesterdayDt = addDays(today, -1);
+      const tomorrowDt = addDays(today, 1);
 
       const trackedOps = [];
       const baseClient = db.createClient(USER_ALICE);

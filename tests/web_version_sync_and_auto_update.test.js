@@ -282,7 +282,8 @@ describe('Taskly — Web Version Synchronization & Automatic Website Updates Sui
       await TasklyUpdateManager.detectInstalledVersion();
       TasklyUpdateManager.renderUI();
       assert.strictEqual(getMockElement('label-installed-version').textContent, 'Preview Build');
-      assert.strictEqual(getMockElement('val-installed-version').textContent, 'v2.2.0 (Build 14)');
+      assert.strictEqual(getMockElement('val-installed-version').textContent, 'v2.12.0-preview (Build 28)');
+      assert.strictEqual(getMockElement('val-latest-version').textContent, 'v2.12.0 (Build 28)');
       assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null);
 
       // 2. Untrusted custom domain

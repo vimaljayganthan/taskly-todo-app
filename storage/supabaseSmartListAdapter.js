@@ -2094,9 +2094,15 @@ class SupabaseSmartListAdapter {
         if (shouldGenerate) {
           const applicableRoutines = userRoutines.filter(r => {
             const comp = compByDateRoutine.get(`${cursor}|${r.id}`);
-            const hasActivity = comp && (comp.completed || comp.status);
-            if (!hasActivity) {
-              const createdYmd = (r.createdAt || '').slice(0, 10);
+            if (comp && (
+              comp.status === 'removed' ||
+              (comp.status === 'cancelled' && ['created_for_future', 'tomorrow_only', 'removed_from_tomorrow', 'removed_from_today', 'removed_from_occurrence'].includes(String(comp.cancellationReason || '').trim().toLowerCase()))
+            )) {
+              return false;
+            }
+            const hasActivity = comp && (comp.completed || (comp.status && comp.status !== 'pending'));
+            if (!hasActivity && r.createdAt) {
+              const createdYmd = getLocalYmdInTimezone(new Date(r.createdAt), tz);
               if (createdYmd && createdYmd > cursor) return false;
             }
             if (r.startDate && r.startDate > cursor) return false;

@@ -1,13 +1,33 @@
 {
-  "previewVersion": "2.2.0",
-  "latestVersion": "2.2.0",
-  "versionCode": 140,
-  "displayBuild": "14",
-  "buildLabel": "Build 14",
+  "previewVersion": "2.12.0-preview",
+  "latestVersion": "2.12.0",
+  "versionCode": 280,
+  "displayBuild": "28",
+  "buildLabel": "Build 28",
+  "webVersion": "2.12.0",
+  "webVersionCode": 280,
+  "webDisplayBuild": "28",
   "releaseStage": "preview",
-  "title": "Taskly v2.2.0 (Build 14) – Productivity & Habit Tracking",
-  "releaseNotes": "# Taskly v2.2.0 (Build 14) — Productivity & Habit Tracking\n\nTaskly v2.2.0 introduces Routines & Smart Lists management, Habit tracking with dynamic streaks, and multi-theme support.",
-  "releaseDate": "2026-11-10",
+  "title": "Taskly v2.12.0 — Permanent Task Removal & Smart Lists Summary Polish (Preview)",
+  "releaseNotes": "Preview web deployment synced with Taskly v2.12.0 (Build 28). Preview builds do not distribute native APK installers.",
+  "features": [
+    "Progress backup and history cards now offer both Restore and a red Remove action in the three-dot menu.",
+    "Permanent Remove confirmation modal lets users safely cancel or permanently delete only the selected task without affecting other backups."
+  ],
+  "improvements": [
+    "Smart Lists Daily Summary now displays all six metric cards in balanced rows across mobile and desktop viewports.",
+    "Improved text wrapping, button spacing, postponed and cancelled counts, and dark-theme paper report readability in Smart Lists Summary."
+  ],
+  "fixes": [
+    "Fixed permanent deletion across active tasks, local caches, integrity-verified backup snapshots, offline delete queues, and Supabase tombstones so deleted tasks never resurrect after restart or reconnect.",
+    "Fixed Smart Lists Summary alignment, overflow clipping, button overlap, dark-theme white-on-white text contrast, and open summary sync refresh."
+  ],
+  "highlights": [
+    "Permanent task Remove action in Progress → Todo Backup & History with offline and cloud tombstone safeguards.",
+    "Clean balanced Smart Lists Page Summary across light and dark themes on mobile and desktop.",
+    "All Build 27 Progress recovery, backup integrity, Calendar week strip, and Android updater features preserved."
+  ],
+  "releaseDate": "2026-12-07",
   "minimumSupportedVersion": "1.0.0",
   "fileSize": null,
   "fileSizeBytes": null,
@@ -17,15 +37,815 @@
   "mandatoryUpdate": false,
   "history": [
     {
+      "version": "2.12.0-preview",
+      "versionName": "2.12.0-preview",
+      "versionCode": 280,
+      "displayBuild": "28",
+      "buildLabel": "Build 28",
+      "releaseStage": "preview",
+      "title": "Taskly v2.12.0 — Permanent Task Removal & Smart Lists Summary Polish (Preview)",
+      "releaseNotes": "Preview web deployment synced with Taskly v2.12.0 (Build 28). Preview builds do not distribute native APK installers.",
+      "features": [
+        "Progress backup and history cards now offer both Restore and a red Remove action in the three-dot menu.",
+        "Permanent Remove confirmation modal lets users safely cancel or permanently delete only the selected task without affecting other backups."
+      ],
+      "improvements": [
+        "Smart Lists Daily Summary now displays all six metric cards in balanced rows across mobile and desktop viewports.",
+        "Improved text wrapping, button spacing, postponed and cancelled counts, and dark-theme paper report readability in Smart Lists Summary."
+      ],
+      "fixes": [
+        "Fixed permanent deletion across active tasks, local caches, integrity-verified backup snapshots, offline delete queues, and Supabase tombstones so deleted tasks never resurrect after restart or reconnect.",
+        "Fixed Smart Lists Summary alignment, overflow clipping, button overlap, dark-theme white-on-white text contrast, and open summary sync refresh."
+      ],
+      "highlights": [
+        "Permanent task Remove action in Progress → Todo Backup & History with offline and cloud tombstone safeguards.",
+        "Clean balanced Smart Lists Page Summary across light and dark themes on mobile and desktop.",
+        "All Build 27 Progress recovery, backup integrity, Calendar week strip, and Android updater features preserved."
+      ],
+      "releaseDate": "2026-12-07",
+      "apkDownloadUrl": null,
+      "sha256": null,
+      "fileSize": null,
+      "fileSizeBytes": null
+    },
+    {
+      "version": "2.12.0",
+      "versionName": "2.12.0",
+      "versionCode": 280,
+      "releaseDate": "2026-12-07",
+      "displayBuild": "28",
+      "buildLabel": "Build 28",
+      "title": "Taskly v2.12.0 — Permanent Task Removal & Smart Lists Summary Polish",
+      "releaseNotes": "Adds a destructive Remove action to Progress backup cards with permanent cross-device deletion safeguards, plus balanced six-card layout, wrapping, dark-theme contrast, and live sync fixes for Smart Lists Summary while preserving all Build 27 features.",
+      "summary": "Adds a destructive Remove action to Progress backup cards with permanent cross-device deletion safeguards, plus balanced six-card layout, wrapping, dark-theme contrast, and live sync fixes for Smart Lists Summary while preserving all Build 27 features.",
+      "features": [
+        "Progress backup and history cards now offer both Restore and a red Remove action in the three-dot menu.",
+        "Permanent Remove confirmation modal lets users safely cancel or permanently delete only the selected task without affecting other backups."
+      ],
+      "improvements": [
+        "Smart Lists Daily Summary now displays all six metric cards in balanced rows across mobile and desktop viewports.",
+        "Improved text wrapping, button spacing, postponed and cancelled counts, and dark-theme paper report readability in Smart Lists Summary."
+      ],
+      "performance": [
+        "Maintained instant local-first Smart List summary and history rendering with automatic background cloud refresh."
+      ],
+      "fixes": [
+        "Fixed permanent deletion across active tasks, local caches, integrity-verified backup snapshots, offline delete queues, and Supabase tombstones so deleted tasks never resurrect after restart or reconnect.",
+        "Fixed Smart Lists Summary alignment, overflow clipping, button overlap, dark-theme white-on-white text contrast, and open summary sync refresh."
+      ],
+      "security": [
+        "Preserved deletion tombstones and duplicate-request locks to isolate deleted records from stale synchronization or backup restoration."
+      ],
+      "highlights": [
+        "Permanent task Remove action in Progress → Todo Backup & History with offline and cloud tombstone safeguards.",
+        "Clean balanced Smart Lists Page Summary across light and dark themes on mobile and desktop.",
+        "All Build 27 Progress recovery, backup integrity, Calendar week strip, and Android updater features preserved."
+      ],
+      "apkFileName": "taskly-v2.12.0.apk",
+      "fileSize": "18.4 MB",
+      "fileSizeBytes": 19286201,
+      "sha256": "0bb0343f75315e9fd9028de4bdb5e75eef6d5a0038150ecaf315391b409596d9",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.0-b28/taskly-v2.12.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "34",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.12.0.apk",
+        "fileSize": "18.4 MB",
+        "fileSizeBytes": 19286201,
+        "sha256": "0bb0343f75315e9fd9028de4bdb5e75eef6d5a0038150ecaf315391b409596d9",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36",
+        "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+        "contentBundleSha256": "be8665ce2489bbe78f729264b5a6d56a64196a4f6b2dadfc7e632961b2dc3ffb"
+      },
+      "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+      "contentBundleSha256": "be8665ce2489bbe78f729264b5a6d56a64196a4f6b2dadfc7e632961b2dc3ffb"
+    },
+    {
+      "version": "2.11.0",
+      "versionName": "2.11.0",
+      "versionCode": 270,
+      "releaseDate": "2026-12-07",
+      "displayBuild": "27",
+      "buildLabel": "Build 27",
+      "title": "Taskly v2.11.0 — Progress Recovery, Instant Smart List History & Updater Hardening",
+      "releaseNotes": "Introduces safe Progress task recovery to Home, instant local-first Smart List View History loading, automatic Todo Backup integrity protection, a 7-day calendar week strip default view, and hardened Android in-app updates.",
+      "summary": "Introduces safe Progress task recovery to Home, instant local-first Smart List View History loading, automatic Todo Backup integrity protection, a 7-day calendar week strip default view, and hardened Android in-app updates.",
+      "features": [
+        "Progress task recovery lets you restore completed tasks back to Home via the three-dot Restore menu without creating duplicates.",
+        "Default 7-day horizontal calendar week strip centered around the selected date with one-tap Month View toggle.",
+        "In-app Android update banner and manual check workflow with live download progress and retry controls."
+      ],
+      "improvements": [
+        "Simplified the Progress screen by removing redundant manual backup buttons while keeping automatic backups and data intact.",
+        "Added cryptographic checksum verification and safe 10-entry Smart List retention to automatic Todo Backups.",
+        "Added bounded request timeouts and trusted HTTPS manifest fallback to Android in-app update checking."
+      ],
+      "performance": [
+        "Smart List Summary and View History now load immediately from local storage first while reconciling cloud updates quietly in the background."
+      ],
+      "fixes": [
+        "Fixed Progress totals and completed task state consistency across Home, Calendar, Progress, and Supabase sync.",
+        "Fixed Android update modal status tracking and preserved selected calendar dates across week and month view switches."
+      ],
+      "security": [
+        "Enforced uniform strict manifest validation and signing certificate checks across primary and fallback update endpoints."
+      ],
+      "highlights": [
+        "Restore completed tasks safely from Progress back to Home without duplicates.",
+        "Instant Smart List View History loading with background cloud reconciliation.",
+        "Integrity-verified Todo Backups, 7-day Calendar week strip, and hardened Android updater."
+      ],
+      "apkFileName": "taskly-v2.11.0.apk",
+      "fileSize": "18.4 MB",
+      "fileSizeBytes": 19282590,
+      "sha256": "553ff9a28c8ad80a966b541015ab2fb5087cefd7a84d40571889b157c8a47ece",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.11.0-b27/taskly-v2.11.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "34",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.11.0.apk",
+        "fileSize": "18.4 MB",
+        "fileSizeBytes": 19282590,
+        "sha256": "553ff9a28c8ad80a966b541015ab2fb5087cefd7a84d40571889b157c8a47ece",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "34",
+        "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+        "contentBundleSha256": "ab3ffbc426aadfd7dc781c80a2eb3772ea17dd3629b689f06d7e977d9228feb0"
+      },
+      "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+      "contentBundleSha256": "ab3ffbc426aadfd7dc781c80a2eb3772ea17dd3629b689f06d7e977d9228feb0"
+    },
+    {
+      "version": "2.10.0",
+      "versionName": "2.10.0",
+      "versionCode": 250,
+      "releaseDate": "2026-12-03",
+      "displayBuild": "25",
+      "buildLabel": "Build 25",
+      "title": "Taskly v2.10.0 — Release History & Metadata Consistency Update",
+      "releaseNotes": "Synchronizes corrected historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) and release-history metadata consistently across manifests, the bundled catalog, and in-app What's New views.",
+      "summary": "Synchronizes corrected historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) and release-history metadata consistently across manifests, the bundled catalog, and in-app What's New views.",
+      "features": [
+        "Consistent release-history display labels across web manifests, the bundled offline catalog, and What's New views."
+      ],
+      "improvements": [
+        "Corrected historical build labels to Build 7.2 (v1.7.0), Build 12.2 (v2.1.1), Build 15.4 (v2.3.2), and Build 15.5 (v2.3.3) without altering historical version codes or APK downloads.",
+        "Aligned web and native release-history metadata and service worker cache versioning cleanly for v2.10.0 (Build 25)."
+      ],
+      "performance": [],
+      "fixes": [
+        "Resolved inconsistent historical build label formatting across version manifests and bundled release catalogs."
+      ],
+      "security": [],
+      "highlights": [
+        "Accurate historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) preserved across all release views.",
+        "Complete Build 1 through Build 25 release catalog and manifest parity.",
+        "Consistent manifest metadata and What's New history rendering across web and Android without altering historical builds."
+      ],
+      "apkFileName": "taskly-v2.10.0.apk",
+      "fileSize": "18.4 MB",
+      "fileSizeBytes": 19244271,
+      "sha256": "8ce9f2ac7272fba360633cb1d285eae2845851bd1cf7f50665ca62730dfe8bfa",
+      "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.10.0.apk",
+        "fileSize": "18.4 MB",
+        "fileSizeBytes": 19244271,
+        "sha256": "8ce9f2ac7272fba360633cb1d285eae2845851bd1cf7f50665ca62730dfe8bfa",
+        "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+        "signatureScheme": "APK Signature Scheme v1/v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36",
+        "contentBundleSha256": "928a3865cabad65aa64cd21f9b24e589eaf9ffeed9028b4903afd0c833842503"
+      },
+      "contentBundleSha256": "928a3865cabad65aa64cd21f9b24e589eaf9ffeed9028b4903afd0c833842503"
+    },
+    {
+      "version": "2.9.0",
+      "versionName": "2.9.0",
+      "versionCode": 240,
+      "releaseDate": "2026-12-03",
+      "displayBuild": "24",
+      "buildLabel": "Build 24",
+      "title": "Taskly v2.9.0 — Complete App Integration, Google Auth & Performance Upgrade",
+      "releaseNotes": "End-to-end integration across Tasks, Smart Lists, Analytics, Notifications, Offline Cache, and Google Authentication with faster rendering and stronger reliability.",
+      "summary": "End-to-end integration across Tasks, Smart Lists, Analytics, Notifications, Offline Cache, and Google Authentication with faster rendering and stronger reliability.",
+      "features": [
+        "Home Progress Overview filter dropdown now dynamically scopes completion momentum across Week, Month, and All Time.",
+        "Offline task cache recovery keeps authenticated user tasks accessible when offline and synchronizes cleanly once back online."
+      ],
+      "improvements": [
+        "Hardened native Android & Web Google OAuth with stale-listener cleanup, preview origin preservation, PKCE exchange protection, and cached startup configuration.",
+        "Scoped quick notes and reminder registries per authenticated user with complete cross-user isolation on account switching and sign-out.",
+        "Aligned Smart Lists occurrence removal, postpone payloads, streak preservation, and calendar O(N) rendering for smoother 60fps UI updates."
+      ],
+      "performance": [
+        "Eliminated duplicate startup fetches and redundant tab re-renders, debounced FAQ search, and added rotation-safe viewport handling on Android."
+      ],
+      "fixes": [
+        "Re-applied MainActivity light theme cleanly after BridgeActivity initialization and prevented background service worker updates from interrupting active edits.",
+        "Preserved Profile dog avatar and edit action button cleanly across profile re-renders."
+      ],
+      "security": [
+        "Removed unsafe WebView OAuth fallback and added strict API date, settings, and prerequisite database guards."
+      ],
+      "highlights": [
+        "Hardened Google Sign-In flow, account isolation, and cold-start auth recovery across Android and Web.",
+        "Offline task caching and user-scoped reminder reconciliation for reliable sync.",
+        "Faster Calendar, Progress filter integration, and full Smart Lists reliability alignment."
+      ],
+      "apkFileName": "taskly-v2.9.0.apk",
+      "fileSize": "18.4 MB",
+      "fileSizeBytes": 19243344,
+      "sha256": "74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776",
+      "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.9.0-b24/taskly-v2.9.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.9.0.apk",
+        "fileSize": "18.4 MB",
+        "fileSizeBytes": 19243344,
+        "sha256": "74e8e62dbbe17e93e5f93de3a4b4201334dd89d9f09ad62521d9696f1a69b776",
+        "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+        "signatureScheme": "APK Signature Scheme v1/v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36",
+        "contentBundleSha256": "1818ba8b696c335e82105a3407b93466b249d293776d856dda19c2e4a34e72f7"
+      },
+      "contentBundleSha256": "1818ba8b696c335e82105a3407b93466b249d293776d856dda19c2e4a34e72f7"
+    },
+    {
+      "version": "2.8.2",
+      "versionName": "2.8.2",
+      "versionCode": 230,
+      "releaseDate": "2026-12-02",
+      "displayBuild": "23",
+      "buildLabel": "Build 23",
+      "title": "Taskly v2.8.2 — Release History Selector & Profile Reliability Fix",
+      "releaseNotes": "Fixed a critical Android WebView bug where tapping the Release Version selector opened a full-screen splash image dialog instead of the release list, plus profile UI polish and platform reliability hardening.",
+      "summary": "Fixed a critical Android WebView bug where tapping the Release Version selector opened a full-screen splash image dialog instead of the release list, plus profile UI polish and platform reliability hardening.",
+      "features": [
+        "Clean, scrollable release version selector dialog inside What's New across all Android devices and themes."
+      ],
+      "improvements": [
+        "Reorganized the Profile menu into logical sections with refined visual hierarchy and a cleaner single desktop notification bell.",
+        "Added matching light and dark color-scheme styling and option contrast for the release version selector."
+      ],
+      "performance": [
+        "Eliminated native theme drawable leakage into Android WebView AlertDialogs and hardened startup and storage reliability."
+      ],
+      "fixes": [
+        "Removed the legacy view-level splash drawable from AppTheme.NoActionBarLaunch and switched MainActivity onto AppTheme.NoActionBar before UI inflation so WebView select dialogs never stretch into a full-screen ivory logo overlay.",
+        "Added a dedicated AppTheme.AlertDialog style to isolate WebView popups across Android 12+ and legacy devices."
+      ],
+      "security": [
+        "Hardened server validation, Smart Lists user ownership handling, and regression test coverage."
+      ],
+      "highlights": [
+        "Fixed Android Release Version selector opening a full-screen Taskly splash overlay.",
+        "Smoothly browse all historical releases from Build 23 back to Build 1.",
+        "Polished Profile menu organization and multi-theme selector contrast."
+      ],
+      "apkFileName": "taskly-v2.8.2.apk",
+      "fileSize": "18.3 MB",
+      "fileSizeBytes": 19233034,
+      "sha256": "9e137c2d143f65b56b55d072d560608fa76c0abbc016d0bfd72b728f233bac88",
+      "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.2-b23/taskly-v2.8.2.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.8.2.apk",
+        "fileSize": "18.3 MB",
+        "fileSizeBytes": 19233034,
+        "sha256": "9e137c2d143f65b56b55d072d560608fa76c0abbc016d0bfd72b728f233bac88",
+        "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+        "signatureScheme": "APK Signature Scheme v1/v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36"
+      }
+    },
+    {
+      "version": "2.8.1",
+      "versionName": "2.8.1",
+      "versionCode": 220,
+      "releaseDate": "2026-12-02",
+      "displayBuild": "22",
+      "buildLabel": "Build 22",
+      "title": "Taskly v2.8.1 — Instant Cold-Start Animation & Reliable Android Updater",
+      "releaseNotes": "Eliminated the dashboard flash before the welcome animation on Android cold starts, made app launch dramatically faster, and hardened in-app Android update downloads and verification.",
+      "summary": "Eliminated the dashboard flash before the welcome animation on Android cold starts, made app launch dramatically faster, and hardened in-app Android update downloads and verification.",
+      "features": [
+        "Instant first-frame launch gate keeps the five-scene Soft 3D Clay welcome animation seamless from the first painted frame until dashboard reveal.",
+        "Hardened Android in-app updater with reliable HTTP redirect handling, automatic download retries, and full archive and signing-certificate verification."
+      ],
+      "improvements": [
+        "Tuned the five-scene Soft 3D Clay welcome animation (Welcome, Organize, Focus, Complete, Ready) to a smooth 3.25s sequence with zero-dip crossfades and pre-decoded illustrations.",
+        "Aligned the native Android launch surface to warm ivory (#FFFAF5) and deferred non-essential dashboard sync until after the animation finishes.",
+        "Preserved the responsive 1440px desktop dashboard layout and offline PWA caching."
+      ],
+      "performance": [
+        "Removed the fixed 1.8s native splash delay, made external fonts non-blocking, cached public startup config locally, and preloaded Scene 1 with high priority."
+      ],
+      "fixes": [
+        "Fixed the dashboard briefly flashing before the welcome animation on genuine Android cold launches while keeping background resume and screen rotation free of unwanted replays.",
+        "Fixed Android in-app updater validation errors caused by cross-host redirects, incomplete downloads, and older Android package-inspection APIs."
+      ],
+      "security": [],
+      "highlights": [
+        "Zero dashboard flash on Android cold launches with instant warm-ivory handoff into Scene 1.",
+        "Dramatically faster cold-start performance across both online and offline launches.",
+        "Hardened Android in-app updater with automatic retries and strict archive and certificate checks.",
+        "Responsive desktop dashboard layout and offline PWA caching preserved."
+      ],
+      "apkFileName": "taskly-v2.8.1.apk",
+      "fileSize": "18.3 MB",
+      "fileSizeBytes": 19226535,
+      "sha256": "93a8c59e0c2c02367c5fa9599b20141952f6c0e46b3926a8e98736be4ed6a394",
+      "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.1-b22/taskly-v2.8.1.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.8.1.apk",
+        "fileSize": "18.3 MB",
+        "fileSizeBytes": 19226535,
+        "sha256": "93a8c59e0c2c02367c5fa9599b20141952f6c0e46b3926a8e98736be4ed6a394",
+        "signingCertSha256": "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE",
+        "signatureScheme": "APK Signature Scheme v1/v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36"
+      }
+    },
+    {
+      "version": "2.8.0",
+      "versionName": "2.8.0",
+      "versionCode": 210,
+      "releaseDate": "2026-12-01",
+      "displayBuild": "21",
+      "buildLabel": "Build 21",
+      "title": "Taskly v2.8.0 — Soft 3D Clay Welcome Animation & Desktop Dashboard Polish",
+      "releaseNotes": "Enjoy Taskly's new five-scene Soft 3D Clay welcome animation on login and fresh launches, plus a spacious, balanced two-column desktop dashboard layout.",
+      "summary": "Enjoy Taskly's new five-scene Soft 3D Clay welcome animation on login and fresh launches, plus a spacious, balanced two-column desktop dashboard layout.",
+      "features": [
+        "Upgraded five-scene Soft 3D Clay cat welcome animation (Welcome, Organize, Focus, Complete, Ready) with seamless borderless ivory styling.",
+        "Redesigned desktop dashboard with a centered 1440px workspace, spacious task and summary column, and an aligned right sidebar."
+      ],
+      "improvements": [
+        "Improved desktop productivity summary into a clean four-across metric row with Quick Capture, Pinned Quick Share, Smart Notes, Weekly Completion, and Quick Actions grouped cohesively.",
+        "Offline precaching of all five Soft 3D Clay welcome scenes for smooth launches without waiting on network requests."
+      ],
+      "performance": [],
+      "fixes": [
+        "Fixed compressed desktop dashboard columns, vertical widget gaps, and stranded Quick Actions on wide Mac and desktop displays while preserving mobile and tablet layouts unchanged."
+      ],
+      "security": [],
+      "highlights": [
+        "Upgraded five-scene Soft 3D Clay cat welcome animation across Android, PWA, and Web.",
+        "Spacious centered 1440px two-column desktop dashboard layout with zero detached widgets.",
+        "Offline precaching for all five welcome scenes with full reduced-motion support.",
+        "Mobile and tablet layouts preserved without regressions."
+      ],
+      "apkFileName": "taskly-v2.8.0.apk",
+      "fileSize": "18.3 MB",
+      "fileSizeBytes": 19211455,
+      "sha256": "6e953d24349586fb9fbd760df4b72ccf8b39c996ce148fe2ff4b7f76acbedb22",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.8.0-b21/taskly-v2.8.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.8.0.apk",
+        "fileSize": "18.3 MB",
+        "fileSizeBytes": 19211455,
+        "sha256": "6e953d24349586fb9fbd760df4b72ccf8b39c996ce148fe2ff4b7f76acbedb22",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36"
+      }
+    },
+    {
+      "version": "2.7.0",
+      "versionName": "2.7.0",
+      "versionCode": 200,
+      "releaseDate": "2026-12-01",
+      "displayBuild": "20",
+      "buildLabel": "Build 20",
+      "title": "Taskly v2.7.0 — Pet-Themed Welcome Animation & Seamless Launch",
+      "releaseNotes": "Welcome back with Taskly's new borderless, pet-themed launch animation and smoother startup across Android and PWA.",
+      "summary": "Welcome back with Taskly's new borderless, pet-themed launch animation and smoother startup across Android and PWA.",
+      "features": [
+        "New five-scene Taskly cat welcome animation that plays after login and when reopening the app.",
+        "Seamless, borderless full-screen warm ivory presentation matching Taskly's pet-themed design."
+      ],
+      "improvements": [
+        "Smarter fresh-launch detection on Android and installed PWA so the welcome animation plays on cold launches without replaying on app resume, tab switches, or refreshes.",
+        "Faster session restoration before startup so your dashboard opens smoothly right after the animation finishes.",
+        "Full support for reduced-motion accessibility preferences and offline cached launches."
+      ],
+      "performance": [],
+      "fixes": [
+        "Prevented duplicate welcome triggers during Google sign-in and ensured expired sessions go straight to sign in."
+      ],
+      "security": [],
+      "highlights": [
+        "New five-scene Taskly cat welcome animation that plays after login and when reopening the app.",
+        "Seamless, borderless full-screen warm ivory presentation matching Taskly's pet-themed design.",
+        "Smarter fresh-launch detection on Android and installed PWA without replaying on resume or navigation.",
+        "Full support for reduced-motion accessibility preferences and offline cached launches."
+      ],
+      "apkFileName": "taskly-v2.7.0.apk",
+      "fileSize": "18.0 MB",
+      "fileSizeBytes": 18900764,
+      "sha256": "44c99a777a8c5d137dc50c2cfbc75a57876ff17003fc22816761aa8c99d5756a",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.7.0-b20/taskly-v2.7.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "36",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.7.0.apk",
+        "fileSize": "18.0 MB",
+        "fileSizeBytes": 18900764,
+        "sha256": "44c99a777a8c5d137dc50c2cfbc75a57876ff17003fc22816761aa8c99d5756a",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36"
+      }
+    },
+    {
+      "version": "2.6.0",
+      "versionName": "2.6.0",
+      "versionCode": 190,
+      "releaseDate": "2026-12-01",
+      "displayBuild": "19",
+      "buildLabel": "Build 19",
+      "title": "Taskly v2.6.0 — Cleaner Update Screen & Mobile Layout Polish",
+      "releaseNotes": "A cleaner, more readable updates experience with improved scrolling and layout on mobile.",
+      "summary": "A cleaner, more readable updates experience with improved scrolling and layout on mobile.",
+      "features": [
+        "Redesigned App Version & Updates screen with clearer version details and release highlights."
+      ],
+      "improvements": [
+        "Cleaner, easier-to-read release notes without technical clutter.",
+        "Improved vertical scrolling and spacing across compact phones and landscape screens."
+      ],
+      "performance": [],
+      "fixes": [
+        "Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android."
+      ],
+      "security": [],
+      "highlights": [
+        "Redesigned App Version & Updates screen with clearer version details and release highlights.",
+        "Cleaner, easier-to-read release notes without technical clutter.",
+        "Fixed Feature Highlights and lower sections clipping behind the bottom action bar on Android.",
+        "Improved vertical scrolling and spacing across compact phones and landscape screens."
+      ],
+      "apkFileName": "taskly-v2.6.0.apk",
+      "fileSize": "18.0 MB",
+      "fileSizeBytes": 18835964,
+      "sha256": "1fdb13c73bb8f0fd82619fdbdc17de78bb95d8b9c7d99d9f65a9313e3317a334",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.6.0-b19/taskly-v2.6.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "34",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.6.0.apk",
+        "fileSize": "18.0 MB",
+        "fileSizeBytes": 18835964,
+        "sha256": "1fdb13c73bb8f0fd82619fdbdc17de78bb95d8b9c7d99d9f65a9313e3317a334",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "34"
+      }
+    },
+    {
+      "version": "2.5.0",
+      "versionName": "2.5.0",
+      "versionCode": 180,
+      "releaseDate": "2026-11-29",
+      "displayBuild": "18",
+      "buildLabel": "Build 18",
+      "title": "Taskly v2.5.0 — Release Notes & Mobile Layout Fix",
+      "releaseNotes": "A smoother and more reliable update experience across mobile devices.",
+      "summary": "A smoother and more reliable update experience across mobile devices.",
+      "features": [
+        "Improved the Release Notes and Updates screen on mobile."
+      ],
+      "improvements": [
+        "Improved scrolling and modal responsiveness."
+      ],
+      "performance": [],
+      "fixes": [
+        "Fixed content clipping on compact screens.",
+        "Fixed release history navigation."
+      ],
+      "security": [],
+      "highlights": [
+        "Improved the Release Notes and Updates screen on mobile.",
+        "Fixed content clipping on compact screens.",
+        "Improved scrolling and modal responsiveness.",
+        "Fixed release history navigation."
+      ],
+      "apkFileName": "taskly-v2.5.0.apk",
+      "fileSize": "18.0 MB",
+      "fileSizeBytes": 18834568,
+      "sha256": "b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.5.0-b18/taskly-v2.5.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "34",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.5.0.apk",
+        "fileSize": "18.0 MB",
+        "fileSizeBytes": 18834568,
+        "sha256": "b361f8cc9abae1665ffe16a424379ea2521fb468bce9235809a9727223008b9f",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "34"
+      }
+    },
+    {
+      "version": "2.4.0",
+      "versionName": "2.4.0",
+      "versionCode": 160,
+      "releaseDate": "2026-11-25",
+      "displayBuild": "16",
+      "buildLabel": "Build 16",
+      "title": "Taskly v2.4.0 (Build 16) – The BIRTHDAY Update 🎂",
+      "releaseName": "THE BIRTHDAY UPDATE",
+      "isBirthdayRelease": true,
+      "summary": "Taskly Build 16: The Birthday Update delivers comprehensive application-wide stability, 7 critical bug fixes, improved task synchronization, 2-option routine deletion, and verified 1,073 automated test coverage.",
+      "features": [
+        "Comprehensive application-wide stability improvements.",
+        "Fixed seven identified bugs across application functionality.",
+        "Improved error handling and state consistency.",
+        "Improved user data isolation and session cleanup."
+      ],
+      "improvements": [
+        "Improved task synchronization and rollback handling.",
+        "Better reliability during task updates and deletion.",
+        "Improved Android hardware back-button handling.",
+        "Improved modal dismissal and navigation behavior.",
+        "Additional defensive handling for date operations."
+      ],
+      "performance": [
+        "Improved application responsiveness.",
+        "Atomic file persistence improvements.",
+        "Expanded automated regression coverage."
+      ],
+      "fixes": [
+        "Improved routine completion data normalization.",
+        "Preserved independent daily routine occurrences.",
+        "Simplified routine deletion with two clear options.",
+        "Improved daily history reliability and retention."
+      ],
+      "security": [
+        "1,073 automated tests passed in the reported test run.",
+        "Seven identified bugs fixed."
+      ],
+      "sections": [
+        {
+          "title": "Application Stability",
+          "icon": "shield",
+          "items": [
+            "Comprehensive application-wide stability improvements.",
+            "Fixed seven identified bugs across application functionality.",
+            "Improved error handling and state consistency.",
+            "Improved user data isolation and session cleanup."
+          ]
+        },
+        {
+          "title": "Task Management",
+          "icon": "check-square",
+          "items": [
+            "Improved task synchronization and rollback handling.",
+            "Better reliability during task updates and deletion."
+          ]
+        },
+        {
+          "title": "Smart Lists",
+          "icon": "layers",
+          "items": [
+            "Improved routine completion data normalization.",
+            "Preserved independent daily routine occurrences.",
+            "Simplified routine deletion with two clear options.",
+            "Improved daily history reliability and retention."
+          ]
+        },
+        {
+          "title": "Navigation and Compatibility",
+          "icon": "send",
+          "items": [
+            "Improved Android hardware back-button handling.",
+            "Improved modal dismissal and navigation behavior.",
+            "Additional defensive handling for date operations."
+          ]
+        },
+        {
+          "title": "Performance and Reliability",
+          "icon": "speedometer",
+          "items": [
+            "Improved application responsiveness.",
+            "Atomic file persistence improvements.",
+            "Expanded automated regression coverage."
+          ]
+        },
+        {
+          "title": "Quality Verification",
+          "icon": "medal",
+          "items": [
+            "1,073 automated tests passed in the reported test run.",
+            "Seven identified bugs fixed."
+          ]
+        }
+      ],
+      "apkFileName": "taskly-v2.4.0.apk",
+      "fileSize": "17.8 MB",
+      "fileSizeBytes": 18662704,
+      "sha256": "11de8a3d0d344e8addcdf3c036a28c31aca04ef2d7c45335f57ab0068934f0a9"
+    },
+    {
+      "version": "2.3.3",
+      "versionName": "2.3.3",
+      "versionCode": 153,
+      "releaseDate": "2026-11-18",
+      "displayBuild": "15.5",
+      "buildLabel": "Build 15.5",
+      "title": "Taskly v2.3.3 (Build 15.5) – Universal Device-Adaptive UI Compatibility & Vertical Scrolling Fix",
+      "summary": "Universal Android device-adaptive UI compatibility and smoother vertical scrolling across mobile devices.",
+      "features": [
+        "Universal Android Device-Adaptive UI Compatibility System with native hardware detection",
+        "Centralized OEMCompatibilityManager covering OnePlus, realme, Xiaomi, Redmi, POCO, Samsung, Vivo, OPPO, and Motorola",
+        "Fluid responsive layout categories (compact, standard, tablet, desktop) and dynamic font scaling engine",
+        "Seamless full-screen vertical scrolling with touch-action: pan-y across all views",
+        "Instant top scroll positioning on tab transitions eliminating scroll offset traps"
+      ],
+      "improvements": [
+        "Smooth hardware-composited touch panning without scroll chaining dead-zones",
+        "Guaranteed bottom navigation clearance ensuring Daily Routine Summary is always fully reachable",
+        "Isolated overscroll containment on modal dialogs preventing background page scroll bleed",
+        "Strict preservation of user themes (Day, Dark, Pet, Pastel) and customer data"
+      ],
+      "performance": [
+        "Zero layout thrashing with CSS custom variables (--app-height, --vh, --oem-bottom-inset-extra)",
+        "Immediate touch-action pan-y response handled directly on the compositor thread"
+      ],
+      "fixes": [
+        "Fixed trapped vertical scrolling on OnePlus, OPPO, and realme devices running ColorOS / OxygenOS / realme UI",
+        "Fixed off-screen header rendering when navigating to Smart Lists from scrolled Profile screen"
+      ],
+      "security": [
+        "Cryptographically signed release APK with production keystore and APK Signature Scheme v2",
+        "Preserved Supabase user authentication, multi-tenant database isolation, and security tokens"
+      ],
+      "apkFileName": "taskly-v2.3.3.apk",
+      "fileSize": "17.8 MB",
+      "fileSizeBytes": 18650326,
+      "sha256": "a4e2ccacb7c8bc3d3147628624e426d55667a09c01d10d7cbef32eba665d6817",
+      "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.3.3-b15.3/taskly-v2.3.3.apk"
+    },
+    {
+      "version": "2.3.2",
+      "versionName": "2.3.2",
+      "versionCode": 152,
+      "releaseDate": "2026-11-18",
+      "displayBuild": "15.4",
+      "buildLabel": "Build 15.4",
+      "title": "Taskly v2.3.2 (Build 15.4) – Smart Lists Responsive UI/UX & Cross-Device Improvements",
+      "summary": "Responsive Smart Lists layout optimizations across compact phones, tablets, and landscape displays.",
+      "features": [
+        "Optimized Smart Lists for compact, standard and large screens",
+        "Improved empty-state layout and routine creation experience",
+        "Eliminated duplicate Add Routine actions when zero routines exist",
+        "Responsive routine cards with resilient multi-line text wrapping",
+        "Full compatibility across Day, Dark, Pet, and Pastel themes"
+      ],
+      "improvements": [
+        "Reduced excessive spacing and improved card alignment across all devices",
+        "Adaptive header wrapping under high accessibility font scaling",
+        "Responsive layouts for landscape orientation and foldable displays",
+        "Preserved existing routine management and productivity functionality"
+      ],
+      "performance": [
+        "Ultra-lightweight CSS flexbox and grid layouts without layout thrashing",
+        "Instant responsive breakpoint reflow with zero horizontal scrollbars"
+      ],
+      "fixes": [
+        "Fixed bottom navigation and Android safe-area clearance across 3-button and gesture navigation",
+        "Eliminated horizontal card clipping under 200% font scaling on narrow viewports"
+      ],
+      "security": [
+        "Cryptographically signed release APK with verified SHA-256 integrity",
+        "End-to-end token validation preserved across all routine operations"
+      ],
+      "apkFileName": "taskly-v2.3.2.apk",
+      "fileSize": "17.8 MB",
+      "fileSizeBytes": 18645252,
+      "sha256": "bb5c1a0e2801b55f6f67f9e621711c3f4d313310a0ef4221cf5611c9ab8346a5",
+      "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.3.2-b15.2/taskly-v2.3.2.apk"
+    },
+    {
+      "version": "2.3.1",
+      "versionName": "2.3.1",
+      "versionCode": 151,
+      "releaseDate": "2026-11-17",
+      "displayBuild": "15.1",
+      "buildLabel": "Build 15.1",
+      "title": "Taskly v2.3.1 (Build 15.1) – Smart Lists / Daily Routines Rendering Fix",
+      "summary": "Fixes a Smart Lists loading issue and adds clear loading, retry, and counter synchronization states.",
+      "features": [
+        "Visual loading spinner while routines and daily summaries load asynchronously",
+        "Error state banner with retry button on sync failures",
+        "Tab activation auto-refresh when navigating back to Smart Lists",
+        "Direct counter synchronization between Done/Pending chips and rendered routines",
+        "Tomorrow routine refresh and active date synchronization"
+      ],
+      "improvements": [
+        "Eliminated race condition causing premature \"No routines yet\" empty state",
+        "Preserved historical routine summaries and habit streaks",
+        "Seamless background sync re-rendering across network state changes",
+        "Retained floating Taskly Customer Support popup and Profile improvements from Build 15"
+      ],
+      "performance": [
+        "Instant DOM updates for routine completion toggles",
+        "Optimized streak computation and summary caching"
+      ],
+      "fixes": [
+        "Fixed empty state displaying before asynchronous routine loading completes",
+        "Fixed Done and Pending counters drifting out of sync with checklist"
+      ],
+      "security": [
+        "Cryptographically signed release APK with verified SHA-256 integrity",
+        "User token validation on all routine retrieval and sync endpoints"
+      ],
+      "apkFileName": "taskly-v2.3.1.apk",
+      "fileSize": "17.8 MB",
+      "fileSizeBytes": 18644269,
+      "sha256": "07bc03bc11c1cfaf4492c781e98a2b2611babb2d13283f2f4050a83130f79e05",
+      "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.3.1-b15.1/taskly-v2.3.1.apk"
+    },
+    {
+      "version": "2.3.0",
+      "versionName": "2.3.0",
+      "versionCode": 150,
+      "releaseDate": "2026-11-17",
+      "displayBuild": "15",
+      "buildLabel": "Build 15",
+      "title": "Taskly v2.3.0 (Build 15) – Floating Customer Support & Profile Accessibility",
+      "summary": "Adds a floating Customer Support shortcut on the Profile screen with quick email contact and responsive popup controls.",
+      "features": [
+        "Floating Taskly Support circular headphones icon on the Profile screen",
+        "Clean, informative Taskly Support popup with assistance guidance",
+        "Clickable support email (tasklypets@gmail.com) with pre-filled subject and automatic clipboard copy fallback",
+        "Multi-gesture modal dismissal via close button, backdrop tap, Escape key, and Android hardware back button",
+        "Full theme styling across Day, Dark, Pet, and Pastel palettes"
+      ],
+      "improvements": [
+        "Responsive layout bounds verified across compact 320px to tablet 768px viewports",
+        "Ergonomic floating touch target (52px diameter, 48px on compact screens) clearing bottom navigation and Android safe areas",
+        "Strict Profile-only button visibility ensuring zero interference with task views or navigation",
+        "Renamed Notifications menu item to Notification Settings in Profile screen"
+      ],
+      "performance": [
+        "Lightweight pure CSS modal animation with hardware acceleration",
+        "Instantaneous clipboard copy feedback toast with zero layout shift"
+      ],
+      "fixes": [
+        "Fixed text overflow on compact mobile screens with break-all email wrapping",
+        "Prevented backdrop touch events from leaking to underlying Profile controls"
+      ],
+      "security": [
+        "Cryptographically signed release APK with verified SHA-256 integrity",
+        "Safe mailto protocol handler with clipboard fallback preventing unauthorized URL execution"
+      ],
+      "apkFileName": "taskly-v2.3.0.apk",
+      "fileSize": "17.8 MB",
+      "fileSizeBytes": 18642268,
+      "sha256": "3a0d0c120c67e8c2f85b2d74c107813fb2ae6793fe0277e62133478605e9d6fa",
+      "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.3.0-b15/taskly-v2.3.0.apk"
+    },
+    {
       "version": "2.2.0",
       "versionName": "2.2.0",
       "versionCode": 140,
       "displayBuild": "14",
       "buildLabel": "Build 14",
       "releaseDate": "2026-11-10",
-      "releaseStage": "preview",
       "title": "Taskly v2.2.0 (Build 14) – Productivity & Habit Tracking",
-      "summary": "Productivity features, routines, habit tracking, and performance updates.",
+      "summary": "Introduces Routines and Smart Lists management, habit tracking with dynamic streaks, and multi-theme support.",
       "features": [
         "Routines & Smart Lists management",
         "Habit tracking with dynamic streaks",
@@ -40,10 +860,11 @@
       "security": [
         "Anti-spoofing user token binding on all API endpoints"
       ],
-      "apkDownloadUrl": null,
-      "fileSize": null,
-      "fileSizeBytes": null,
-      "sha256": null
+      "apkFileName": "taskly-v2.2.0-b14.apk",
+      "fileSize": "17.7 MB",
+      "fileSizeBytes": 18588377,
+      "sha256": "966bed3cdbf663671fba470d0316b2de281c58f01cf61126d6d480a320192f1f",
+      "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.2.0-b14/taskly-v2.2.0-b14.apk"
     },
     {
       "version": "2.1.1",
@@ -51,7 +872,7 @@
       "versionCode": 121,
       "releaseDate": "2026-11-10",
       "title": "Taskly v2.1.1 (Build 12.2) – Routine Deletion & Foreign Key Integrity Hotfix",
-      "summary": "# Taskly v2.1.1 (Build 12.2) — Routine Deletion & Foreign Key Integrity Hotfix\n\nTaskly v2.1.1 (Build 12.2) addresses a critical routine deletion error on Supabase. Deleting a routine from today's list now immediately cleans up future and tomorrow occurrences. Removing tomorrow entries after parent routine deletion no longer triggers foreign key constraint violations, and orphaned completion records are safely pruned without application errors.\n\n### Bug Fixes\n- Fixed foreign key constraint violation (smart_routine_completions_routine_id_fkey) when removing routines.\n- Fixed deleted routines remaining visible in tomorrow's routine list.\n- Fixed failed remove operations when deleting tomorrow entries after parent routine is deleted.\n- Fixed orphaned completion records lingering after parent routine removal.\n\n### Reliability Improvements\n- Safe, idempotent deletion of remaining tomorrow entries without errors.\n- Verified existence check before attempting completion state updates or upserts.\n- Immediate UI synchronization across routine counts, daily summaries, and habit streaks upon deletion.",
+      "summary": "Fixes a routine deletion issue so removed routines cleanly update today and tomorrow lists without errors.",
       "features": [
         "Safe and idempotent routine deletion preventing foreign key constraint violations",
         "Instant removal of deleted routines from tomorrow's list and routine counts without restarting",
@@ -92,7 +913,7 @@
       "versionCode": 12,
       "releaseDate": "2026-11-10",
       "title": "Taskly v2.1.0 – Reliability & Smart Lists Update",
-      "summary": "# Taskly v2.1.0 (Build 12) — Reliability & Smart Lists Update\n\nTaskly v2.1.0 brings improved Smart Lists reliability and carry-forward synchronization. Routine updates now appear immediately without restarting the application. We have also improved Supabase persistence, fixed synchronization issues and strengthened duplicate-action protection.\n\n### Carry-Forward Improvements\n- Fixed carry-forward changes not appearing immediately in the application.\n- Fixed missing Supabase persistence for Android/Capacitor carry-forward operations.\n- Fixed carried-forward routines being incorrectly excluded by date-range filtering.\n- Improved synchronization between local application state and Supabase.\n- Added immediate refresh of routine lists, counts, daily summaries, streak indicators and productivity analytics.\n- Added protection against duplicate carry-forward actions.\n- Improved failure handling and state rollback when persistence fails.\n\n### Reliability Improvements\n- Improved Smart Lists data synchronization.\n- Improved application state consistency.\n- Improved Android Capacitor behaviour.\n- Preserved existing routine completion and streak calculations.\n- Improved error handling during cloud synchronization.",
+      "summary": "Improves Smart Lists reliability and carry-forward synchronization so routine updates appear immediately.",
       "features": [
         "Immediate carry-forward UI refresh without requiring application restart",
         "Direct Supabase cloud persistence for Android/Capacitor carry-forward decisions",
@@ -135,7 +956,7 @@
       "versionCode": 11,
       "releaseDate": "2026-11-08",
       "title": "Taskly v2.0.0 – Build 11: Habit Streaks & Productivity Analytics",
-      "summary": "# Taskly v2.0.0 (Build 11) — Habit Streaks & Productivity Analytics\n\nIntroduced comprehensive habit streak tracking, robust 4-state routine lifecycle management (completed, pending, postponed, cancelled), intelligent carry-forward and next-day routine scheduling, streak reset safeguards, unified productivity analytics separating tasks from habits, and interactive in-app update announcements.\n\n### What's New\n- **Habit Streak Engine**: Intelligent habit tracking requiring an 80% daily qualification threshold to extend streaks, with current streak, longest streak, and consistency percentages.\n- **4-State Routine Lifecycle**: Complete state machine supporting Completed, Pending, Postponed (carried forward to tomorrow), and Cancelled routines with full audit integrity.\n- **Undo Cancellation**: Instantly restore erroneously cancelled routines back to pending, dynamically recalculating streak denominators without losing progress.\n- **Next-Day Routine Planning**: Dedicated tomorrow view allowing advance scheduling, viewing carried-forward items, and occurrence isolation without affecting recurring routines.\n- **Streak Reset Controls**: Dedicated reset modal with user confirmation to restart streak counters from zero while preserving routine definitions and historical task/routine analytics.\n- **Dedicated Productivity Analytics**: Clear separation between Task Analytics and Routine/Habit Analytics in the Progress tab, with responsive charts and rate indicators.\n- **In-App Update Announcements**: Native and web update modal highlighting new features upon upgrade, with notification duplicate prevention and permission guards.\n- **Four-Theme Visual Polish**: Pixel-perfect layout across Light Mode, Dark Mode, Pet Mode, and Pastel Light Mode.",
+      "summary": "Introduces Habit Streaks, four-state routine management, productivity analytics, and in-app update announcements.",
       "features": [
         "Habit streak engine with 80% qualification threshold for streak maintenance",
         "4-state routine lifecycle: completed, pending, postponed, and cancelled",
@@ -173,7 +994,7 @@
       "versionCode": 10,
       "releaseDate": "2026-11-08",
       "title": "Smart Lists – Daily Routine Management",
-      "summary": "# Taskly v1.9.0 (Build 10) — Smart Lists\n\nIntroduced Smart Lists, a dedicated daily routine tracker with individual completion checkboxes, configurable summary notifications, carry-forward functionality, historical productivity reports, responsive paper layout, and seamless multi-theme integration.\n\n### What's New\n- **Daily Routine Management**: Simple routine creation, inline editing, and deletion with instant cloud synchronization.\n- **Individual Completion Tracking**: Interactive checkboxes with date-specific completion state and reactive day progress tracking.\n- **Configurable Daily Summary Notifications**: Automatic daily summary reminders (default 10:00 PM) scheduled via native Android Local Notifications.\n- **Paper-Style Productivity Reports**: Visual paper document showing completed routines, incomplete items, completion percentages, and closing encouragement.\n- **Carry-Forward Intelligence**: Option to carry forward incomplete routines into tomorrow's routine checklist or close them for today.\n- **Historical Reports**: Dedicated history viewer to review exact saved snapshots of past daily performance without recalculation.\n- **Responsive Mobile Layout**: 2-column statistics grid preventing horizontal overflow on all Android screen sizes.\n- **Four-Theme Support**: Full visual polish across Light Mode, Dark Mode, Pet Mode, and Pastel Light Mode.\n- **UI Refinements**: Premium golden pill badge in Profile and a styled red destructive Delete confirmation button.",
+      "summary": "Introduces Smart Lists for daily routine management, completion tracking, carry-forward options, and daily summaries.",
       "features": [
         "Simple daily routine creation, editing, and deletion with persistent cloud sync",
         "Individual routine completion checkboxes with reactive progress calculation",

@@ -816,12 +816,10 @@
                 </div>
               </div>
 
-              <!-- 4-State Routine Status Breakdown Chips -->
-              <div class="smart-breakdown-row" style="margin-top: 12px;">
+              <!-- Routine Status Breakdown Chips (Done & Pending Only) -->
+              <div class="smart-breakdown-row progress-routine-breakdown-row" id="progress-routine-breakdown-row">
                 <span class="breakdown-chip chip-completed" id="progress-routine-chip-completed">✓ 0 Done</span>
                 <span class="breakdown-chip chip-pending" id="progress-routine-chip-pending">○ 0 Pending</span>
-                <span class="breakdown-chip chip-postponed" id="progress-routine-chip-postponed">↳ 0 Postponed</span>
-                <span class="breakdown-chip chip-cancelled" id="progress-routine-chip-cancelled">✕ 0 Cancelled</span>
               </div>
             </div>
 
@@ -1946,11 +1944,11 @@
               <div class="version-meta-grid">
                 <div class="version-meta-item">
                   <span class="version-meta-label" id="label-installed-version">Installed Version</span>
-                  <span class="version-meta-value" id="val-installed-version">v2.4.0 (Build 16)</span>
+                  <span class="version-meta-value" id="val-installed-version">v2.12.0 (Build 28)</span>
                 </div>
                 <div class="version-meta-item">
                   <span class="version-meta-label">Latest Approved</span>
-                  <span class="version-meta-value" id="val-latest-version">v2.4.0 (Build 16)</span>
+                  <span class="version-meta-value" id="val-latest-version">v2.12.0 (Build 28)</span>
                 </div>
               </div>
 
@@ -2049,7 +2047,7 @@
                 </div>
                 <div class="whats-new-banner-text-col">
                   <h4 class="whats-new-banner-title">Feature Highlights & Release Notes</h4>
-                  <p class="whats-new-banner-sub" id="whats-new-banner-subtitle">🎂 THE BIRTHDAY UPDATE — Taskly v2.4.0 (Build 16)</p>
+                  <p class="whats-new-banner-sub" id="whats-new-banner-subtitle">Taskly v2.12.0 (Build 28)</p>
                 </div>
               </div>
               <button type="button" class="btn-primary-compact btn-whats-new-launch" id="btn-open-whats-new-modal">
@@ -2112,10 +2110,10 @@
             <!-- Active Release Hero Card -->
             <div class="whats-new-hero-card" id="whats-new-hero-card">
               <div class="whats-new-hero-top-row">
-                <div class="whats-new-hero-version-pill" id="whats-new-hero-version-pill">Version 2.2.0 (Build 14)</div>
-                <div class="whats-new-hero-date" id="whats-new-hero-date">Nov 7, 2026</div>
+                <div class="whats-new-hero-version-pill" id="whats-new-hero-version-pill">Version 2.12.0 (Build 28)</div>
+                <div class="whats-new-hero-date" id="whats-new-hero-date">Dec 7, 2026</div>
               </div>
-              <h4 class="whats-new-hero-title" id="whats-new-hero-title">Notification Branding & In-App APK Updates</h4>
+              <h4 class="whats-new-hero-title" id="whats-new-hero-title">Permanent Task Removal &amp; Smart Lists Summary Polish</h4>
               <p class="whats-new-hero-summary" id="whats-new-hero-summary">Official production release notes.</p>
             </div>
 
@@ -2161,14 +2159,14 @@
             <div class="update-version-diff-card">
               <div class="diff-version-col diff-installed">
                 <span class="diff-col-label">Installed</span>
-                <span class="diff-col-val" id="announcement-installed-version">v2.1.0 (Build 12)</span>
+                <span class="diff-col-val" id="announcement-installed-version">v2.12.0 (Build 28)</span>
               </div>
               <div class="diff-arrow-wrap">
                 <span class="diff-arrow">➜</span>
               </div>
               <div class="diff-version-col diff-available">
                 <span class="diff-col-label">Available</span>
-                <span class="diff-col-val" id="announcement-available-version">v2.1.1 (Build 12.1)</span>
+                <span class="diff-col-val" id="announcement-available-version">v2.12.0 (Build 28)</span>
               </div>
             </div>
 
@@ -2699,7 +2697,7 @@
                 <span>Reminder</span>
                 <button type="button" id="btn-remove-note-reminder" class="btn-remove-reminder-link" style="background: none; border: none; color: var(--danger); font-size: 11px; font-weight: 700; cursor: pointer; display: none;">Remove reminder</button>
               </label>
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+              <div style="display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px;">
                 <input type="date" id="edit-quick-note-date" class="form-input">
                 <input type="time" id="edit-quick-note-time" class="form-input">
               </div>

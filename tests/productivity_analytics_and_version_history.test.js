@@ -61,7 +61,9 @@ function setupMockDOM() {
     'overview-overdue-val', 'overview-ontime-val', 'task-ratio-bar-wrap',
     'section-habit-analytics', 'analytics-habit-current-val', 'analytics-habit-longest-val',
     'analytics-habit-today-val', 'analytics-habit-week-val', 'analytics-habit-month-val',
-    'habit-chip-done', 'habit-chip-pending', 'habit-chip-postponed', 'habit-chip-cancelled',
+    'progress-routine-breakdown-row', 'progress-routine-chip-completed', 'progress-routine-chip-pending',
+    'progress-habit-daily-rate', 'progress-habit-weekly-rate', 'progress-habit-weekly-days',
+    'progress-habit-monthly-rate', 'progress-habit-monthly-days',
     'section-weekly-performance', 'barchart-bars', 'streak-7days-row', 'streak-days-display',
     'section-monthly-performance', 'monthly-weeks-list', 'monthly-summary-stat',
     'section-category-insights', 'progress-category-list', 'radar-polygon',
@@ -264,6 +266,67 @@ describe('Taskly v2.0.0 Build 11 — Productivity Analytics & Version History Su
       assert.strictEqual(stats.eligibleCount, 2);
       assert.strictEqual(stats.completionRate, 50); // 50% < 80%
       assert.strictEqual(stats.isQualified, false);
+    });
+
+    test('Progress Habit Streaks card displays only Done and Pending chips while preserving internal 4-state analytics and other Progress stats', () => {
+      const html = fs.readFileSync(path.join(__dirname, '../public/index.html'), 'utf8');
+      const css = fs.readFileSync(path.join(__dirname, '../public/styles.css'), 'utf8');
+
+      const habitCardMatch = html.match(/id="section-habit-analytics">([\s\S]*?)<!-- ======================================================== -->\s*<!-- SECTION 4:/);
+      assert.ok(habitCardMatch, '#section-habit-analytics section must exist');
+      const habitSectionHtml = habitCardMatch[1];
+
+      assert.ok(habitSectionHtml.includes('id="progress-routine-chip-completed"'), 'Progress Done chip must exist');
+      assert.ok(habitSectionHtml.includes('id="progress-routine-chip-pending"'), 'Progress Pending chip must exist');
+      assert.ok(!habitSectionHtml.includes('id="progress-routine-chip-postponed"'), 'Progress Postponed chip must be removed from UI');
+      assert.ok(!habitSectionHtml.includes('id="progress-routine-chip-cancelled"'), 'Progress Cancelled chip must be removed from UI');
+      assert.ok(!habitSectionHtml.includes('Postponed'), 'Postponed indicator text must not appear in Progress Habit card');
+      assert.ok(!habitSectionHtml.includes('Cancelled'), 'Cancelled indicator text must not appear in Progress Habit card');
+
+      assert.ok(css.includes('#section-habit-analytics .progress-routine-breakdown-row'));
+      assert.ok(css.includes('[data-theme="dark"] .chip-completed'));
+      assert.ok(css.includes('[data-theme="dark"] .chip-pending'));
+
+      const { elements } = setupMockDOM();
+      const sm = clientApp.SmartListsManager;
+      sm.state.streaks = { currentStreak: 4, longestStreak: 7 };
+      sm.state.consistency = {
+        weekly: { percentage: 86, qualifyingDays: 6, totalDays: 7 },
+        monthly: { percentage: 80, qualifyingDays: 24, totalDays: 30 }
+      };
+      sm.state.dailyStats = {
+        completedCount: 3,
+        pendingCount: 2,
+        postponedCount: 1,
+        cancelledCount: 1,
+        completionRate: 50
+      };
+
+      const todayStr = HabitStreakService.toYmdString(new Date());
+      clientApp.state.todos = [
+        { id: 't1', title: 'Done Task', completed: true, dueDate: todayStr, completedAt: new Date().toISOString(), createdAt: new Date().toISOString() },
+        { id: 't2', title: 'Pending Task', completed: false, dueDate: todayStr, createdAt: new Date().toISOString() }
+      ];
+
+      clientApp.renderAnalytics();
+
+      // Done & Pending chips update accurately
+      assert.strictEqual(elements['progress-routine-chip-completed'].textContent, '✓ 3 Done');
+      assert.strictEqual(elements['progress-routine-chip-pending'].textContent, '○ 2 Pending');
+
+      // Other Progress Habit & Task statistics remain completely unaffected
+      assert.strictEqual(elements['progress-habit-daily-rate'].textContent, '50%');
+      assert.strictEqual(elements['progress-habit-weekly-rate'].textContent, '86%');
+      assert.strictEqual(elements['progress-habit-weekly-days'].textContent, '6/7 days');
+      assert.strictEqual(elements['progress-habit-monthly-rate'].textContent, '80%');
+      assert.strictEqual(elements['progress-habit-monthly-days'].textContent, '24/30 days');
+      assert.strictEqual(elements['analytics-percent'].textContent, '50%');
+      assert.strictEqual(String(elements['overview-completed-val'].textContent), '1');
+      assert.strictEqual(String(elements['overview-pending-val'].textContent), '1');
+
+      // Internal 4-state counts remain intact on SmartListsManager.state.dailyStats
+      assert.strictEqual(sm.state.dailyStats.postponedCount, 1);
+      assert.strictEqual(sm.state.dailyStats.cancelledCount, 1);
     });
   });
 

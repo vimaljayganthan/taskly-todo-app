@@ -167,10 +167,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 5. Strict Bypass: Release manifests and downloadable APK binaries
+  // 5. Strict Bypass: Release manifests, version history, service worker, and downloadable APK binaries
   if (
     url.pathname.startsWith('/releases/') ||
     url.pathname.includes('-manifest.json') ||
+    url.pathname.endsWith('/release-history.json') ||
+    url.pathname === '/sw.js' ||
     url.pathname.toLowerCase().endsWith('.apk')
   ) {
     return;
@@ -193,9 +195,21 @@ self.addEventListener('fetch', (event) => {
   );
 
   if (isCoreAsset) {
+    const matchCoreCache = async () => {
+      const cached = await caches.match(request);
+      if (cached) return cached;
+      const cachedIgnoreSearch = await caches.match(request, { ignoreSearch: true });
+      if (cachedIgnoreSearch) return cachedIgnoreSearch;
+      if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
+        const cachedIndex = await caches.match('/index.html');
+        if (cachedIndex) return cachedIndex;
+      }
+      return null;
+    };
+
     event.respondWith(
       fetch(request)
-        .then((networkResponse) => {
+        .then(async (networkResponse) => {
           if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
             const copy = networkResponse.clone();
             const cacheKey = (request.mode === 'navigate' || url.pathname === '/') ? '/index.html' : request;
@@ -203,18 +217,18 @@ self.addEventListener('fetch', (event) => {
               .then((cache) => cache.put(cacheKey, copy))
               .catch(() => {});
             if (typeof event.waitUntil === 'function') event.waitUntil(putPromise);
+            return networkResponse;
+          }
+          // Protect users against failed or partial deployments (4xx/5xx): serve known-good cached shell if available
+          if (!networkResponse || networkResponse.status >= 400) {
+            const cachedFallback = await matchCoreCache();
+            if (cachedFallback) return cachedFallback;
           }
           return networkResponse;
         })
         .catch(async () => {
-          const cached = await caches.match(request);
-          if (cached) return cached;
-          const cachedIgnoreSearch = await caches.match(request, { ignoreSearch: true });
-          if (cachedIgnoreSearch) return cachedIgnoreSearch;
-          if (request.mode === 'navigate' || url.pathname === '/' || url.pathname === '/index.html') {
-            const cachedIndex = await caches.match('/index.html');
-            if (cachedIndex) return cachedIndex;
-          }
+          const cachedFallback = await matchCoreCache();
+          if (cachedFallback) return cachedFallback;
           return new Response('Offline — Taskly requires an internet connection.', {
             status: 503,
             headers: { 'Content-Type': 'text/plain' }

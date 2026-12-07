@@ -12,6 +12,7 @@ const SmartListStore = require('./storage/smartListStore');
 const { getScopedSmartListStore } = SmartListStore;
 const HabitStreakService = require('./services/habitStreakService');
 const DailyReportScheduler = require('./services/dailyReportScheduler');
+const VersionService = require('./services/versionService');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -109,9 +110,28 @@ app.use(express.json({
   }
 }));
 
-// Static Assets: Serve public directory with caching headers in production
+// Static Assets: Enforce immediate revalidation for PWA shell, manifests, and Service Worker
 app.use(express.static(path.join(__dirname, 'public'), {
-  maxAge: process.env.NODE_ENV === 'production' ? '1d' : '0'
+  maxAge: process.env.NODE_ENV === 'production' ? '1d' : '0',
+  setHeaders: (res, filePath) => {
+    const base = path.basename(filePath || '').toLowerCase();
+    if (
+      base === 'sw.js' ||
+      base === 'version-manifest.json' ||
+      base === 'preview-manifest.json' ||
+      base === 'release-history.json'
+    ) {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    } else if (
+      base === 'index.html' ||
+      base === 'app.js' ||
+      base === 'styles.css' ||
+      base === 'manifest.json' ||
+      base === 'manifest.webmanifest'
+    ) {
+      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+    }
+  }
 }));
 
 // Centralized Version Update Manifest Endpoint (no-cache to ensure immediate updates)
@@ -124,13 +144,7 @@ app.get(['/auth/confirmed', '/auth/confirmed.html'], (req, res) => {
   res.sendFile(path.join(__dirname, 'public', 'auth', 'confirmed.html'));
 });
 
-const APP_PKG_VERSION = (() => {
-  try {
-    return require('./package.json').version || '2.10.0';
-  } catch (_) {
-    return '2.10.0';
-  }
-})();
+const APP_PKG_VERSION = VersionService.getPackageVersion();
 
 function isValidYmdDate(value) {
   if (typeof value !== 'string') return false;
@@ -268,8 +282,21 @@ function isLocalPreviewAllowed(req) {
 app.isLocalPreviewAllowed = isLocalPreviewAllowed;
 
 // ==========================================================================
-// Public Client Configuration Discovery (No Secrets Exposed)
+// Public Client Configuration & Centralized Version Discovery (No Secrets Exposed)
 // ==========================================================================
+app.get('/api/version', (req, res) => {
+  res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+  const reqHost = String(req.headers.host || req.hostname || '').split(':')[0].toLowerCase();
+  const isVercelPreviewHost = reqHost.endsWith('.vercel.app') && reqHost !== 'taskly-todo-app-4z1c.vercel.app';
+  const meta = VersionService.getVersionMetadata({
+    vercelEnv: process.env.VERCEL_ENV,
+    nodeEnv: process.env.NODE_ENV,
+    isPreview: isVercelPreviewHost || process.env.VERCEL_ENV === 'preview',
+    appUrl: getCanonicalAppUrl()
+  });
+  res.json(meta);
+});
+
 app.get('/api/config', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   const rawUrl = process.env.SUPABASE_URL || process.env.NEXT_PUBLIC_SUPABASE_URL || '';
@@ -511,9 +538,17 @@ app.post('/api/todos', async (req, res, next) => {
       : crypto.randomUUID();
     const nowIso = new Date().toISOString();
     const isCompleted = Boolean(completed);
-    const resolvedCompletedAt = isCompleted
-      ? (typeof completedAt === 'string' && completedAt.trim() ? completedAt.trim() : nowIso)
-      : null;
+    let resolvedCompletedAt = null;
+    if (isCompleted) {
+      if (typeof completedAt === 'string' && completedAt.trim()) {
+        if (isNaN(Date.parse(completedAt.trim()))) {
+          return res.status(400).json({ error: 'completedAt must be a valid ISO timestamp' });
+        }
+        resolvedCompletedAt = new Date(completedAt.trim()).toISOString();
+      } else {
+        resolvedCompletedAt = nowIso;
+      }
+    }
 
     const newTodo = {
       id: validClientId,
@@ -565,11 +600,20 @@ app.patch('/api/todos/:id', async (req, res, next) => {
 
     if (typeof completed === 'boolean') {
       updateFields.completed = completed;
-      updateFields.completedAt = completed
-        ? (typeof completedAt === 'string' && completedAt.trim() ? completedAt.trim() : nowIso)
-        : null;
-    }
-    if (typeof inProgress === 'boolean') {
+      if (completed) {
+        if (typeof completedAt === 'string' && completedAt.trim()) {
+          if (isNaN(Date.parse(completedAt.trim()))) {
+            return res.status(400).json({ error: 'completedAt must be a valid ISO timestamp' });
+          }
+          updateFields.completedAt = new Date(completedAt.trim()).toISOString();
+        } else {
+          updateFields.completedAt = nowIso;
+        }
+        updateFields.inProgress = false;
+      } else {
+        updateFields.completedAt = null;
+      }
+    } else if (typeof inProgress === 'boolean') {
       updateFields.inProgress = inProgress;
     }
 
@@ -1001,10 +1045,10 @@ app.delete('/api/smart-lists/next-day/occurrences/:routineId', async (req, res, 
     const smartStore = getScopedSmartListStore(req);
     const { routineId } = req.params;
     const date = req.query.date || req.body?.date;
-    if (!date) {
-      return res.status(400).json({ error: 'date is required' });
+    if (!date || typeof date !== 'string' || !isValidYmdDate(date.trim())) {
+      return res.status(400).json({ error: 'Valid YYYY-MM-DD date is required' });
     }
-    const result = await smartStore.removeOccurrenceFromDate(req.user.id, { routineId, date });
+    const result = await smartStore.removeOccurrenceFromDate(req.user.id, { routineId, date: date.trim() });
     res.json(result);
   } catch (err) {
     next(err);
@@ -1161,17 +1205,24 @@ app.get('/api/smart-lists/reports/:date', async (req, res, next) => {
 app.post('/api/smart-lists/reports', async (req, res, next) => {
   try {
     const smartStore = getScopedSmartListStore(req);
-    const { date, totalRoutines, completedCount, incompleteCount, completionRate, status, completedRoutines, incompleteRoutines, carryForwardDecision } = req.body || {};
-    if (!date) return res.status(400).json({ error: 'date is required' });
+    const { date, totalRoutines, eligibleCount, completedCount, incompleteCount, postponedCount, cancelledCount, completionRate, status, completedRoutines, incompleteRoutines, postponedRoutines, cancelledRoutines, carryForwardDecision } = req.body || {};
+    if (!date || typeof date !== 'string' || !isValidYmdDate(date.trim())) {
+      return res.status(400).json({ error: 'Valid YYYY-MM-DD date is required' });
+    }
     const report = await smartStore.saveReport(req.user.id, {
-      date,
+      date: date.trim(),
       totalRoutines,
+      eligibleCount,
       completedCount,
       incompleteCount,
+      postponedCount,
+      cancelledCount,
       completionRate,
       status,
       completedRoutines,
       incompleteRoutines,
+      postponedRoutines,
+      cancelledRoutines,
       carryForwardDecision
     });
     res.json(report);
@@ -1323,7 +1374,11 @@ app.use('/api/analytics', authenticateUser);
 app.get('/api/analytics/productivity', async (req, res, next) => {
   try {
     const userId = req.user.id;
-    const refDate = req.query.refDate || HabitStreakService.toYmdString(new Date());
+    const rawRefDate = req.query.refDate;
+    if (rawRefDate !== undefined && (typeof rawRefDate !== 'string' || !isValidYmdDate(rawRefDate.trim()))) {
+      return res.status(400).json({ error: 'refDate must be in YYYY-MM-DD format' });
+    }
+    const refDate = rawRefDate ? rawRefDate.trim() : HabitStreakService.toYmdString(new Date());
 
     // 1. Fetch user's tasks and Smart Lists data in parallel using request-scoped adapters
     const storage = getScopedStorage(req);

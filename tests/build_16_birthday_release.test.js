@@ -346,11 +346,11 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
   // 6. Version Modal & Release History Correction (Build 16 Fix)
   // --------------------------------------------------------------------------
   describe('6. Version Modal & Release History Correction', () => {
-    test('public/index.html static version placeholders match Build 16', () => {
+    test('public/index.html static version placeholders match current baseline release (Build 28)', () => {
       const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
-      assert.ok(indexHtml.includes('<span class="version-meta-value" id="val-installed-version">v2.4.0 (Build 16)</span>'));
-      assert.ok(indexHtml.includes('<span class="version-meta-value" id="val-latest-version">v2.4.0 (Build 16)</span>'));
-      assert.ok(indexHtml.includes('<p class="whats-new-banner-sub" id="whats-new-banner-subtitle">🎂 THE BIRTHDAY UPDATE — Taskly v2.4.0 (Build 16)</p>'));
+      assert.ok(indexHtml.includes('<span class="version-meta-value" id="val-installed-version">v2.12.0 (Build 28)</span>'));
+      assert.ok(indexHtml.includes('<span class="version-meta-value" id="val-latest-version">v2.12.0 (Build 28)</span>'));
+      assert.ok(indexHtml.includes('<p class="whats-new-banner-sub" id="whats-new-banner-subtitle">Taskly v2.12.0 (Build 28)</p>'));
     });
 
     test('renderUI renders Installed Version and Latest Approved as v2.4.0 (Build 16) when running on Build 16 manifest', () => {
