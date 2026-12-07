@@ -376,6 +376,15 @@ function mapRoutineFromDb(row, markerCompletions = []) {
   };
 }
 
+const REPORT_SUMMARY_COLUMNS = [
+  'id', 'user_id', 'date',
+  'total_routines', 'eligible_count', 'completed_count', 'incomplete_count',
+  'postponed_count', 'cancelled_count', 'completion_rate', 'is_streak_qualified',
+  'status', 'status_badge', 'closing_statement',
+  'completed_routines', 'incomplete_routines', 'postponed_routines', 'cancelled_routines',
+  'is_reconciled', 'carry_forward_decision', 'created_at', 'updated_at'
+].join(',');
+
 class SupabaseSmartListAdapter {
   constructor(supabaseClient, options = {}) {
     if (!supabaseClient || typeof supabaseClient.from !== 'function') {
@@ -392,6 +401,7 @@ class SupabaseSmartListAdapter {
       settings: options.settingsTable || 'smart_routine_settings'
     };
     this._settingsQueue = new Map();
+    this._inFlightReconcile = new Map();
   }
 
   _withSettingsLock(userId, fn) {
@@ -490,10 +500,14 @@ class SupabaseSmartListAdapter {
       if (!this._isMissingColumnError(err) || !Array.isArray(optionalCols) || optionalCols.length === 0) {
         throw err;
       }
-      const fallbackPayload = { ...payload };
-      for (const col of optionalCols) {
-        delete fallbackPayload[col];
-      }
+      const stripCols = (item) => {
+        const copy = { ...item };
+        for (const col of optionalCols) {
+          delete copy[col];
+        }
+        return copy;
+      };
+      const fallbackPayload = Array.isArray(payload) ? payload.map(stripCols) : stripCols(payload);
       const data = await this._exec(buildQuery(fallbackPayload), `${opName}.schemaFallback`);
       return { data, usedSchemaFallback: true };
     }
@@ -1688,7 +1702,7 @@ class SupabaseSmartListAdapter {
 
   async enforceHistoryRetention(userId, maxReports = 10) {
     const validUserId = this._validateUserId(userId, 'enforceHistoryRetention');
-    const limit = typeof maxReports === 'number' && maxReports > 0 ? maxReports : 10;
+    const limit = typeof maxReports === 'number' && maxReports > 0 ? Math.floor(maxReports) : 10;
 
     const rows = await this._exec(
       this.client
@@ -1699,31 +1713,92 @@ class SupabaseSmartListAdapter {
       'enforceHistoryRetention.fetch'
     );
 
-    const sorted = (Array.isArray(rows) ? rows : [])
-      .map(mapReportFromDb)
-      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-
-    if (sorted.length > limit) {
-      const excessIds = sorted.slice(limit).map(r => r.id).filter(Boolean);
-      if (excessIds.length > 0) {
-        await this._exec(
-          this.client
-            .from(this.tables.reports)
-            .delete()
-            .eq('user_id', validUserId)
-            .in('id', excessIds),
-          'enforceHistoryRetention.prune'
-        );
+    const mapped = (Array.isArray(rows) ? rows : []).map(mapReportFromDb).filter(Boolean);
+    const byDate = new Map();
+    for (const rep of mapped) {
+      const cleanDate = typeof rep.date === 'string' ? rep.date.slice(0, 10) : '';
+      if (!cleanDate) continue;
+      rep.date = cleanDate;
+      const existing = byDate.get(cleanDate);
+      if (!existing) {
+        byDate.set(cleanDate, rep);
+      } else {
+        const prevTs = Date.parse(existing.updatedAt || existing.createdAt || '') || 0;
+        const nextTs = Date.parse(rep.updatedAt || rep.createdAt || '') || 0;
+        if (nextTs >= prevTs) {
+          byDate.set(cleanDate, rep);
+        }
       }
-      return sorted.slice(0, limit);
     }
 
-    return sorted;
+    const sorted = Array.from(byDate.values())
+      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const retained = sorted.slice(0, limit);
+    const keepIds = new Set(retained.map(r => r.id).filter(Boolean));
+    const excessIds = mapped.filter(r => r && r.id && !keepIds.has(r.id)).map(r => r.id);
+
+    if (excessIds.length > 0) {
+      await this._exec(
+        this.client
+          .from(this.tables.reports)
+          .delete()
+          .eq('user_id', validUserId)
+          .in('id', excessIds),
+        'enforceHistoryRetention.prune'
+      );
+    }
+
+    return retained;
   }
 
   async getReports(userId, options = {}) {
     const validUserId = this._validateUserId(userId, 'getReports');
-    const limit = typeof options?.limit === 'number' && options.limit > 0 ? options.limit : 10;
+    const limit = typeof options?.limit === 'number' && options.limit > 0 ? Math.floor(options.limit) : 10;
+    const selectCols = options?.summaryOnly ? REPORT_SUMMARY_COLUMNS : '*';
+
+    let rows;
+    try {
+      rows = await this._exec(
+        this.client
+          .from(this.tables.reports)
+          .select(selectCols)
+          .eq('user_id', validUserId)
+          .order('date', { ascending: false })
+          .limit(limit + 1),
+        'getReports.fetch'
+      );
+    } catch (err) {
+      if (selectCols !== '*' && this._isMissingColumnError(err)) {
+        rows = await this._exec(
+          this.client
+            .from(this.tables.reports)
+            .select('*')
+            .eq('user_id', validUserId)
+            .order('date', { ascending: false })
+            .limit(limit + 1),
+          'getReports.fetchFallback'
+        );
+      } else {
+        throw err;
+      }
+    }
+
+    const mapped = (Array.isArray(rows) ? rows : []).map(mapReportFromDb).filter(Boolean);
+    const seenDates = new Set();
+    let hasDuplicates = false;
+    for (const rep of mapped) {
+      if (!rep.date || seenDates.has(rep.date)) {
+        hasDuplicates = true;
+        break;
+      }
+      seenDates.add(rep.date);
+    }
+
+    // Fast path: <= limit distinct rows returned in descending date order -> 1 bounded query, zero cleanup roundtrips
+    if (mapped.length <= limit && !hasDuplicates) {
+      return mapped;
+    }
+
     const retained = await this.enforceHistoryRetention(validUserId, limit);
     return retained.slice(0, limit);
   }
@@ -1942,7 +2017,21 @@ class SupabaseSmartListAdapter {
 
   async reconcileDailyReports(userId, options = {}) {
     const validUserId = this._validateUserId(userId, 'reconcileDailyReports');
+    const inflightKey = `${validUserId}|${options.localDate || ''}|${options.startDate || ''}|${options.endDate || ''}|${Boolean(options.forceToday)}`;
+    if (!options.now && this._inFlightReconcile.has(inflightKey)) {
+      return this._inFlightReconcile.get(inflightKey);
+    }
 
+    const run = this._runReconcileDailyReports(validUserId, options).finally(() => {
+      this._inFlightReconcile.delete(inflightKey);
+    });
+    if (!options.now) {
+      this._inFlightReconcile.set(inflightKey, run);
+    }
+    return run;
+  }
+
+  async _runReconcileDailyReports(validUserId, options = {}) {
     const [userSettings, userRoutines, userCompletions, existingReports] = await Promise.all([
       this.getSettings(validUserId),
       this.getRoutines(validUserId),
@@ -1950,11 +2039,16 @@ class SupabaseSmartListAdapter {
       this._exec(
         this.client
           .from(this.tables.reports)
-          .select('*')
+          .select('id, date, updated_at, created_at')
           .eq('user_id', validUserId)
           .order('date', { ascending: true }),
         'reconcileDailyReports.fetchReports'
-      ).then(rows => (Array.isArray(rows) ? rows.map(mapReportFromDb) : []))
+      ).then(rows => (Array.isArray(rows) ? rows.map(r => ({
+        id: r.id,
+        date: typeof r.date === 'string' ? r.date.slice(0, 10) : r.date,
+        updatedAt: r.updated_at || r.updatedAt || null,
+        createdAt: r.created_at || r.createdAt || null
+      })) : []))
     ]);
 
     const tz = options.timezone || userSettings.timezone || 'UTC';
@@ -1988,7 +2082,8 @@ class SupabaseSmartListAdapter {
     if (earliestYmd < minAllowedDate) earliestYmd = minAllowedDate;
 
     const maxEndDate = options.endDate ? toYmdString(options.endDate) : currentLocalDate;
-    const generated = [];
+    const pendingPayloads = [];
+    const pendingComputed = [];
     let cursor = earliestYmd;
 
     while (cursor <= maxEndDate) {
@@ -2040,7 +2135,7 @@ class SupabaseSmartListAdapter {
           const incompleteCount = incompleteTitles.length;
           const rate = eligibleCount > 0 ? Math.round((completedCount / eligibleCount) * 100) : 0;
 
-          const newReport = await this.saveReport(validUserId, {
+          const computed = computeReportFields(validUserId, {
             date: cursor,
             totalRoutines: totalCount,
             completedRoutines: completedTitles,
@@ -2053,13 +2148,70 @@ class SupabaseSmartListAdapter {
             routinesSnapshot,
             carryForwardDecision: 'pending',
             isReconciled: true
-          }, { overwrite: false });
+          });
 
-          generated.push(newReport);
+          pendingComputed.push(computed);
+          pendingPayloads.push({
+            id: computed.id,
+            user_id: validUserId,
+            date: computed.date,
+            total_routines: computed.totalRoutines,
+            eligible_count: computed.eligibleCount,
+            completed_count: computed.completedCount,
+            incomplete_count: computed.incompleteCount,
+            postponed_count: computed.postponedCount,
+            cancelled_count: computed.cancelledCount,
+            completion_rate: computed.completionRate,
+            is_streak_qualified: computed.isStreakQualified,
+            status: computed.status,
+            status_badge: computed.statusBadge,
+            closing_statement: computed.closingStatement,
+            completed_routines: computed.completedRoutines,
+            incomplete_routines: computed.incompleteRoutines,
+            postponed_routines: computed.postponedRoutines,
+            cancelled_routines: computed.cancelledRoutines,
+            routines_snapshot: computed.routinesSnapshot,
+            is_reconciled: true,
+            carry_forward_decision: computed.carryForwardDecision,
+            created_at: computed.createdAt,
+            updated_at: computed.updatedAt
+          });
           existingDateSet.add(cursor);
         }
       }
       cursor = addDays(cursor, 1);
+    }
+
+    let generated = [];
+    if (pendingPayloads.length > 0) {
+      const { data: upsertedRows, usedSchemaFallback } = await this._mutateWithOptionalColumns(
+        (rowsPayload) => this.client
+          .from(this.tables.reports)
+          .upsert(rowsPayload, { onConflict: 'user_id,date', ignoreDuplicates: true })
+          .select('*'),
+        pendingPayloads,
+        ['status_badge', 'closing_statement', 'is_reconciled', 'routines_snapshot'],
+        'reconcileDailyReports.batchUpsert'
+      );
+
+      if (Array.isArray(upsertedRows) && upsertedRows.length > 0) {
+        const computedByDate = new Map(pendingComputed.map(c => [c.date, c]));
+        generated = upsertedRows.map(row => {
+          const mapped = mapReportFromDb(row);
+          if (usedSchemaFallback && mapped && computedByDate.has(mapped.date)) {
+            const orig = computedByDate.get(mapped.date);
+            mapped.routinesSnapshot = orig.routinesSnapshot;
+            mapped.isReconciled = true;
+          }
+          return mapped;
+        }).filter(Boolean);
+      } else {
+        generated = pendingComputed;
+      }
+
+      if (existingDateSet.size > 10) {
+        await this.enforceHistoryRetention(validUserId, 10);
+      }
     }
 
     return {

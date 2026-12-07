@@ -1135,7 +1135,12 @@ app.get('/api/smart-lists/performance', async (req, res, next) => {
 app.get('/api/smart-lists/reports', async (req, res, next) => {
   try {
     const smartStore = getScopedSmartListStore(req);
-    const reports = await smartStore.getReports(req.user.id);
+    const limitParam = parseInt(req.query?.limit, 10);
+    const reports = await smartStore.getReports(req.user.id, {
+      limit: Number.isFinite(limitParam) && limitParam > 0 && limitParam <= 10 ? limitParam : 10,
+      summaryOnly: req.query?.summary === '1' || req.query?.summary === 'true'
+    });
+    res.setHeader('Cache-Control', 'no-store');
     res.json(reports);
   } catch (err) {
     next(err);

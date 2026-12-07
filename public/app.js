@@ -2131,6 +2131,14 @@ function syncAuthSignOut() {
   if (typeof syncCustomCategoriesToDOM === 'function') {
     syncCustomCategoriesToDOM('Personal');
   }
+  if (typeof TasklyTodoBackups !== 'undefined') {
+    TasklyTodoBackups._openBackupMenuId = null;
+    TasklyTodoBackups._pendingRestoreTaskId = null;
+    TasklyTodoBackups._lastBackupListKey = null;
+  }
+  if (typeof closeRestoreTaskConfirm === 'function') {
+    closeRestoreTaskConfirm();
+  }
   if (typeof SmartListsManager !== 'undefined') {
     SmartListsManager.clearLocalState();
   }
@@ -3011,7 +3019,7 @@ if (typeof document !== 'undefined') {
         }
       }
       await TasklyNotifications.init();
-      await TasklyUpdateManager.init();
+      await TasklyUpdateManager.init({ checkOnActive: true });
     };
 
     if (TasklyLaunchAnimation.state.isPlaying) {
@@ -5599,6 +5607,13 @@ const TasklyNotifications = {
     const taskId = extra.taskId || extra.sourceId;
     const noteId = extra.noteId || extra.sourceId;
 
+    if (notification?.id === 990002 || extra?.type === 'app_update') {
+      if (typeof TasklyUpdateManager !== 'undefined' && typeof TasklyUpdateManager.openModal === 'function') {
+        TasklyUpdateManager.openModal();
+      }
+      return;
+    }
+
     if (notification?.id === 990001 || extra?.type === 'smart_lists_summary') {
       showMainFlow('smart-lists');
     try {
@@ -5886,7 +5901,11 @@ const TasklyNotifications = {
     this.markAsRead(id);
     this.closeModal();
 
-    if (notif.sourceType === 'task' || notif.type?.includes('task') || notif.type?.includes('deadline')) {
+    if (notif.sourceType === 'app_update' || notif.type === 'app_update') {
+      if (typeof TasklyUpdateManager !== 'undefined' && typeof TasklyUpdateManager.openModal === 'function') {
+        TasklyUpdateManager.openModal();
+      }
+    } else if (notif.sourceType === 'task' || notif.type?.includes('task') || notif.type?.includes('deadline')) {
       showMainFlow('home');
       if (notif.sourceId) {
         setTimeout(() => {
@@ -6561,7 +6580,24 @@ function showMainFlow(tabName = 'home', pushHistory = true) {
   });
 
   // Update views once per tab transition (renderAll covers Home, QuickNotes, Calendar, Analytics, Profile)
+  if (tabName !== 'progress' && typeof TasklyTodoBackups !== 'undefined') {
+    TasklyTodoBackups._openBackupMenuId = null;
+  }
   renderAll(false);
+  if (tabName === 'progress' && isAuthenticated() && !isClientOffline()) {
+    if (!state.todosLoaded && !state.__initialSessionSyncStarted) {
+      fetchTodos().catch(() => {});
+    }
+    if (typeof SmartListsManager !== 'undefined' && (!SmartListsManager.state.isInitialized || !SmartListsManager.state._hasBackendStats)) {
+      SmartListsManager.fetchStreaksAndStats(SmartListsManager.state.activeDate)
+        .then(() => {
+          if (state.activeTab === 'progress' && typeof renderAnalytics === 'function') {
+            renderAnalytics();
+          }
+        })
+        .catch(() => {});
+    }
+  }
   if (tabName === 'smart-lists' && typeof SmartListsManager !== 'undefined') {
     if (typeof SmartListsManager.onTabActivated === 'function') {
       SmartListsManager.onTabActivated();
@@ -6621,6 +6657,7 @@ function updateCarouselSlide(idx) {
 // ==========================================================================
 let __todosFetchSeq = 0;
 const __inFlightToggleTasks = new Set();
+const __inFlightRestoreTasks = new Set();
 const __inFlightDeleteTasks = new Set();
 const __inFlightCreatePromises = new Map();
 const __inFlightCreateMutations = new Map();
@@ -6696,6 +6733,29 @@ const TasklyTodoBackups = {
   TOMBSTONE_PREFIX: 'taskly_deleted_todo_ids_',
   PENDING_OPS_PREFIX: 'taskly_pending_todo_ops_',
   QUARANTINED_OPS_PREFIX: 'taskly_quarantined_todo_ops_',
+  SNAPSHOT_PREFIX: 'taskly_todo_backup_snapshot_',
+  BACKUP_FORMAT: 'taskly-todo-backup',
+  BACKUP_SCHEMA_VERSION: 1,
+
+  backupOpState: {
+    status: 'idle', // 'idle' | 'backing_up' | 'restoring' | 'completed' | 'error' | 'cancelled'
+    mode: null,     // null | 'backup' | 'restore'
+    percent: 0,
+    total: 0,
+    processed: 0,
+    message: '',
+    errorMessage: null,
+    lastBackupAt: null,
+    lastBackupSha256: null,
+    lastBackupCount: 0,
+    lastRestoreAt: null,
+    lastRestoreCount: 0
+  },
+  _activeBackupOpToken: null,
+  _backupOpCancelled: false,
+  _openBackupMenuId: null,
+  _pendingRestoreTaskId: null,
+  _lastBackupListKey: null,
 
   getScopeUserId(explicitUserId = null) {
     if (explicitUserId) return String(explicitUserId);
@@ -6708,23 +6768,172 @@ const TasklyTodoBackups = {
     return null;
   },
 
-  _readJson(key, fallback) {
+  _classifyStorageError(err, actionLabel = 'access storage') {
+    const name = String(err?.name || '');
+    const msg = String(err?.message || err || '');
+    if (
+      name === 'QuotaExceededError' ||
+      name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
+      /quota|exceeded|storage\s+full|no space/i.test(msg)
+    ) {
+      const out = new Error(`Insufficient local storage space while trying to ${actionLabel}. Free up storage and try again.`);
+      out.code = 'STORAGE_QUOTA_EXCEEDED';
+      return out;
+    }
+    if (
+      name === 'SecurityError' ||
+      name === 'NotAllowedError' ||
+      name === 'NotReadableError' ||
+      /permission|denied|access|securityerror|eacces|eperm/i.test(msg)
+    ) {
+      const out = new Error(`Storage permission error while trying to ${actionLabel}: ${msg || 'Access denied'}`);
+      out.code = 'STORAGE_PERMISSION_DENIED';
+      return out;
+    }
+    return err instanceof Error ? err : new Error(msg || `Failed to ${actionLabel}`);
+  },
+
+  _checkStorageWritable() {
+    if (typeof localStorage === 'undefined') {
+      const err = new Error('Local storage is unavailable or blocked by browser/device permissions.');
+      err.code = 'STORAGE_PERMISSION_DENIED';
+      throw err;
+    }
+    const probeKey = '__taskly_storage_probe__';
+    try {
+      localStorage.setItem(probeKey, '1');
+      localStorage.removeItem(probeKey);
+      return true;
+    } catch (err) {
+      throw this._classifyStorageError(err, 'verify storage write permissions');
+    }
+  },
+
+  computeSha256Hex(input) {
+    const str = typeof input === 'string' ? input : JSON.stringify(input);
+    const bytes = [];
+    for (let i = 0; i < str.length; i++) {
+      let code = str.charCodeAt(i);
+      if (code < 0x80) {
+        bytes.push(code);
+      } else if (code < 0x800) {
+        bytes.push(0xc0 | (code >> 6), 0x80 | (code & 0x3f));
+      } else if (code >= 0xd800 && code <= 0xdbff && i + 1 < str.length) {
+        const next = str.charCodeAt(++i);
+        const cp = 0x10000 + (((code - 0xd800) << 10) | (next - 0xdc00));
+        bytes.push(
+          0xf0 | (cp >> 18),
+          0x80 | ((cp >> 12) & 0x3f),
+          0x80 | ((cp >> 6) & 0x3f),
+          0x80 | (cp & 0x3f)
+        );
+      } else {
+        bytes.push(0xe0 | (code >> 12), 0x80 | ((code >> 6) & 0x3f), 0x80 | (code & 0x3f));
+      }
+    }
+    const K = [
+      0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+      0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+      0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+      0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+      0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+      0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+      0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+      0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+    ];
+    const H = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    const bitLen = bytes.length * 8;
+    bytes.push(0x80);
+    while ((bytes.length % 64) !== 56) bytes.push(0);
+    const hiLen = Math.floor(bitLen / 0x100000000);
+    const loLen = bitLen >>> 0;
+    bytes.push(
+      (hiLen >>> 24) & 0xff, (hiLen >>> 16) & 0xff, (hiLen >>> 8) & 0xff, hiLen & 0xff,
+      (loLen >>> 24) & 0xff, (loLen >>> 16) & 0xff, (loLen >>> 8) & 0xff, loLen & 0xff
+    );
+    const w = new Array(64);
+    const rotr = (n, x) => (x >>> n) | (x << (32 - n));
+    for (let offset = 0; offset < bytes.length; offset += 64) {
+      for (let i = 0; i < 16; i++) {
+        const j = offset + i * 4;
+        w[i] = ((bytes[j] << 24) | (bytes[j + 1] << 16) | (bytes[j + 2] << 8) | bytes[j + 3]) >>> 0;
+      }
+      for (let i = 16; i < 64; i++) {
+        const s0 = rotr(7, w[i - 15]) ^ rotr(18, w[i - 15]) ^ (w[i - 15] >>> 3);
+        const s1 = rotr(17, w[i - 2]) ^ rotr(19, w[i - 2]) ^ (w[i - 2] >>> 10);
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) >>> 0;
+      }
+      let [a, b, c, d, e, f, g, h] = H;
+      for (let i = 0; i < 64; i++) {
+        const S1 = rotr(6, e) ^ rotr(11, e) ^ rotr(25, e);
+        const ch = (e & f) ^ (~e & g);
+        const temp1 = (h + S1 + ch + K[i] + w[i]) >>> 0;
+        const S0 = rotr(2, a) ^ rotr(13, a) ^ rotr(22, a);
+        const maj = (a & b) ^ (a & c) ^ (b & c);
+        const temp2 = (S0 + maj) >>> 0;
+        h = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+      H[0] = (H[0] + a) >>> 0; H[1] = (H[1] + b) >>> 0;
+      H[2] = (H[2] + c) >>> 0; H[3] = (H[3] + d) >>> 0;
+      H[4] = (H[4] + e) >>> 0; H[5] = (H[5] + f) >>> 0;
+      H[6] = (H[6] + g) >>> 0; H[7] = (H[7] + h) >>> 0;
+    }
+    return H.map(v => v.toString(16).padStart(8, '0')).join('');
+  },
+
+  _canonicalBackupPayload(envelope) {
+    return JSON.stringify({
+      format: envelope.format,
+      version: envelope.version,
+      appVersion: envelope.appVersion || null,
+      versionCode: envelope.versionCode || null,
+      userId: envelope.userId || null,
+      createdAt: envelope.createdAt || null,
+      count: envelope.count,
+      records: envelope.records,
+      meta: envelope.meta || {}
+    });
+  },
+
+  _readJson(key, fallback, diagnostics = null) {
     try {
       if (typeof localStorage === 'undefined' || !key) return fallback;
       const raw = localStorage.getItem(key);
       if (!raw) return fallback;
       const parsed = JSON.parse(raw);
       return parsed == null ? fallback : parsed;
-    } catch (_) {
+    } catch (err) {
+      if (diagnostics && typeof diagnostics === 'object') {
+        diagnostics.corrupted = true;
+        diagnostics.error = err;
+      }
       return fallback;
+    }
+  },
+
+  _writeJsonStrict(key, value) {
+    if (typeof localStorage === 'undefined' || !key) {
+      const err = new Error('Local storage is unavailable.');
+      err.code = 'STORAGE_PERMISSION_DENIED';
+      throw err;
+    }
+    try {
+      localStorage.setItem(key, JSON.stringify(value));
+      return true;
+    } catch (err) {
+      throw this._classifyStorageError(err, 'save backup data');
     }
   },
 
   _writeJson(key, value) {
     try {
-      if (typeof localStorage === 'undefined' || !key) return;
+      if (typeof localStorage === 'undefined' || !key) return false;
       localStorage.setItem(key, JSON.stringify(value));
-    } catch (_) {}
+      return true;
+    } catch (_) {
+      return false;
+    }
   },
 
   readBackupMetaMap(userId = null) {
@@ -7082,14 +7291,22 @@ const TasklyTodoBackups = {
     };
   },
 
-  dedupeTodos(todos = [], metaMap = null, tombstones = null) {
+  dedupeTodos(todos = [], metaMap = null, tombstones = null, userId = null) {
     const byId = new Map();
-    const resolvedMeta = metaMap || this.readBackupMetaMap();
-    const resolvedTombstones = tombstones || this.readDeletedTombstones();
+    const uid = this.getScopeUserId(userId);
+    const resolvedMeta = metaMap || this.readBackupMetaMap(uid);
+    const resolvedTombstones = tombstones || this.readDeletedTombstones(uid);
 
     for (const raw of (Array.isArray(todos) ? todos : [])) {
       const normalized = this.normalizeTodo(raw, resolvedMeta);
       if (!normalized) continue;
+      if (uid && normalized.userId && String(normalized.userId) !== String(uid) && normalized.userId !== 'local-user') {
+        continue;
+      }
+      if (uid && (!normalized.userId || normalized.userId === 'local-user')) {
+        normalized.userId = uid;
+        normalized.user_id = uid;
+      }
       const key = String(normalized.id);
       if (Object.prototype.hasOwnProperty.call(resolvedTombstones, key)) {
         continue;
@@ -7386,22 +7603,566 @@ const TasklyTodoBackups = {
 
     this.savePendingOps(remaining, uid);
     return { flushed, remaining: remaining.length, quarantined };
+  },
+
+  _updateBackupOpState(patch = {}, onProgress = null) {
+    this.backupOpState = Object.assign({}, this.backupOpState, patch);
+    if (typeof onProgress === 'function') {
+      try {
+        onProgress(Object.assign({}, this.backupOpState));
+      } catch (_) {}
+    }
+    this.renderBackupOperationState();
+  },
+
+  cancelBackupOperation() {
+    if (!this._activeBackupOpToken) {
+      return false;
+    }
+    this._backupOpCancelled = true;
+    this._updateBackupOpState({
+      status: 'cancelled',
+      percent: 0,
+      message: 'Operation cancelled. No partial backup or restore was committed.',
+      errorMessage: null
+    });
+    return true;
+  },
+
+  _assertNotCancelled(token, onCancelMessage = 'Operation was interrupted or cancelled.') {
+    if (this._backupOpCancelled || this._activeBackupOpToken !== token) {
+      const err = new Error(onCancelMessage);
+      err.code = 'BACKUP_OP_CANCELLED';
+      throw err;
+    }
+  },
+
+  validateBackupEnvelope(rawInput) {
+    if (rawInput == null || rawInput === '') {
+      const err = new Error('Backup file is missing or empty.');
+      err.code = 'INVALID_BACKUP_EMPTY';
+      throw err;
+    }
+    let parsed = rawInput;
+    if (typeof rawInput === 'string') {
+      try {
+        parsed = JSON.parse(rawInput);
+      } catch (_) {
+        const err = new Error('Invalid backup file: content is not valid JSON.');
+        err.code = 'INVALID_BACKUP_JSON';
+        throw err;
+      }
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      const err = new Error('Invalid backup file structure.');
+      err.code = 'INVALID_BACKUP_SCHEMA';
+      throw err;
+    }
+    if (parsed.format !== this.BACKUP_FORMAT || Number(parsed.version) !== this.BACKUP_SCHEMA_VERSION) {
+      const err = new Error('Unsupported or invalid Taskly todo backup format.');
+      err.code = 'INVALID_BACKUP_SCHEMA';
+      throw err;
+    }
+    if (!Array.isArray(parsed.records)) {
+      const err = new Error('Invalid backup file: records list is missing.');
+      err.code = 'INVALID_BACKUP_SCHEMA';
+      throw err;
+    }
+    if (typeof parsed.count !== 'number' || parsed.count !== parsed.records.length) {
+      const err = new Error('Incomplete or corrupted backup file: record count does not match contents.');
+      err.code = 'CORRUPTED_BACKUP_COUNT';
+      throw err;
+    }
+    if (typeof parsed.sha256 !== 'string' || !/^[a-f0-9]{64}$/i.test(parsed.sha256.trim())) {
+      const err = new Error('Invalid backup file: missing SHA-256 integrity checksum.');
+      err.code = 'CORRUPTED_BACKUP_CHECKSUM';
+      throw err;
+    }
+    const recomputed = this.computeSha256Hex(this._canonicalBackupPayload(parsed));
+    if (recomputed.toLowerCase() !== parsed.sha256.trim().toLowerCase()) {
+      const err = new Error('Corrupted backup file: SHA-256 integrity checksum mismatch.');
+      err.code = 'CORRUPTED_BACKUP_CHECKSUM';
+      throw err;
+    }
+
+    const seenIds = new Set();
+    const cleanRecords = [];
+    for (let i = 0; i < parsed.records.length; i++) {
+      const r = parsed.records[i];
+      if (!r || typeof r !== 'object' || !r.id || typeof r.title !== 'string' || !r.title.trim()) {
+        const err = new Error(`Invalid backup record at index ${i}.`);
+        err.code = 'INVALID_BACKUP_RECORD';
+        throw err;
+      }
+      const rid = String(r.id);
+      if (seenIds.has(rid)) {
+        continue;
+      }
+      seenIds.add(rid);
+      cleanRecords.push(r);
+    }
+
+    return {
+      ...parsed,
+      records: cleanRecords
+    };
+  },
+
+  async readBackupFileSource(source) {
+    if (!source) {
+      const err = new Error('Backup file is missing.');
+      err.code = 'MISSING_BACKUP_FILE';
+      throw err;
+    }
+    if (typeof source === 'string' || (typeof source === 'object' && !source.name && typeof source.text !== 'function' && typeof source.arrayBuffer !== 'function' && !source.format)) {
+      if (typeof source === 'string') return source;
+    }
+    if (typeof source === 'object' && source.format && Array.isArray(source.records)) {
+      return source;
+    }
+    if (typeof source.size === 'number' && source.size === 0) {
+      const err = new Error('Selected backup file is empty (0 bytes).');
+      err.code = 'INVALID_BACKUP_EMPTY';
+      throw err;
+    }
+    if (typeof source.text === 'function') {
+      try {
+        return await source.text();
+      } catch (err) {
+        throw this._classifyStorageError(err, 'read backup file');
+      }
+    }
+    if (typeof FileReader !== 'undefined' && typeof Blob !== 'undefined' && source instanceof Blob) {
+      return await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(this._classifyStorageError(reader.error || new Error('File read failed'), 'read backup file'));
+        reader.onabort = () => {
+          const abortErr = new Error('Backup file read was interrupted.');
+          abortErr.code = 'BACKUP_OP_CANCELLED';
+          reject(abortErr);
+        };
+        try {
+          reader.readAsText(source);
+        } catch (err) {
+          reject(this._classifyStorageError(err, 'read backup file'));
+        }
+      });
+    }
+    const err = new Error('Missing or unreadable backup file source.');
+    err.code = 'MISSING_BACKUP_FILE';
+    throw err;
+  },
+
+  async createTodoBackup(options = {}) {
+    const uid = this.getScopeUserId(options.userId || null);
+    if (!uid) {
+      const err = new Error('Sign in is required before creating a todo backup.');
+      err.code = 'AUTH_REQUIRED';
+      this._updateBackupOpState({ status: 'error', mode: 'backup', percent: 0, message: err.message, errorMessage: err.message });
+      return { ok: false, error: err.message, code: err.code };
+    }
+
+    if (this._activeBackupOpToken) {
+      const dupErr = new Error('A backup or restore operation is already in progress.');
+      return { ok: false, error: dupErr.message, code: 'DUPLICATE_BACKUP_OPERATION' };
+    }
+
+    const token = `bk_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    this._activeBackupOpToken = token;
+    this._backupOpCancelled = false;
+
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    const yieldStep = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    try {
+      this._updateBackupOpState({
+        status: 'backing_up',
+        mode: 'backup',
+        percent: 10,
+        processed: 0,
+        total: 0,
+        message: 'Checking storage permissions…',
+        errorMessage: null
+      }, onProgress);
+
+      this._checkStorageWritable();
+      await yieldStep();
+      this._assertNotCancelled(token, 'Backup creation was cancelled before collecting todos.');
+
+      const records = this.getAllBackupRecords();
+      const total = records.length;
+      const metaMap = this.readBackupMetaMap(uid);
+
+      this._updateBackupOpState({
+        status: 'backing_up',
+        mode: 'backup',
+        percent: 45,
+        processed: total,
+        total,
+        message: `Packaging ${total} verified todo record${total === 1 ? '' : 's'}…`
+      }, onProgress);
+
+      await yieldStep();
+      this._assertNotCancelled(token, 'Backup creation was cancelled.');
+
+      const createdAt = new Date().toISOString();
+      const baseEnvelope = {
+        format: this.BACKUP_FORMAT,
+        version: this.BACKUP_SCHEMA_VERSION,
+        appVersion: (typeof TasklyUpdateManager !== 'undefined' && TasklyUpdateManager.config?.fallbackVersionName) || '2.11.0',
+        versionCode: (typeof TasklyUpdateManager !== 'undefined' && TasklyUpdateManager.config?.fallbackVersionCode) || 270,
+        userId: uid,
+        createdAt,
+        count: total,
+        records: records.map(r => Object.assign({}, r)),
+        meta: Object.assign({}, metaMap)
+      };
+
+      const sha256 = this.computeSha256Hex(this._canonicalBackupPayload(baseEnvelope));
+      const envelope = Object.assign({}, baseEnvelope, { sha256 });
+      const serialized = JSON.stringify(envelope, null, 2);
+      const filename = `taskly-todos-backup-${createdAt.slice(0, 10)}.json`;
+
+      this._updateBackupOpState({
+        status: 'backing_up',
+        mode: 'backup',
+        percent: 75,
+        processed: total,
+        total,
+        message: 'Saving verified local backup snapshot…'
+      }, onProgress);
+
+      await yieldStep();
+      this._assertNotCancelled(token, 'Backup creation was cancelled before writing.');
+
+      // Persist verified snapshot + export atomically; only report completed once both succeed
+      const prevSnapshotRaw = (typeof localStorage !== 'undefined') ? localStorage.getItem(`${this.SNAPSHOT_PREFIX}${uid}`) : null;
+      try {
+        this._writeJsonStrict(`${this.SNAPSHOT_PREFIX}${uid}`, envelope);
+        if (typeof options.exportFile === 'function') {
+          await options.exportFile({ filename, content: serialized, envelope });
+        } else if (typeof document !== 'undefined' && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+          const blob = new Blob([serialized], { type: 'application/json' });
+          const url = URL.createObjectURL(blob);
+          const link = document.createElement('a');
+          link.href = url;
+          link.download = filename;
+          if (document.body && typeof document.body.appendChild === 'function') {
+            document.body.appendChild(link);
+          }
+          if (typeof link.click === 'function') link.click();
+          if (document.body && typeof document.body.removeChild === 'function' && link.parentNode === document.body) {
+            document.body.removeChild(link);
+          }
+          setTimeout(() => { try { URL.revokeObjectURL(url); } catch (_) {} }, 1000);
+        }
+      } catch (writeErr) {
+        try {
+          if (typeof localStorage !== 'undefined') {
+            if (prevSnapshotRaw !== null) localStorage.setItem(`${this.SNAPSHOT_PREFIX}${uid}`, prevSnapshotRaw);
+            else localStorage.removeItem(`${this.SNAPSHOT_PREFIX}${uid}`);
+          }
+        } catch (_) {}
+        throw this._classifyStorageError(writeErr, 'export backup file');
+      }
+
+      this._assertNotCancelled(token, 'Backup creation was interrupted.');
+
+      this._updateBackupOpState({
+        status: 'completed',
+        mode: 'backup',
+        percent: 100,
+        processed: total,
+        total,
+        lastBackupAt: createdAt,
+        lastBackupSha256: sha256,
+        lastBackupCount: total,
+        message: `Backup verified and created (${total} record${total === 1 ? '' : 's'}).`,
+        errorMessage: null
+      }, onProgress);
+
+      return { ok: true, filename, envelope, sha256, count: total, createdAt };
+    } catch (err) {
+      const classified = this._classifyStorageError(err, 'create backup');
+      const isCancelled = err?.code === 'BACKUP_OP_CANCELLED';
+      this._updateBackupOpState({
+        status: isCancelled ? 'cancelled' : 'error',
+        mode: 'backup',
+        percent: 0,
+        message: classified.message,
+        errorMessage: isCancelled ? null : classified.message
+      }, onProgress);
+      return {
+        ok: false,
+        cancelled: isCancelled,
+        code: err?.code || classified.code || 'BACKUP_ERROR',
+        error: classified.message
+      };
+    } finally {
+      if (this._activeBackupOpToken === token) {
+        this._activeBackupOpToken = null;
+      }
+      this._backupOpCancelled = false;
+    }
+  },
+
+  async restoreTodoBackup(source, options = {}) {
+    const uid = this.getScopeUserId(options.userId || null);
+    if (!uid) {
+      const err = new Error('Sign in is required before restoring a todo backup.');
+      err.code = 'AUTH_REQUIRED';
+      this._updateBackupOpState({ status: 'error', mode: 'restore', percent: 0, message: err.message, errorMessage: err.message });
+      return { ok: false, error: err.message, code: err.code };
+    }
+
+    if (this._activeBackupOpToken) {
+      return {
+        ok: false,
+        code: 'DUPLICATE_BACKUP_OPERATION',
+        error: 'A backup or restore operation is already in progress.'
+      };
+    }
+
+    const token = `rs_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    this._activeBackupOpToken = token;
+    this._backupOpCancelled = false;
+    const onProgress = typeof options.onProgress === 'function' ? options.onProgress : null;
+    const yieldStep = () => new Promise(resolve => setTimeout(resolve, 0));
+
+    // Pre-restore rollback snapshot
+    const prevTodos = Array.isArray(state?.todos) ? JSON.parse(JSON.stringify(state.todos)) : [];
+    const prevCacheRaw = (typeof localStorage !== 'undefined') ? localStorage.getItem(`${this.CACHE_PREFIX}${uid}`) : null;
+    const prevMetaRaw = (typeof localStorage !== 'undefined') ? localStorage.getItem(`${this.META_PREFIX}${uid}`) : null;
+    const prevTombstonesRaw = (typeof localStorage !== 'undefined') ? localStorage.getItem(`${this.TOMBSTONE_PREFIX}${uid}`) : null;
+    const prevPendingRaw = (typeof localStorage !== 'undefined') ? localStorage.getItem(`${this.PENDING_OPS_PREFIX}${uid}`) : null;
+
+    const rollbackRestore = () => {
+      if (typeof state !== 'undefined' && state) {
+        state.todos = prevTodos;
+      }
+      if (typeof localStorage !== 'undefined') {
+        try {
+          if (prevCacheRaw !== null) localStorage.setItem(`${this.CACHE_PREFIX}${uid}`, prevCacheRaw);
+          else localStorage.removeItem(`${this.CACHE_PREFIX}${uid}`);
+          if (prevMetaRaw !== null) localStorage.setItem(`${this.META_PREFIX}${uid}`, prevMetaRaw);
+          else localStorage.removeItem(`${this.META_PREFIX}${uid}`);
+          if (prevTombstonesRaw !== null) localStorage.setItem(`${this.TOMBSTONE_PREFIX}${uid}`, prevTombstonesRaw);
+          else localStorage.removeItem(`${this.TOMBSTONE_PREFIX}${uid}`);
+          if (prevPendingRaw !== null) localStorage.setItem(`${this.PENDING_OPS_PREFIX}${uid}`, prevPendingRaw);
+          else localStorage.removeItem(`${this.PENDING_OPS_PREFIX}${uid}`);
+        } catch (_) {}
+      }
+    };
+
+    try {
+      this._updateBackupOpState({
+        status: 'restoring',
+        mode: 'restore',
+        percent: 15,
+        processed: 0,
+        total: 0,
+        message: 'Reading and verifying backup file…',
+        errorMessage: null
+      }, onProgress);
+
+      this._checkStorageWritable();
+      const rawContent = await this.readBackupFileSource(source);
+      await yieldStep();
+      this._assertNotCancelled(token, 'Restore cancelled before validation.');
+
+      const verified = this.validateBackupEnvelope(rawContent);
+      const total = verified.records.length;
+
+      this._updateBackupOpState({
+        status: 'restoring',
+        mode: 'restore',
+        percent: 50,
+        processed: 0,
+        total,
+        message: `Restoring ${total} validated record${total === 1 ? '' : 's'}…`
+      }, onProgress);
+
+      await yieldStep();
+      this._assertNotCancelled(token, 'Restore cancelled. Pre-restore todos preserved.');
+
+      const tombstones = this.readDeletedTombstones(uid);
+      const metaMap = this.readBackupMetaMap(uid);
+      const restoredIds = new Set();
+
+      const normalizedIncoming = [];
+      for (let i = 0; i < verified.records.length; i++) {
+        this._assertNotCancelled(token, 'Restore interrupted during record processing. Rolled back cleanly.');
+        const rec = verified.records[i];
+        const cleanId = String(rec.id);
+        const recMeta = (verified.meta && verified.meta[cleanId]) ? verified.meta[cleanId] : null;
+        if (recMeta) {
+          metaMap[cleanId] = Object.assign({}, metaMap[cleanId] || {}, recMeta);
+        }
+        const scopedRec = Object.assign({}, rec, { userId: uid, user_id: uid });
+        const norm = this.normalizeTodo(scopedRec, metaMap);
+        if (norm) {
+          restoredIds.add(cleanId);
+          if (!options.preserveTombstones && Object.prototype.hasOwnProperty.call(tombstones, cleanId)) {
+            delete tombstones[cleanId];
+          }
+          normalizedIncoming.push(norm);
+        }
+      }
+
+      const mode = options.mode === 'replace' ? 'replace' : 'merge';
+      const mergedInput = mode === 'replace'
+        ? normalizedIncoming
+        : [...prevTodos, ...normalizedIncoming];
+
+      const restoredTodos = this.dedupeTodos(mergedInput, metaMap, tombstones);
+
+      this._updateBackupOpState({
+        status: 'restoring',
+        mode: 'restore',
+        percent: 85,
+        processed: total,
+        total,
+        message: 'Committing restored todos to verified storage…'
+      }, onProgress);
+
+      await yieldStep();
+      this._assertNotCancelled(token, 'Restore interrupted before commit. Rolled back cleanly.');
+
+      // Atomic commit to localStorage using strict writes
+      this._writeJsonStrict(`${this.TOMBSTONE_PREFIX}${uid}`, tombstones);
+      this._writeJsonStrict(`${this.META_PREFIX}${uid}`, metaMap);
+      this._writeJsonStrict(`${this.CACHE_PREFIX}${uid}`, restoredTodos);
+
+      if (typeof state !== 'undefined' && state) {
+        state.todos = restoredTodos;
+        state.todosLoaded = true;
+      }
+      this.syncMetaFromTodos(restoredTodos, uid);
+
+      // Enqueue restored todos for cloud sync when signed in and not local preview
+      if (state?.userToken && !(typeof isLocalPreview === 'function' && isLocalPreview() && state?.isPreviewSession)) {
+        for (const item of normalizedIncoming) {
+          this.enqueuePendingOp(item.id, 'upsert', item, uid, { isNew: true });
+        }
+      }
+
+      if (typeof renderAll === 'function' && typeof document !== 'undefined') {
+        renderAll();
+      }
+
+      const restoredAt = new Date().toISOString();
+      this._updateBackupOpState({
+        status: 'completed',
+        mode: 'restore',
+        percent: 100,
+        processed: normalizedIncoming.length,
+        total: normalizedIncoming.length,
+        lastRestoreAt: restoredAt,
+        lastRestoreCount: normalizedIncoming.length,
+        message: `Restored ${normalizedIncoming.length} todo record${normalizedIncoming.length === 1 ? '' : 's'} cleanly.`,
+        errorMessage: null
+      }, onProgress);
+
+      return {
+        ok: true,
+        restoredCount: normalizedIncoming.length,
+        totalCount: restoredTodos.length,
+        restoredIds: Array.from(restoredIds),
+        restoredAt
+      };
+    } catch (err) {
+      rollbackRestore();
+      if (typeof renderAll === 'function' && typeof document !== 'undefined') {
+        try { renderAll(); } catch (_) {}
+      }
+      const classified = this._classifyStorageError(err, 'restore backup');
+      const isCancelled = err?.code === 'BACKUP_OP_CANCELLED';
+      this._updateBackupOpState({
+        status: isCancelled ? 'cancelled' : 'error',
+        mode: 'restore',
+        percent: 0,
+        message: classified.message,
+        errorMessage: isCancelled ? null : classified.message
+      }, onProgress);
+      return {
+        ok: false,
+        cancelled: isCancelled,
+        code: err?.code || classified.code || 'RESTORE_ERROR',
+        error: classified.message
+      };
+    } finally {
+      if (this._activeBackupOpToken === token) {
+        this._activeBackupOpToken = null;
+      }
+      this._backupOpCancelled = false;
+    }
+  },
+
+  renderBackupOperationState() {
+    if (typeof document === 'undefined') return;
+    const op = this.backupOpState || {};
+    const isBusy = op.status === 'backing_up' || op.status === 'restoring';
+
+    const progressCard = document.getElementById('backup-op-progress-card');
+    if (progressCard) {
+      progressCard.style.display = isBusy ? 'flex' : 'none';
+    }
+    if (isBusy) {
+      const statusText = document.getElementById('backup-op-status-text');
+      const percentEl = document.getElementById('backup-op-percent');
+      const fillEl = document.getElementById('backup-op-fill');
+      const metaEl = document.getElementById('backup-op-meta-text');
+      const pct = Math.max(0, Math.min(100, Number(op.percent) || 0));
+      if (statusText) statusText.textContent = op.message || (op.mode === 'restore' ? 'Restoring backup…' : 'Creating backup…');
+      if (percentEl) percentEl.textContent = `${pct}%`;
+      if (fillEl) fillEl.style.width = `${pct}%`;
+      if (metaEl) metaEl.textContent = `${op.processed || 0} / ${op.total || 0} records`;
+    }
+
+    const banner = document.getElementById('backup-op-banner');
+    const bannerText = document.getElementById('backup-op-banner-text');
+    if (banner && bannerText) {
+      banner.className = 'backup-op-banner';
+      if (op.status === 'completed' && op.message) {
+        banner.style.display = 'block';
+        banner.classList.add('is-success');
+        bannerText.textContent = op.message;
+      } else if (op.status === 'error' && (op.errorMessage || op.message)) {
+        banner.style.display = 'block';
+        banner.classList.add('is-error');
+        bannerText.textContent = op.errorMessage || op.message;
+      } else if (op.status === 'cancelled' && op.message) {
+        banner.style.display = 'block';
+        banner.classList.add('is-cancelled');
+        bannerText.textContent = op.message;
+      } else {
+        banner.style.display = 'none';
+        bannerText.textContent = '';
+      }
+    }
   }
 };
 
 function saveTodosLocally(userId = null) {
   try {
     const uid = TasklyTodoBackups.getScopeUserId(userId);
-    if (!uid) return;
+    if (!uid) return false;
     const metaMap = TasklyTodoBackups.readBackupMetaMap(uid);
     const tombstones = TasklyTodoBackups.readDeletedTombstones(uid);
-    const cleaned = TasklyTodoBackups.dedupeTodos(Array.isArray(state.todos) ? state.todos : [], metaMap, tombstones);
+    const cleaned = TasklyTodoBackups.dedupeTodos(Array.isArray(state.todos) ? state.todos : [], metaMap, tombstones, uid);
     state.todos = cleaned;
+    TasklyTodoBackups._lastBackupListKey = null;
     TasklyTodoBackups.syncMetaFromTodos(cleaned, uid);
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(`${TasklyTodoBackups.CACHE_PREFIX}${uid}`, JSON.stringify(cleaned));
     }
-  } catch (_) {}
+    return true;
+  } catch (err) {
+    const classified = TasklyTodoBackups._classifyStorageError(err, 'save todos locally');
+    console.warn('[TasklyTodoBackups] Local save error:', classified.message);
+    return false;
+  }
 }
 
 function loadTodosFromLocalCache(userId = null) {
@@ -7409,7 +8170,34 @@ function loadTodosFromLocalCache(userId = null) {
     const uid = TasklyTodoBackups.getScopeUserId(userId);
     if (!uid || typeof localStorage === 'undefined') return [];
     const raw = localStorage.getItem(`${TasklyTodoBackups.CACHE_PREFIX}${uid}`);
-    const parsed = raw ? JSON.parse(raw) : [];
+    let parsed = [];
+    let cacheCorrupted = false;
+    if (raw) {
+      try {
+        const candidate = JSON.parse(raw);
+        if (Array.isArray(candidate)) {
+          parsed = candidate;
+        } else {
+          cacheCorrupted = true;
+        }
+      } catch (_) {
+        cacheCorrupted = true;
+      }
+    }
+
+    if (cacheCorrupted) {
+      // Attempt automatic recovery from last verified backup snapshot if primary cache is corrupted
+      const snapRaw = localStorage.getItem(`${TasklyTodoBackups.SNAPSHOT_PREFIX}${uid}`);
+      if (snapRaw) {
+        try {
+          const verifiedSnap = TasklyTodoBackups.validateBackupEnvelope(snapRaw);
+          parsed = verifiedSnap.records;
+        } catch (_) {
+          parsed = [];
+        }
+      }
+    }
+
     const metaMap = TasklyTodoBackups.readBackupMetaMap(uid);
     const tombstones = TasklyTodoBackups.readDeletedTombstones(uid);
     const normalized = TasklyTodoBackups.dedupeTodos(Array.isArray(parsed) ? parsed : [], metaMap, tombstones);
@@ -10188,13 +10976,373 @@ function getMonthlyProductivityTrends(todos, refDate = new Date()) {
 function setBackupFilter(filter = 'all') {
   const valid = ['all', 'active', 'in_progress', 'overdue', 'completed'];
   state.backupFilter = valid.includes(filter) ? filter : 'all';
+  TasklyTodoBackups._openBackupMenuId = null;
   if (typeof renderTodoBackupsSection === 'function') {
     renderTodoBackupsSection();
   }
 }
 
+let __boundBackupLists = null;
+let __boundBackupOutsideClickDocs = null;
+
+function _bindBackupListDelegation(listEl) {
+  if (!listEl || typeof listEl.addEventListener !== 'function') return;
+  if (!__boundBackupLists) __boundBackupLists = new WeakSet();
+  if (__boundBackupLists.has(listEl)) return;
+  __boundBackupLists.add(listEl);
+
+  listEl.addEventListener('click', (e) => {
+    let node = e && e.target ? e.target : null;
+    let action = null;
+    let todoId = null;
+
+    while (node && node !== listEl) {
+      if (typeof node.getAttribute === 'function') {
+        if (!action) action = node.getAttribute('data-backup-action');
+        if (!todoId) todoId = node.getAttribute('data-todo-id');
+      }
+      if (action && todoId) break;
+      node = node.parentNode || null;
+    }
+
+    if (!action || !todoId) return;
+    if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+
+    if (action === 'toggle-menu') {
+      const nextId = String(TasklyTodoBackups._openBackupMenuId || '') === String(todoId) ? null : String(todoId);
+      TasklyTodoBackups._openBackupMenuId = nextId;
+      renderTodoBackupsSection();
+    } else if (action === 'restore') {
+      openRestoreTaskConfirm(todoId);
+    }
+  });
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    if (!__boundBackupOutsideClickDocs) __boundBackupOutsideClickDocs = new WeakSet();
+    if (!__boundBackupOutsideClickDocs.has(document)) {
+      __boundBackupOutsideClickDocs.add(document);
+      document.addEventListener('click', (evt) => {
+        if (!TasklyTodoBackups._openBackupMenuId) return;
+        let cur = evt && evt.target ? evt.target : null;
+        while (cur) {
+          if (typeof cur.getAttribute === 'function' && cur.getAttribute('data-backup-action')) {
+            return;
+          }
+          if (cur.classList && cur.classList.contains('backup-menu-wrap')) {
+            return;
+          }
+          cur = cur.parentNode || null;
+        }
+        TasklyTodoBackups._openBackupMenuId = null;
+        renderTodoBackupsSection();
+      });
+    }
+  }
+}
+
+function openRestoreTaskConfirm(todoId) {
+  if (!todoId) return false;
+  const cleanId = String(todoId);
+  TasklyTodoBackups._openBackupMenuId = null;
+
+  const candidate = (Array.isArray(state.todos) ? state.todos : []).find(t => t && String(t.id) === cleanId)
+    || TasklyTodoBackups.getAllBackupRecords().find(r => r && String(r.id) === cleanId)
+    || null;
+  if (!candidate) {
+    renderTodoBackupsSection();
+    return false;
+  }
+
+  TasklyTodoBackups._pendingRestoreTaskId = candidate.id;
+  if (typeof document !== 'undefined') {
+    const msgEl = document.getElementById('restore-task-confirm-message');
+    if (msgEl) {
+      msgEl.textContent = `Restore "${candidate.title || 'Untitled Task'}"? This task will be returned to your Home page as an incomplete task.`;
+    }
+    const modal = document.getElementById('modal-restore-task-confirm');
+    if (modal) modal.classList.add('active');
+  }
+  renderTodoBackupsSection();
+  return true;
+}
+
+function closeRestoreTaskConfirm() {
+  TasklyTodoBackups._pendingRestoreTaskId = null;
+  if (typeof document !== 'undefined') {
+    const modal = document.getElementById('modal-restore-task-confirm');
+    if (modal) modal.classList.remove('active');
+  }
+}
+
+async function confirmRestoreTask() {
+  const targetId = TasklyTodoBackups._pendingRestoreTaskId;
+  closeRestoreTaskConfirm();
+  if (!targetId) return { ok: false, cancelled: true };
+  return restoreIndividualTask(targetId);
+}
+
+async function restoreIndividualTask(todoId) {
+  if (!todoId) return { ok: false, error: 'Task ID is required.' };
+  if (!state.userToken && !(isLocalPreview() && state.isPreviewSession)) {
+    return { ok: false, error: 'Authentication is required to restore a task.' };
+  }
+
+  const key = String(todoId);
+  if (__inFlightRestoreTasks.has(key) || __inFlightToggleTasks.has(key)) {
+    return { ok: false, error: 'Task recovery is already in progress.' };
+  }
+
+  const uid = TasklyTodoBackups.getScopeUserId();
+  let idx = (Array.isArray(state.todos) ? state.todos : []).findIndex(t => t && String(t.id) === key);
+  let baseRecord = idx !== -1 ? state.todos[idx] : null;
+
+  // Recover from snapshot only if absent from live array
+  if (!baseRecord && uid && typeof localStorage !== 'undefined') {
+    try {
+      const snapRaw = localStorage.getItem(`${TasklyTodoBackups.SNAPSHOT_PREFIX}${uid}`);
+      if (snapRaw) {
+        const snap = TasklyTodoBackups.validateBackupEnvelope(snapRaw);
+        baseRecord = snap.records.find(r => r && String(r.id) === key) || null;
+      }
+    } catch (_) {}
+  }
+
+  if (!baseRecord) {
+    return { ok: false, error: 'Selected task record could not be found.' };
+  }
+
+  __inFlightRestoreTasks.add(key);
+
+  // Cancel any stale exit animation for this task so it renders cleanly on Home
+  const existingTimer = __completionAnimTimers.get(key);
+  if (existingTimer) {
+    try { clearTimeout(existingTimer); } catch (_) {}
+    __completionAnimTimers.delete(key);
+  }
+  __animatingCompleteTaskIds.delete(key);
+
+  const prevSnapshot = Object.assign({}, baseRecord);
+  const nowIso = new Date().toISOString();
+  const normalizedUpdates = {
+    completed: false,
+    completedAt: null,
+    inProgress: false,
+    updatedAt: nowIso
+  };
+
+  // Preserve original task ID & details, set incomplete without duplicates
+  TasklyTodoBackups.removeDeletedTombstone(baseRecord.id, uid);
+  const restoredTask = TasklyTodoBackups.normalizeTodo(
+    Object.assign({}, baseRecord, normalizedUpdates, {
+      id: baseRecord.id,
+      userId: baseRecord.userId || baseRecord.user_id || uid || 'local-user',
+      user_id: baseRecord.user_id || baseRecord.userId || uid || 'local-user',
+      createdAt: baseRecord.createdAt || nowIso
+    })
+  );
+
+  if (idx !== -1) {
+    state.todos[idx] = restoredTask;
+  } else {
+    state.todos.unshift(restoredTask);
+  }
+  // Remove any accidental duplicates sharing the same ID
+  state.todos = TasklyTodoBackups.dedupeTodos(state.todos, null, null, uid);
+  markLocalTaskMutation(restoredTask, ['completed', 'completedAt', 'inProgress', 'updatedAt']);
+
+  saveTodosLocally(uid);
+  if (restoredTask.reminder === true) {
+    TasklyNotifications.scheduleTaskDeadlines(restoredTask);
+  }
+  renderHome();
+  renderCalendar();
+  renderAnalytics();
+
+  const rollbackRestore = () => {
+    const rollbackRecord = TasklyTodoBackups.normalizeTodo(prevSnapshot);
+    const liveIdx = state.todos.findIndex(t => t && String(t.id) === key);
+    if (rollbackRecord) {
+      if (liveIdx !== -1) state.todos[liveIdx] = rollbackRecord;
+      else state.todos.unshift(rollbackRecord);
+    } else if (liveIdx !== -1) {
+      state.todos.splice(liveIdx, 1);
+    }
+    TasklyNotifications.cancelTaskReminders(baseRecord.id);
+    saveTodosLocally(uid);
+    renderHome();
+    renderCalendar();
+    renderAnalytics();
+  };
+
+  const emitRestoreNotification = () => {
+    if (typeof TasklyNotifications !== 'undefined' && typeof TasklyNotifications.notifyImmediate === 'function') {
+      TasklyNotifications.notifyImmediate({
+        title: 'Taskly · Task Restored',
+        headline: 'Task returned to Home 📝',
+        description: `"${restoredTask.title}" has been restored as incomplete.`,
+        type: 'task_updated',
+        largeIcon: 'notif_cat_updated',
+        sourceId: restoredTask.id,
+        sourceType: 'task'
+      });
+    }
+  };
+
+  try {
+    if ((isLocalPreview() && state.isPreviewSession) || !state.userToken) {
+      emitRestoreNotification();
+      return { ok: true, task: restoredTask, mode: 'preview' };
+    }
+
+    if (isClientOffline()) {
+      TasklyTodoBackups.enqueuePendingOp(restoredTask.id, 'upsert', restoredTask, uid);
+      saveTodosLocally(uid);
+      emitRestoreNotification();
+      return { ok: true, task: restoredTask, mode: 'offline_queued' };
+    }
+
+    await awaitPendingCreateIfAny(restoredTask.id);
+    if (TasklyTodoBackups.isTombstoned(restoredTask.id, uid)) {
+      return { ok: false, code: 'TODO_DELETED', error: 'Task was permanently deleted.' };
+    }
+
+    let syncedRemote = false;
+    let deletedOnServer = false;
+
+    if (supabaseClient && typeof supabaseClient.from === 'function' && state.user?.id) {
+      try {
+        const sbPatch = {
+          completed: false,
+          completed_at: null,
+          updated_at: nowIso
+        };
+        let { data: dbRows, error: sbErr } = await supabaseClient
+          .from('todos')
+          .update(sbPatch)
+          .eq('id', restoredTask.id)
+          .eq('user_id', state.user.id)
+          .select();
+
+        if (sbErr && /completed_at/i.test(String(sbErr.message || sbErr.details || ''))) {
+          ({ data: dbRows, error: sbErr } = await supabaseClient
+            .from('todos')
+            .update({ completed: false, updated_at: nowIso })
+            .eq('id', restoredTask.id)
+            .eq('user_id', state.user.id)
+            .select());
+        }
+
+        if (!sbErr) {
+          if (Array.isArray(dbRows) && dbRows.length === 0) {
+            // Upsert only if task did not exist yet remotely (e.g., snapshot restore) and isn't tombstoned remotely
+            const serverTombstoned = await TasklyTodoBackups._isServerTombstonedSupabase(restoredTask.id, state.user.id);
+            if (serverTombstoned) {
+              deletedOnServer = true;
+            }
+          } else {
+            syncedRemote = true;
+          }
+        }
+      } catch (_) {}
+    }
+
+    if (deletedOnServer) {
+      TasklyTodoBackups.retireDeletedTodoLocally(restoredTask.id, uid);
+      saveTodosLocally(uid);
+      renderAll();
+      return { ok: false, code: 'TODO_DELETED', error: 'Task was permanently deleted on another device.' };
+    }
+
+    if (!syncedRemote) {
+      const res = await fetch(`${getApiBaseUrl()}/api/todos/${restoredTask.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${state.userToken}`
+        },
+        body: JSON.stringify(normalizedUpdates)
+      });
+
+      if (res.status === 401) {
+        handleAuthExpiry();
+        return { ok: false, error: 'Session expired. Please sign in again.' };
+      }
+      if (res.status === 403) {
+        const errData = await res.json().catch(() => ({}));
+        handleUnverifiedEmail(errData.error || 'Please verify your email address to access Taskly.');
+        return { ok: false, error: errData.error || 'Email verification required.' };
+      }
+      if (res.status === 410) {
+        TasklyNotifications.cancelTaskReminders(restoredTask.id);
+        TasklyTodoBackups.retireDeletedTodoLocally(restoredTask.id, uid);
+        saveTodosLocally(uid);
+        renderAll();
+        return { ok: false, code: 'TODO_DELETED', error: 'Task was permanently deleted.' };
+      }
+      if (res.status === 404) {
+        // Task existed locally (e.g. unsynced/local record) without remote row yet -> create cleanly preserving ID
+        const createRes = await fetch(`${getApiBaseUrl()}/api/todos`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${state.userToken}`
+          },
+          body: JSON.stringify({
+            id: restoredTask.id,
+            title: restoredTask.title,
+            description: restoredTask.description,
+            dueDate: restoredTask.dueDate,
+            time: restoredTask.time,
+            priority: restoredTask.priority,
+            category: restoredTask.category,
+            reminder: Boolean(restoredTask.reminder === true),
+            completed: false,
+            completedAt: null
+          })
+        });
+        if (!createRes.ok) {
+          throw new Error(`Failed to persist restored task (HTTP ${createRes.status})`);
+        }
+        syncedRemote = true;
+      } else if (res.ok) {
+        syncedRemote = true;
+      } else {
+        throw new Error(`Failed to restore task (HTTP ${res.status})`);
+      }
+    }
+
+    if (syncedRemote) {
+      TasklyTodoBackups.clearPendingOp(restoredTask.id, uid);
+      saveTodosLocally(uid);
+    }
+    emitRestoreNotification();
+    return { ok: true, task: restoredTask, mode: 'synced' };
+  } catch (err) {
+    if (isOfflineNetworkFailure(err)) {
+      TasklyTodoBackups.enqueuePendingOp(restoredTask.id, 'upsert', restoredTask, uid);
+      saveTodosLocally(uid);
+      emitRestoreNotification();
+      return { ok: true, task: restoredTask, mode: 'offline_queued' };
+    }
+    const isInvalidUrlInNode = (err?.code === 'ERR_INVALID_URL' || (typeof err?.message === 'string' && err.message.includes('Failed to parse URL')));
+    if (isInvalidUrlInNode) {
+      TasklyTodoBackups.enqueuePendingOp(restoredTask.id, 'upsert', restoredTask, uid);
+      saveTodosLocally(uid);
+      emitRestoreNotification();
+      return { ok: true, task: restoredTask, mode: 'local_fallback' };
+    }
+    rollbackRestore();
+    return { ok: false, error: err?.message || 'Unable to restore task right now.' };
+  } finally {
+    __inFlightRestoreTasks.delete(key);
+  }
+}
+
 function renderTodoBackupsSection() {
   if (typeof document === 'undefined') return;
+  if (typeof TasklyTodoBackups.renderBackupOperationState === 'function') {
+    TasklyTodoBackups.renderBackupOperationState();
+  }
   const summary = TasklyTodoBackups.getBackupSummary(state.backupFilter || 'all');
 
   const pillTotal = document.getElementById('backup-total-count-pill');
@@ -10220,6 +11368,17 @@ function renderTodoBackupsSection() {
 
   const listEl = document.getElementById('progress-backup-list');
   if (!listEl) return;
+  _bindBackupListDelegation(listEl);
+
+  const openMenuId = TasklyTodoBackups._openBackupMenuId ? String(TasklyTodoBackups._openBackupMenuId) : '';
+  const renderKey = `${summary.activeFilter}|${openMenuId}|` + summary.records.map(r => (
+    `${r.id}:${r.status}:${r.title}:${r.updatedAt || ''}:${r.completedAt || ''}:${r.dueDate || ''}:${r.priority || ''}:${r.category || ''}`
+  )).join(';');
+
+  if (TasklyTodoBackups._lastBackupListKey === renderKey && listEl.innerHTML !== '') {
+    return;
+  }
+  TasklyTodoBackups._lastBackupListKey = renderKey;
 
   if (summary.records.length === 0) {
     const emptyMsg = summary.counts.all === 0
@@ -10229,19 +11388,21 @@ function renderTodoBackupsSection() {
     return;
   }
 
+  const statusLabels = {
+    completed: 'Completed',
+    overdue: 'Overdue',
+    in_progress: 'In Progress',
+    active: 'Active'
+  };
+
   listEl.innerHTML = summary.records.map(rec => {
     const safeId = escapeHtml(rec.id);
-    const statusLabels = {
-      completed: 'Completed',
-      overdue: 'Overdue',
-      in_progress: 'In Progress',
-      active: 'Active'
-    };
     const statusLabel = statusLabels[rec.status] || 'Active';
     const createdStr = rec.createdAt ? formatDateFriendly(toYmdString(rec.createdAt)) : 'N/A';
     const dueStr = rec.dueDate ? `${formatDateFriendly(rec.dueDate)}${rec.time ? ' • ' + rec.time : ''}` : 'No due date';
     const completedStr = rec.completedAt ? formatDateFriendly(toYmdString(rec.completedAt)) : null;
     const descHtml = rec.description ? `<div class="backup-item-desc">${escapeHtml(rec.description)}</div>` : '';
+    const isMenuOpen = Boolean(openMenuId && openMenuId === String(rec.id));
 
     return `
       <div class="backup-record-card status-${escapeHtml(rec.status)}" data-backup-id="${safeId}" data-backup-status="${escapeHtml(rec.status)}">
@@ -10260,12 +11421,18 @@ function renderTodoBackupsSection() {
           </div>
         </div>
         <div class="backup-record-actions">
-          <button type="button" class="btn-backup-delete" onclick="handleDeleteTodoBackup(event, '${safeId}')" title="Permanently Delete Backup" aria-label="Permanently delete backup for ${escapeHtml(rec.title)}">
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <polyline points="3 6 5 6 21 6"></polyline>
-              <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path>
-            </svg>
-          </button>
+          <div class="backup-menu-wrap">
+            <button type="button" class="btn-backup-menu" data-backup-action="toggle-menu" data-todo-id="${safeId}" aria-haspopup="menu" aria-expanded="${isMenuOpen ? 'true' : 'false'}" title="Task actions" aria-label="More options for ${escapeHtml(rec.title)}">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                <circle cx="12" cy="5" r="2"></circle>
+                <circle cx="12" cy="12" r="2"></circle>
+                <circle cx="12" cy="19" r="2"></circle>
+              </svg>
+            </button>
+            <div class="backup-dropdown-menu" role="menu" style="display: ${isMenuOpen ? 'block' : 'none'};">
+              <button type="button" class="backup-menu-item" role="menuitem" data-backup-action="restore" data-todo-id="${safeId}">Restore</button>
+            </div>
+          </div>
         </div>
       </div>
     `;
@@ -10830,9 +11997,9 @@ const TasklyUpdateManager = {
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
     fallbackVersionName: '2.11.0',
     fallbackVersionCode: 270,
-    webVersionName: '2.10.0',
-    webVersionCode: 250,
-    webDisplayBuild: '25',
+    webVersionName: '2.11.0',
+    webVersionCode: 270,
+    webDisplayBuild: '27',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     expectedPackageName: 'com.taskly.app',
@@ -10845,9 +12012,9 @@ const TasklyUpdateManager = {
   state: {
     installedVersionName: '2.11.0',
     installedVersionCode: 270,
-    webVersionName: '2.10.0',
-    webVersionCode: 250,
-    webDisplayBuild: '25',
+    webVersionName: '2.11.0',
+    webVersionCode: 270,
+    webDisplayBuild: '27',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     isNative: false,
@@ -10862,7 +12029,10 @@ const TasklyUpdateManager = {
     errorMessage: null,
     downloadProgress: { downloadedBytes: 0, totalBytes: 0, percent: 0 },
     historyExpanded: false,
-    activeWhatsNewVersionCode: null
+    activeWhatsNewVersionCode: null,
+    statusNotice: null,
+    installHandoffAt: null,
+    pendingTargetVersionCode: null
   },
 
   fallbackHistory: [
@@ -11510,24 +12680,65 @@ const TasklyUpdateManager = {
     ]
   },
 
+  // Locally bundled clean Build 27 release entry (v2.11.0)
+  build27Release: {
+    version: '2.11.0',
+    versionName: '2.11.0',
+    versionCode: 270,
+    displayBuild: '27',
+    buildLabel: 'Build 27',
+    releaseDate: '2026-12-07',
+    title: 'Taskly v2.11.0 — Progress Recovery, Instant Smart List History & Updater Hardening',
+    releaseNotes: 'Introduces safe Progress task recovery to Home, instant local-first Smart List View History loading, automatic Todo Backup integrity protection, a 7-day calendar week strip default view, and hardened Android in-app updates.',
+    summary: 'Introduces safe Progress task recovery to Home, instant local-first Smart List View History loading, automatic Todo Backup integrity protection, a 7-day calendar week strip default view, and hardened Android in-app updates.',
+    features: [
+      'Progress task recovery lets you restore completed tasks back to Home via the three-dot Restore menu without creating duplicates.',
+      'Default 7-day horizontal calendar week strip centered around the selected date with one-tap Month View toggle.',
+      'In-app Android update banner and manual check workflow with live download progress and retry controls.'
+    ],
+    improvements: [
+      'Simplified the Progress screen by removing redundant manual backup buttons while keeping automatic backups and data intact.',
+      'Added cryptographic checksum verification and safe 10-entry Smart List retention to automatic Todo Backups.',
+      'Added bounded request timeouts and trusted HTTPS manifest fallback to Android in-app update checking.'
+    ],
+    performance: [
+      'Smart List Summary and View History now load immediately from local storage first while reconciling cloud updates quietly in the background.'
+    ],
+    fixes: [
+      'Fixed Progress totals and completed task state consistency across Home, Calendar, Progress, and Supabase sync.',
+      'Fixed Android update modal status tracking and preserved selected calendar dates across week and month view switches.'
+    ],
+    security: [
+      'Enforced uniform strict manifest validation and signing certificate checks across primary and fallback update endpoints.'
+    ],
+    highlights: [
+      'Restore completed tasks safely from Progress back to Home without duplicates.',
+      'Instant Smart List View History loading with background cloud reconciliation.',
+      'Integrity-verified Todo Backups, 7-day Calendar week strip, and hardened Android updater.'
+    ]
+  },
+
   localTestingBuild27Release: {
     version: '2.11.0',
     versionName: '2.11.0',
     versionCode: 270,
     displayBuild: '27',
     buildLabel: 'Build 27',
-    releaseDate: '2026-12-03',
+    releaseDate: '2026-12-07',
     isLocalInstalled: true,
-    title: 'Taskly v2.11.0 (Build 27) — Local Device Testing Build',
-    summary: 'Local testing build verifying Android update checker timeout/fallback hardening and default 7-day calendar week strip.',
+    title: 'Taskly v2.11.0 — Progress Recovery, Instant Smart List History & Updater Hardening',
+    summary: 'Introduces safe Progress task recovery to Home, instant local-first Smart List View History loading, automatic Todo Backup integrity protection, a 7-day calendar week strip default view, and hardened Android in-app updates.',
     features: [
+      'Progress task recovery lets you restore completed tasks back to Home via the three-dot Restore menu without creating duplicates.',
       'Default 7-day horizontal calendar week strip centered around the selected date with one-tap Month View toggle.'
     ],
     improvements: [
       'Added bounded request timeout, AbortController cleanup, and strict HTTPS fallback to Android update checking.',
       'Improved update check status labels, timestamp preservation, and retry feedback.'
     ],
-    performance: [],
+    performance: [
+      'Smart List Summary and View History load immediately from local storage first while reconciling cloud updates in the background.'
+    ],
     fixes: [
       'Fixed Android update modal remaining indefinitely on "Checking for updates...".',
       'Preserved selected date and weekly/monthly navigation state across calendar view switches.'
@@ -11536,8 +12747,8 @@ const TasklyUpdateManager = {
       'Enforced uniform strict manifest validation for both primary and fallback update endpoints.'
     ],
     highlights: [
-      'Bounded timeout and trusted HTTPS fallback for Android native update checks.',
-      'Calendar opens on the 7-day week strip by default with Month View toggle.'
+      'Restore completed tasks safely from Progress back to Home without duplicates.',
+      'Instant Smart List View History loading with bounded Android update checks and 7-day week strip.'
     ]
   },
 
@@ -11955,19 +13166,9 @@ const TasklyUpdateManager = {
     }
   },
 
-  async init() {
+  async init(options = {}) {
     applyPlatformUpdateUI();
-    await this.loadInitialManifest();
-    await this.detectInstalledVersion();
-    this.updateProfileBadge();
-    this.setupNativeListeners();
-    this.checkPostUpgradeWhatsNew();
-    if (this.isApkUpdaterEnabled()) {
-      this.checkUpdateAnnouncementOnStartup();
-    }
-    applyPlatformUpdateUI();
-
-    // Restore cached lastChecked timestamp (only if valid)
+    // Restore cached lastChecked timestamp (only if valid) early so active check knows staleness
     if (typeof localStorage !== 'undefined') {
       try {
         const cachedTime = localStorage.getItem('taskly_last_update_check');
@@ -11979,6 +13180,20 @@ const TasklyUpdateManager = {
         }
       } catch (_) {}
     }
+
+    await this.loadInitialManifest();
+    await this.detectInstalledVersion();
+    this.updateProfileBadge();
+    this.setupNativeListeners();
+    this.checkPostUpgradeWhatsNew();
+    if (this.isApkUpdaterEnabled()) {
+      this.checkUpdateAnnouncementOnStartup();
+      this.renderInAppUpdateBanner();
+      if (options && options.checkOnActive && typeof fetch === 'function') {
+        await this.checkForUpdatesIfDue().catch(() => {});
+      }
+    }
+    applyPlatformUpdateUI();
   },
 
   async detectInstalledVersion() {
@@ -12093,7 +13308,8 @@ const TasklyUpdateManager = {
   },
 
   setupNativeListeners() {
-    if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.ApkInstaller?.addListener) {
+    if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.ApkInstaller?.addListener && !this._downloadProgressListenerBound) {
+      this._downloadProgressListenerBound = true;
       try {
         window.Capacitor.Plugins.ApkInstaller.addListener('downloadProgress', (data) => {
           this.handleDownloadProgress(data);
@@ -12102,6 +13318,94 @@ const TasklyUpdateManager = {
         console.warn('[TasklyUpdateManager] Failed to register downloadProgress listener:', e);
       }
     }
+
+    if (!this._lifecycleListenersBound) {
+      this._lifecycleListenersBound = true;
+      try {
+        if (typeof window !== 'undefined' && window.Capacitor?.Plugins?.App?.addListener) {
+          window.Capacitor.Plugins.App.addListener('appStateChange', (appState) => {
+            if (appState && appState.isActive === true) {
+              return this.handleAppBecomeActive({ reason: 'app_resume' }).catch(() => {});
+            }
+          });
+        }
+      } catch (_) {}
+
+      try {
+        if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+              return this.handleAppBecomeActive({ reason: 'visibility_visible' }).catch(() => {});
+            }
+          });
+        }
+      } catch (_) {}
+    }
+  },
+
+  async handleInstallerReturnCheck() {
+    if (!this.isApkUpdaterEnabled()) return false;
+    if (this.state.updateStatus !== 'installing') return false;
+
+    const targetCode = parseInt(this.state.pendingTargetVersionCode || this.state.latestVersionCode, 10) || 0;
+    await this.detectInstalledVersion();
+    const installedCode = parseInt(this.state.installedVersionCode, 10) || 0;
+
+    if (targetCode > 0 && installedCode >= targetCode) {
+      this.state.updateStatus = 'up_to_date';
+      this.state.statusNotice = null;
+      this.state.pendingTargetVersionCode = null;
+      this.state.installHandoffAt = null;
+      this.checkPostUpgradeWhatsNew();
+      this.renderInAppUpdateBanner();
+      this.renderUI();
+      return true;
+    }
+
+    // Returned from Android package installer before install completed (cancelled or blocked)
+    this.state.updateStatus = 'update_available';
+    this.state.pendingTargetVersionCode = null;
+    this.state.installHandoffAt = null;
+    this.state.statusNotice = 'Android package installer closed before finishing the update. Tap Update Now whenever you are ready to try again.';
+    this.renderUI();
+    return false;
+  },
+
+  async checkForUpdatesIfDue({ force = false } = {}) {
+    if (!this.isApkUpdaterEnabled()) return;
+    if (this.state.updateStatus === 'downloading' || this.state.updateStatus === 'installing' || this.state.updateStatus === 'checking') {
+      return;
+    }
+    const lastCheckedMs = this.state.lastChecked
+      ? (this.state.lastChecked instanceof Date ? this.state.lastChecked.getTime() : new Date(this.state.lastChecked).getTime())
+      : NaN;
+    const isDue = Boolean(force) || isNaN(lastCheckedMs) || (Date.now() - lastCheckedMs >= (this.config.autoCheckIntervalMs || 15 * 60 * 1000));
+    if (!isDue) {
+      if (this.state.manifest && this.isUpdateAvailable(this.state.installedVersionCode, this.state.latestVersionCode)) {
+        this.notifyUpdateAvailable(this.state.manifest);
+      }
+      return;
+    }
+    await this.checkForUpdates(false);
+  },
+
+  async handleAppBecomeActive(meta = {}) {
+    if (!this.isApkUpdaterEnabled()) return;
+    if (this.state.updateStatus === 'downloading') return;
+    if (this._resumeCheckPromise) {
+      return this._resumeCheckPromise;
+    }
+    this._resumeCheckPromise = (async () => {
+      await this.handleInstallerReturnCheck();
+      if (typeof fetch === 'function') {
+        await this.checkForUpdatesIfDue();
+      } else {
+        this.renderInAppUpdateBanner();
+      }
+    })().finally(() => {
+      this._resumeCheckPromise = null;
+    });
+    return this._resumeCheckPromise;
   },
 
   handleDownloadProgress(data) {
@@ -12232,6 +13536,13 @@ const TasklyUpdateManager = {
       const exists = list.some(r => parseInt(r.versionCode, 10) === 250);
       if (!exists) {
         list = [this.build25Release, ...list];
+      }
+    }
+
+    if (!this.state.manifest && installedCode >= 270 && this.build27Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 270);
+      if (!exists) {
+        list = [this.build27Release, ...list];
       }
     }
 
@@ -13142,6 +14453,13 @@ const TasklyUpdateManager = {
       // Compare versionCode numerically
       const hasUpdate = this.isUpdateAvailable(this.state.installedVersionCode, this.state.latestVersionCode);
       this.state.updateStatus = hasUpdate ? 'update_available' : 'up_to_date';
+      if (hasUpdate) {
+        this.state.statusNotice = null;
+        this.notifyUpdateAvailable(manifest, { triggerAnnouncement: !forceManual });
+      } else {
+        this.state.pendingTargetVersionCode = null;
+        this.renderInAppUpdateBanner();
+      }
     } catch (unexpectedErr) {
       console.error('[TasklyUpdateManager] Unexpected update check failure:', unexpectedErr);
       this.state.updateStatus = 'error';
@@ -13178,10 +14496,43 @@ const TasklyUpdateManager = {
       return;
     }
 
+    if (this._updatePromise) {
+      return this._updatePromise;
+    }
+
+    if (
+      this.state.updateStatus === 'checking' ||
+      this.state.updateStatus === 'downloading' ||
+      this.state.updateStatus === 'installing'
+    ) {
+      return;
+    }
+
     if ((this.state.updateStatus !== 'update_available' && this.state.updateStatus !== 'error') || !this.state.manifest) {
       return;
     }
 
+    const installedCode = parseInt(this.state.installedVersionCode, 10);
+    const manifestCode = parseInt(this.state.manifest.versionCode, 10);
+    if (this.state.updateStatus === 'error') {
+      if (!this.isUpdateAvailable(installedCode, manifestCode)) {
+        return;
+      }
+    } else if (!isNaN(installedCode) && !isNaN(manifestCode) && manifestCode < installedCode) {
+      this.state.updateStatus = 'error';
+      this.state.statusNotice = null;
+      this.state.errorMessage = 'Security Error: Downgrade to an older release is not permitted.';
+      this.renderUI();
+      return;
+    }
+
+    this._updatePromise = this._runStartUpdate().finally(() => {
+      this._updatePromise = null;
+    });
+    return this._updatePromise;
+  },
+
+  async _runStartUpdate() {
     const manifest = this.state.manifest;
     const downloadUrl = typeof manifest.apkDownloadUrl === 'string' ? manifest.apkDownloadUrl.trim() : '';
     const expectedSha256 = typeof manifest.sha256 === 'string' ? manifest.sha256.trim().toLowerCase() : '';
@@ -13189,6 +14540,7 @@ const TasklyUpdateManager = {
 
     if (!downloadUrl || (!downloadUrl.startsWith('https://') && !downloadUrl.startsWith('http://10.0.2.2') && !downloadUrl.startsWith('http://localhost') && !downloadUrl.startsWith('http://127.0.0.1'))) {
       this.state.updateStatus = 'error';
+      this.state.statusNotice = null;
       this.state.errorMessage = 'Update manifest is missing a valid HTTPS APK download URL. Please check for updates again.';
       this.renderUI();
       return;
@@ -13196,6 +14548,7 @@ const TasklyUpdateManager = {
 
     if (expectedSha256 && (!/^[a-f0-9]+$/i.test(expectedSha256) || expectedSha256 === 'pending-local-build')) {
       this.state.updateStatus = 'error';
+      this.state.statusNotice = null;
       this.state.errorMessage = 'Update manifest contains an invalid SHA-256 checksum. Please check for updates again.';
       this.renderUI();
       return;
@@ -13214,9 +14567,11 @@ const TasklyUpdateManager = {
                 'Taskly needs permission to install app updates.\n\nTap OK to open Android Settings and enable "Allow from this source", then return to Taskly to complete the update.'
               )
             : true;
-          if (proceed) {
+          this.state.statusNotice = 'Installation permission is required. Enable "Allow from this source" in Android Settings, then return and tap Update Now.';
+          if (proceed && typeof plugin.openInstallPermissionSettings === 'function') {
             await plugin.openInstallPermissionSettings();
           }
+          this.renderUI();
           return;
         }
       } catch (permErr) {
@@ -13225,6 +14580,7 @@ const TasklyUpdateManager = {
 
       if (!expectedSha256) {
         this.state.updateStatus = 'error';
+        this.state.statusNotice = null;
         this.state.errorMessage = 'Update manifest is missing a required SHA-256 checksum. Please check for updates again.';
         this.renderUI();
         return;
@@ -13233,6 +14589,7 @@ const TasklyUpdateManager = {
       // 2. Start native download and verification
       this.state.updateStatus = 'downloading';
       this.state.errorMessage = null;
+      this.state.statusNotice = null;
       this.state.downloadProgress = {
         downloadedBytes: 0,
         totalBytes: manifest.fileSizeBytes || 0,
@@ -13252,20 +14609,37 @@ const TasklyUpdateManager = {
 
         if (installResult && installResult.cancelled) {
           this.state.updateStatus = 'update_available';
+          this.state.downloadProgress = { downloadedBytes: 0, totalBytes: 0, percent: 0 };
+          this.state.statusNotice = 'Update download was cancelled. Tap Update Now when you are ready.';
           this.renderUI();
           return;
         }
 
+        if (installResult && installResult.status && installResult.status !== 'installer_launched') {
+          throw new Error(installResult.message || 'Unable to launch Android package installer.');
+        }
+
+        this.state.pendingTargetVersionCode = parseInt(manifest.versionCode, 10) || null;
+        this.state.installHandoffAt = Date.now();
+        this.state.statusNotice = 'Android package installer opened. Confirm installation in the system prompt to finish updating.';
         this.state.updateStatus = 'installing';
         this.renderUI();
       } catch (installErr) {
         console.error('[TasklyUpdateManager] Native update installation failed:', installErr);
+        this.state.pendingTargetVersionCode = null;
+        this.state.installHandoffAt = null;
+        this.state.statusNotice = null;
         this.state.updateStatus = 'error';
         this.state.errorMessage = (installErr && installErr.message) ? installErr.message : String(installErr);
         this.renderUI();
       }
       return;
     }
+
+    this.state.updateStatus = 'error';
+    this.state.statusNotice = null;
+    this.state.errorMessage = 'Native Android installer plugin is unavailable on this device.';
+    this.renderUI();
   },
 
   async cancelDownload() {
@@ -13276,6 +14650,7 @@ const TasklyUpdateManager = {
     }
     this.state.updateStatus = 'update_available';
     this.state.downloadProgress = { downloadedBytes: 0, totalBytes: 0, percent: 0 };
+    this.state.statusNotice = 'Update download was cancelled. Tap Update Now whenever you are ready.';
     this.renderUI();
   },
 
@@ -13533,6 +14908,19 @@ const TasklyUpdateManager = {
       }
     }
 
+    // Inline Status Notice (Cancellation / Permission Guidance / Installer Handoff)
+    const noticeBanner = document.getElementById('version-status-notice');
+    const noticeText = document.getElementById('version-status-notice-text');
+    if (noticeBanner && noticeText) {
+      if (this.state.statusNotice && this.state.updateStatus !== 'error' && env === 'native_android') {
+        noticeBanner.style.display = 'flex';
+        noticeText.textContent = this.state.statusNotice;
+      } else {
+        noticeBanner.style.display = 'none';
+        noticeText.textContent = '';
+      }
+    }
+
     // Action Buttons & Platform-Specific Controls
     const btnUpdate = document.getElementById('btn-update-now');
     const btnCheck = document.getElementById('btn-check-updates');
@@ -13592,8 +14980,10 @@ const TasklyUpdateManager = {
     } else {
       if (actionsBar) actionsBar.style.display = '';
       if (btnUpdate) {
+        const isBusy = this.state.updateStatus === 'checking' || this.state.updateStatus === 'downloading' || this.state.updateStatus === 'installing';
         const showUpdate = (this.state.updateStatus === 'update_available' && env !== 'untrusted_web');
         btnUpdate.style.display = showUpdate ? 'inline-flex' : 'none';
+        btnUpdate.disabled = isBusy;
         if (showUpdate && typeof btnUpdate.setAttribute === 'function' && this.state.manifest) {
           btnUpdate.setAttribute('aria-label', `Update now to Taskly v${this.state.manifest.latestVersion}`);
         }
@@ -13851,18 +15241,130 @@ const TasklyUpdateManager = {
 
       // Only prompt when an approved production release has higher versionCode than installed
       if (latestCode > installedCode) {
-        let dismissedCode = null;
-        if (typeof localStorage !== 'undefined') {
-          dismissedCode = localStorage.getItem('taskly_dismissed_update_announcement');
-        }
-        if (dismissedCode !== String(latestCode)) {
-          this.showUpdateAnnouncement(latestApproved, false);
-          this.scheduleUpdateNotification(latestApproved);
-        }
+        this.notifyUpdateAvailable(latestApproved, { triggerAnnouncement: true });
+      } else {
+        this.renderInAppUpdateBanner();
       }
     } catch (e) {
       console.warn('[TasklyUpdateManager] checkUpdateAnnouncementOnStartup error:', e);
     }
+  },
+
+  renderInAppUpdateBanner() {
+    if (typeof document === 'undefined') return;
+    const banner = document.getElementById('inapp-update-banner');
+    if (!banner) return;
+
+    if (!this.isApkUpdaterEnabled()) {
+      banner.style.display = 'none';
+      return;
+    }
+
+    const latestRelease = (this.state.manifest && this.state.latestVersionCode != null)
+      ? {
+          version: this.state.manifest.latestVersion || this.state.latestVersionName,
+          versionName: this.state.manifest.latestVersion || this.state.latestVersionName,
+          versionCode: this.state.latestVersionCode
+        }
+      : this.getLatestApprovedRelease();
+
+    const installedCode = parseInt(this.state.installedVersionCode, 10) || 0;
+    const latestCode = parseInt(latestRelease?.versionCode, 10) || 0;
+
+    if (latestCode <= installedCode) {
+      banner.style.display = 'none';
+      return;
+    }
+
+    let dismissedBannerCode = this.state.dismissedBannerVersionCode ? String(this.state.dismissedBannerVersionCode) : null;
+    if (!dismissedBannerCode && typeof localStorage !== 'undefined') {
+      try {
+        dismissedBannerCode = localStorage.getItem('taskly_dismissed_update_banner_code');
+      } catch (_) {}
+    }
+
+    if (dismissedBannerCode === String(latestCode)) {
+      banner.style.display = 'none';
+      return;
+    }
+
+    const verName = latestRelease.versionName || latestRelease.version || this.config.fallbackVersionName;
+    const buildLabel = this.formatBuildNumber(latestCode, latestRelease);
+    const titleEl = document.getElementById('inapp-update-banner-title');
+    const subEl = document.getElementById('inapp-update-banner-sub');
+    if (titleEl) titleEl.textContent = `Taskly v${verName} (Build ${buildLabel}) Available`;
+    if (subEl) subEl.textContent = 'Tap Open Update to review release notes and install.';
+    banner.style.display = 'flex';
+  },
+
+  dismissInAppUpdateBanner() {
+    if (typeof document !== 'undefined') {
+      const banner = document.getElementById('inapp-update-banner');
+      if (banner) banner.style.display = 'none';
+    }
+    const targetCode = parseInt(this.state.latestVersionCode || this.getLatestApprovedRelease()?.versionCode, 10) || 0;
+    if (targetCode > 0) {
+      this.state.dismissedBannerVersionCode = String(targetCode);
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem('taskly_dismissed_update_banner_code', String(targetCode));
+        } catch (_) {}
+      }
+    }
+  },
+
+  notifyUpdateAvailable(release, { triggerAnnouncement = true } = {}) {
+    if (!this.isApkUpdaterEnabled() || !release) return false;
+    const installedCode = parseInt(this.state.installedVersionCode, 10) || 0;
+    const targetCode = parseInt(release.versionCode, 10) || 0;
+    if (targetCode <= installedCode) return false;
+
+    this.renderInAppUpdateBanner();
+
+    // Record once per versionCode in the in-app notification center without spamming
+    const sourceId = `app_update_${targetCode}`;
+    let lastInAppNotifCode = null;
+    if (typeof localStorage !== 'undefined') {
+      try {
+        lastInAppNotifCode = localStorage.getItem('taskly_last_inapp_notif_update_code');
+      } catch (_) {}
+    }
+    const alreadyInCenter = typeof state !== 'undefined' && Array.isArray(state.notifications) &&
+      state.notifications.some(n => String(n.sourceId) === sourceId);
+    if (lastInAppNotifCode !== String(targetCode) && !alreadyInCenter && typeof TasklyNotifications !== 'undefined' && typeof TasklyNotifications.addInAppNotification === 'function') {
+      const verName = release.versionName || release.version || this.state.latestVersionName;
+      TasklyNotifications.addInAppNotification({
+        title: `Taskly v${verName} Available`,
+        headline: 'App update available',
+        description: `Version ${verName} is ready to download and install from App Version & Updates.`,
+        type: 'app_update',
+        sourceId,
+        sourceType: 'app_update',
+        playSound: false
+      });
+      if (typeof localStorage !== 'undefined') {
+        try {
+          localStorage.setItem('taskly_last_inapp_notif_update_code', String(targetCode));
+        } catch (_) {}
+      }
+    }
+
+    if (triggerAnnouncement) {
+      let dismissedCode = null;
+      if (typeof localStorage !== 'undefined') {
+        try {
+          dismissedCode = localStorage.getItem('taskly_dismissed_update_announcement');
+        } catch (_) {}
+      }
+      if (!this._announcedVersionCodes) this._announcedVersionCodes = new Set();
+      if (dismissedCode !== String(targetCode) && !this._announcedVersionCodes.has(String(targetCode))) {
+        this._announcedVersionCodes.add(String(targetCode));
+        this.showUpdateAnnouncement(release, false);
+        this.scheduleUpdateNotification(release);
+      }
+    }
+
+    return true;
   },
 
   async scheduleUpdateNotification(release) {
@@ -13906,6 +15408,7 @@ const TasklyUpdateManager = {
               channelId: channelConfig.channelId,
               sound: channelConfig.sound,
               smallIcon: 'ic_stat_paw',
+              extra: { type: 'app_update', versionCode: String(release.versionCode || '') },
               schedule: { at: new Date(Date.now() + 5000) }
             }
           ]
@@ -13930,6 +15433,10 @@ if (typeof window !== 'undefined') {
 // ==========================================================================
 const SmartListsManager = {
   NOTIFICATION_ID: 990001,
+  MAX_HISTORY_ENTRIES: 10,
+  HISTORY_FETCH_TTL_MS: 60 * 1000,
+  HISTORY_RECONCILE_TTL_MS: 2 * 60 * 1000,
+  REPORT_SUMMARY_SELECT_COLUMNS: 'id,user_id,date,total_routines,eligible_count,completed_count,incomplete_count,postponed_count,cancelled_count,completion_rate,is_streak_qualified,status,status_badge,closing_statement,completed_routines,incomplete_routines,postponed_routines,cancelled_routines,is_reconciled,carry_forward_decision,created_at,updated_at',
   STORAGE_KEY_ROUTINES: 'taskly_smart_routines',
   STORAGE_KEY_COMPLETIONS: 'taskly_smart_completions',
   STORAGE_KEY_REPORTS: 'taskly_smart_reports',
@@ -13985,7 +15492,18 @@ const SmartListsManager = {
     hasInitialLoadAttempted: false,
     isInitialized: false,
     _hasBackendStats: false,
-    _syncSeq: 0
+    _syncSeq: 0,
+    _reportsFetchedAt: 0,
+    _reconcileCompletedAt: 0,
+    _reconcileDateYmd: null,
+    _reportsDirty: true,
+    _reportsLoadedFromStorage: false,
+    _isRefreshingHistory: false,
+    _historyOpenSeq: 0,
+    _historyRequestSeq: 0,
+    _historyAbortController: null,
+    _historyRenderKey: null,
+    _historyDateLabelCache: {}
   },
 
   isCompletionRemoved(comp) {
@@ -14040,6 +15558,55 @@ const SmartListsManager = {
     }
   },
 
+  _normalizeHistoryDateYmd(rawDate) {
+    if (!rawDate) return null;
+    const str = String(rawDate).trim();
+    const match = str.match(/^(\d{4}-\d{2}-\d{2})/);
+    return match ? match[1] : null;
+  },
+
+  retainHistoryLimit(reports = this.state.reports, maxEntries = this.MAX_HISTORY_ENTRIES) {
+    const limit = typeof maxEntries === 'number' && maxEntries > 0 ? Math.floor(maxEntries) : 10;
+    const deletedDates = new Set(
+      (Array.isArray(this.state.deletedReportDates) ? this.state.deletedReportDates : [])
+        .map(d => this._normalizeHistoryDateYmd(d))
+        .filter(Boolean)
+    );
+    const byDate = new Map();
+    for (const raw of (Array.isArray(reports) ? reports : [])) {
+      const cleanDate = this._normalizeHistoryDateYmd(raw && raw.date);
+      if (!cleanDate || deletedDates.has(cleanDate)) continue;
+      const norm = this.normalizeReport(Object.assign({}, raw, { date: cleanDate }));
+      if (!norm) continue;
+      norm.date = cleanDate;
+      const existing = byDate.get(cleanDate);
+      if (!existing) {
+        byDate.set(cleanDate, norm);
+      } else {
+        const existingTs = Date.parse(existing.updatedAt || existing.createdAt || '') || 0;
+        const nextTs = Date.parse(norm.updatedAt || norm.createdAt || '') || 0;
+        const existingHasDecision = existing.carryForwardDecision && existing.carryForwardDecision !== 'pending';
+        const nextHasDecision = norm.carryForwardDecision && norm.carryForwardDecision !== 'pending';
+        if (nextTs > existingTs || (nextTs === existingTs && !existingHasDecision && nextHasDecision)) {
+          byDate.set(cleanDate, norm);
+        }
+      }
+    }
+    const sorted = Array.from(byDate.values()).sort((a, b) => {
+      const cmp = (b.date || '').localeCompare(a.date || '');
+      if (cmp !== 0) return cmp;
+      const tsA = Date.parse(a.updatedAt || a.createdAt || '') || 0;
+      const tsB = Date.parse(b.updatedAt || b.createdAt || '') || 0;
+      return tsB - tsA;
+    });
+    return sorted.slice(0, limit);
+  },
+
+  enforceHistoryLimit(maxEntries = this.MAX_HISTORY_ENTRIES) {
+    this.state.reports = this.retainHistoryLimit(this.state.reports, maxEntries);
+    return this.state.reports;
+  },
+
   loadFromStorage() {
     try {
       if (typeof localStorage === 'undefined') return;
@@ -14054,14 +15621,6 @@ const SmartListsManager = {
       const c = localStorage.getItem(this.STORAGE_KEY_COMPLETIONS);
       if (c) this.state.completions = JSON.parse(c);
 
-      const rep = localStorage.getItem(this.STORAGE_KEY_REPORTS);
-      if (rep) {
-        const parsed = JSON.parse(rep);
-        if (Array.isArray(parsed)) {
-          this.state.reports = parsed.map(r => this.normalizeReport(r)).filter(Boolean);
-        }
-      }
-
       const del = localStorage.getItem(this.STORAGE_KEY_DELETED_REPORTS);
       if (del) {
         try {
@@ -14070,6 +15629,19 @@ const SmartListsManager = {
         } catch (_) {}
       }
 
+      const rep = localStorage.getItem(this.STORAGE_KEY_REPORTS);
+      if (rep) {
+        const parsed = JSON.parse(rep);
+        if (Array.isArray(parsed)) {
+          const trimmed = this.retainHistoryLimit(parsed, this.MAX_HISTORY_ENTRIES);
+          this.state.reports = trimmed;
+          if (trimmed.length !== parsed.length) {
+            localStorage.setItem(this.STORAGE_KEY_REPORTS, JSON.stringify(trimmed));
+          }
+        }
+      }
+      this.state._reportsLoadedFromStorage = true;
+
       const s = localStorage.getItem(this.STORAGE_KEY_SETTINGS);
       if (s) this.state.settings = JSON.parse(s);
     } catch (e) {
@@ -14077,8 +15649,14 @@ const SmartListsManager = {
     }
   },
 
+  markHistoryDirty() {
+    this.state._reportsDirty = true;
+    this.state._historyRenderKey = null;
+  },
+
   saveToStorage() {
     try {
+      this.state.reports = this.retainHistoryLimit(this.state.reports, this.MAX_HISTORY_ENTRIES);
       if (typeof localStorage === 'undefined') return;
       localStorage.setItem(this.STORAGE_KEY_ROUTINES, JSON.stringify(this.state.routines));
       localStorage.setItem(this.STORAGE_KEY_COMPLETIONS, JSON.stringify(this.state.completions));
@@ -14100,6 +15678,23 @@ const SmartListsManager = {
     this.state.tomorrowError = null;
     this.state._hasBackendStats = false;
     this.state._syncSeq = (this.state._syncSeq || 0) + 1;
+    this.state._reportsFetchedAt = 0;
+    this.state._reconcileCompletedAt = 0;
+    this.state._reconcileDateYmd = null;
+    this.state._reportsDirty = true;
+    this.state._reportsLoadedFromStorage = false;
+    this.state._isRefreshingHistory = false;
+    this.state._historyOpenSeq = (this.state._historyOpenSeq || 0) + 1;
+    this.state._historyRequestSeq = (this.state._historyRequestSeq || 0) + 1;
+    this.state._historyRenderKey = null;
+    this.state._historyDateLabelCache = {};
+    this._reportsInFlightPromise = null;
+    this._reconcileInFlightPromise = null;
+    this._historyRefreshPromise = null;
+    if (this.state._historyAbortController) {
+      try { this.state._historyAbortController.abort(); } catch (_) {}
+      this.state._historyAbortController = null;
+    }
     this.state.settings = {
       dailySummaryEnabled: true,
       dailySummaryTime: '22:00',
@@ -15256,7 +16851,7 @@ const SmartListsManager = {
     };
   },
 
-  async generateDailyReport(date) {
+  async generateDailyReport(date, options = {}) {
     const d = date || this.state.activeDate;
     const allRoutines = this.state.routines || [];
     // Filter routines that were created on or before date `d` and within lifecycle boundaries
@@ -15329,6 +16924,21 @@ const SmartListsManager = {
     const existingReport = this.state.reports.find(rep => rep.date === d);
     const carryForwardDecision = existingReport ? existingReport.carryForwardDecision : 'pending';
 
+    if (existingReport && !(options && options.force)) {
+      const sameArrays = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => v === b[i]);
+      const isUnchanged =
+        existingReport.totalRoutines === total &&
+        existingReport.completedCount === completedCount &&
+        existingReport.incompleteCount === incompleteCount &&
+        existingReport.completionRate === rate &&
+        existingReport.status === status &&
+        sameArrays(existingReport.completedRoutines || [], completedRoutineTitles) &&
+        sameArrays(existingReport.incompleteRoutines || [], incompleteRoutineTitles);
+      if (isUnchanged) {
+        return existingReport;
+      }
+    }
+
     const report = {
       id: existingReport?.id || ((typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : 'rep_' + Date.now()),
       date: d,
@@ -15353,20 +16963,24 @@ const SmartListsManager = {
       updatedAt: new Date().toISOString()
     };
 
-    // Update in-memory & storage
-    const idx = this.state.reports.findIndex(rep => rep.date === d);
-    if (idx !== -1) {
-      this.state.reports[idx] = report;
-    } else {
-      this.state.reports.unshift(report);
-    }
-    this.state.reports.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    if (this.state.reports.length > 10) {
-      this.state.reports = this.state.reports.slice(0, 10);
-    }
+    // Update in-memory & storage (dedupe + keep latest 10 entries)
+    this.state.reports = this.retainHistoryLimit([report, ...(this.state.reports || [])], this.MAX_HISTORY_ENTRIES);
+    this.state._historyRenderKey = null;
+    this.state._reportsDirty = true;
     this.saveToStorage();
 
-    // Persist to Supabase / API
+    // Persist to Supabase / API (optionally deferred when opening Summary so modal never blocks on network)
+    if (options && options.persistAsync) {
+      this.saveReport(report).catch(() => {});
+    } else {
+      await this.saveReport(report);
+    }
+
+    return report;
+  },
+
+  async saveReport(report) {
+    if (!report || !report.date) return null;
     if (supabaseClient && typeof supabaseClient.from === 'function' && state.user?.id) {
       try {
         await supabaseClient
@@ -15374,114 +16988,196 @@ const SmartListsManager = {
           .upsert({
             id: report.id,
             user_id: state.user.id,
-            date: d,
-            total_routines: total,
-            completed_count: completedCount,
-            incomplete_count: incompleteCount,
-            completion_rate: rate,
-            status,
-            completed_routines: completedRoutineTitles,
-            incomplete_routines: incompleteRoutineTitles,
-            carry_forward_decision: report.carryForwardDecision,
-            updated_at: report.updatedAt
+            date: report.date,
+            total_routines: report.totalRoutines || 0,
+            completed_count: report.completedCount || 0,
+            incomplete_count: report.incompleteCount || 0,
+            completion_rate: report.completionRate || 0,
+            status: report.status,
+            status_badge: report.statusBadge,
+            closing_statement: report.closingStatement,
+            completed_routines: report.completedRoutines || [],
+            incomplete_routines: report.incompleteRoutines || [],
+            carry_forward_decision: report.carryForwardDecision || 'pending',
+            updated_at: report.updatedAt || new Date().toISOString()
           }, { onConflict: 'user_id,date' });
-      } catch (_) {}
-    } else {
-      try {
-        const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
-        const headers = { ...getAuthHeaders(), 'Content-Type': 'application/json' };
-        await fetch(`${baseUrl}/api/smart-lists/reports`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(report)
-        });
+        return report;
       } catch (_) {}
     }
 
+    try {
+      const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
+      const headers = { ...getAuthHeaders(), 'Content-Type': 'application/json' };
+      await fetch(`${baseUrl}/api/smart-lists/reports`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(report)
+      });
+    } catch (_) {}
     return report;
   },
 
-  async fetchReports() {
-    let remoteReports = null;
-    const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
+  async fetchReports(options = {}) {
+    const force = Boolean(options && options.force);
+    const signal = options && options.signal ? options.signal : null;
+    const nowMs = Date.now();
 
-    // 1. Fetch remote reports from Supabase if configured
-    if (supabaseClient && typeof supabaseClient.from === 'function' && state.user?.id) {
-      try {
-        const { data, error } = await supabaseClient
-          .from('smart_routine_reports')
-          .select('*')
-          .eq('user_id', state.user.id)
-          .order('date', { ascending: false });
-        if (!error && Array.isArray(data)) {
-          remoteReports = data.map(r => this.normalizeReport({
-            id: r.id,
-            date: r.date,
-            totalRoutines: r.total_routines !== undefined ? r.total_routines : r.totalRoutines,
-            completedCount: r.completed_count !== undefined ? r.completed_count : r.completedCount,
-            incompleteCount: r.incomplete_count !== undefined ? r.incomplete_count : r.incompleteCount,
-            completionRate: r.completion_rate !== undefined ? r.completion_rate : r.completionRate,
-            status: r.status,
-            statusBadge: r.status_badge || r.statusBadge,
-            closingStatement: r.closing_statement || r.closingStatement,
-            completedRoutines: r.completed_routines || r.completedRoutines || [],
-            incompleteRoutines: r.incomplete_routines || r.incompleteRoutines || [],
-            carryForwardDecision: r.carry_forward_decision || r.carryForwardDecision || 'pending',
-            createdAt: r.created_at || r.createdAt,
-            updatedAt: r.updated_at || r.updatedAt
-          })).filter(Boolean);
-        }
-      } catch (_) {}
-    }
-
-    // 2. Fetch remote reports from backend API fallback
-    if (!remoteReports) {
-      try {
-        const headers = getAuthHeaders();
-        const res = await fetch(`${baseUrl}/api/smart-lists/reports`, { headers });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) {
-            remoteReports = data.map(r => this.normalizeReport(r)).filter(Boolean);
-          }
-        }
-      } catch (_) {}
-    }
-
-    // 3. Two-way merge: Preserve offline-generated local reports and synchronize them
-    const localReports = Array.isArray(this.state.reports) ? this.state.reports : [];
-    const deletedDates = new Set(this.state.deletedReportDates || []);
-
-    if (remoteReports) {
-      const mergedMap = new Map();
-      remoteReports.forEach(r => {
-        if (r && r.date && !deletedDates.has(r.date)) {
-          mergedMap.set(r.date, r);
-        }
-      });
-
-      const offlineToUpload = [];
-      localReports.forEach(local => {
-        if (!local || !local.date || deletedDates.has(local.date)) return;
-        if (!mergedMap.has(local.date)) {
-          // Local offline report that does not exist remotely yet
-          mergedMap.set(local.date, local);
-          offlineToUpload.push(local);
-        }
-      });
-
-      this.state.reports = Array.from(mergedMap.values()).sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 10);
-      this.saveToStorage();
-
-      // Synchronize offline reports to backend/Supabase in background
-      if (offlineToUpload.length > 0) {
-        Promise.all(offlineToUpload.map(rep => this.saveReport(rep))).catch(() => {});
-      }
-
+    if (
+      !force &&
+      !this.state._reportsDirty &&
+      this.state._reportsFetchedAt > 0 &&
+      (nowMs - this.state._reportsFetchedAt) < this.HISTORY_FETCH_TTL_MS &&
+      Array.isArray(this.state.reports)
+    ) {
       return this.state.reports;
     }
 
-    return this.state.reports;
+    if (this._reportsInFlightPromise && !force) {
+      return this._reportsInFlightPromise;
+    }
+
+    const reqSeq = ++this.state._historyRequestSeq;
+    const reqSyncSeq = this.state._syncSeq;
+    const reqUserId = (typeof state !== 'undefined' && state.user && state.user.id) ? state.user.id : null;
+
+    const task = (async () => {
+      let remoteReports = null;
+      const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
+
+      // 1. Fetch slim bounded remote reports from Supabase if configured
+      if (supabaseClient && typeof supabaseClient.from === 'function' && reqUserId) {
+        try {
+          if (signal && signal.aborted) return this.state.reports;
+          let res = await supabaseClient
+            .from('smart_routine_reports')
+            .select(this.REPORT_SUMMARY_SELECT_COLUMNS)
+            .eq('user_id', reqUserId)
+            .order('date', { ascending: false })
+            .limit(15);
+
+          if (res && res.error && (res.error.code === '42703' || res.error.code === 'PGRST204' || /column .* does not exist|could not find/i.test(String(res.error.message || '')))) {
+            res = await supabaseClient
+              .from('smart_routine_reports')
+              .select('*')
+              .eq('user_id', reqUserId)
+              .order('date', { ascending: false })
+              .limit(15);
+          }
+
+          if (res && !res.error && Array.isArray(res.data)) {
+            remoteReports = res.data.map(r => this.normalizeReport({
+              id: r.id,
+              date: r.date,
+              totalRoutines: r.total_routines !== undefined ? r.total_routines : r.totalRoutines,
+              completedCount: r.completed_count !== undefined ? r.completed_count : r.completedCount,
+              incompleteCount: r.incomplete_count !== undefined ? r.incomplete_count : r.incompleteCount,
+              completionRate: r.completion_rate !== undefined ? r.completion_rate : r.completionRate,
+              status: r.status,
+              statusBadge: r.status_badge || r.statusBadge,
+              closingStatement: r.closing_statement || r.closingStatement,
+              completedRoutines: r.completed_routines || r.completedRoutines || [],
+              incompleteRoutines: r.incomplete_routines || r.incompleteRoutines || [],
+              carryForwardDecision: r.carry_forward_decision || r.carryForwardDecision || 'pending',
+              createdAt: r.created_at || r.createdAt,
+              updatedAt: r.updated_at || r.updatedAt
+            })).filter(Boolean);
+          }
+        } catch (_) {}
+      }
+
+      if (signal && signal.aborted) return this.state.reports;
+      if (reqSyncSeq !== this.state._syncSeq || reqSeq < this.state._historyRequestSeq) {
+        return this.state.reports;
+      }
+
+      // 2. Fetch slim remote reports from backend API fallback
+      if (!remoteReports && !(signal && signal.aborted)) {
+        try {
+          const headers = getAuthHeaders();
+          const fetchOpts = signal ? { headers, signal } : { headers };
+          const res = await fetch(`${baseUrl}/api/smart-lists/reports?summary=1&limit=10`, fetchOpts);
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data)) {
+              remoteReports = data.map(r => this.normalizeReport(r)).filter(Boolean);
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (signal && signal.aborted) return this.state.reports;
+      if (reqSyncSeq !== this.state._syncSeq || reqSeq < this.state._historyRequestSeq) {
+        return this.state.reports;
+      }
+      const activeUserId = (typeof state !== 'undefined' && state.user && state.user.id) ? state.user.id : null;
+      if (reqUserId && activeUserId !== reqUserId) {
+        return this.state.reports;
+      }
+
+      // 3. Two-way merge: Preserve offline-generated local reports and synchronize them
+      const localReports = Array.isArray(this.state.reports) ? this.state.reports : [];
+      const deletedDates = new Set(this.state.deletedReportDates || []);
+
+      if (remoteReports) {
+        const mergedMap = new Map();
+        remoteReports.forEach(r => {
+          if (r && r.date && !deletedDates.has(r.date)) {
+            mergedMap.set(r.date, r);
+          }
+        });
+
+        const offlineToUpload = [];
+        localReports.forEach(local => {
+          if (!local || !local.date || deletedDates.has(local.date)) return;
+          if (!mergedMap.has(local.date)) {
+            // Local offline report that does not exist remotely yet
+            mergedMap.set(local.date, local);
+            offlineToUpload.push(local);
+          }
+        });
+
+        this.state.reports = this.retainHistoryLimit(Array.from(mergedMap.values()), this.MAX_HISTORY_ENTRIES);
+        this.state._reportsFetchedAt = Date.now();
+        this.state._reportsDirty = false;
+        this.saveToStorage();
+
+        // Prune excess remote reports beyond the latest 10 on Supabase cleanly
+        if (remoteReports.length > this.MAX_HISTORY_ENTRIES && supabaseClient && typeof supabaseClient.from === 'function' && activeUserId) {
+          const keepDates = new Set(this.state.reports.map(r => r.date));
+          const excessIds = remoteReports.filter(r => r && r.id && !keepDates.has(r.date)).map(r => r.id);
+          if (excessIds.length > 0) {
+            try {
+              supabaseClient
+                .from('smart_routine_reports')
+                .delete()
+                .eq('user_id', activeUserId)
+                .in('id', excessIds)
+                .catch(() => {});
+            } catch (_) {}
+          }
+        }
+
+        // Synchronize offline reports within retained window to backend/Supabase in background
+        const retainedDates = new Set(this.state.reports.map(r => r.date));
+        const retainedOfflineToUpload = offlineToUpload.filter(rep => rep && retainedDates.has(rep.date));
+        if (retainedOfflineToUpload.length > 0) {
+          Promise.all(retainedOfflineToUpload.map(rep => this.saveReport(rep))).catch(() => {});
+        }
+
+        return this.state.reports;
+      }
+
+      this.state.reports = this.retainHistoryLimit(localReports, this.MAX_HISTORY_ENTRIES);
+      this.saveToStorage();
+      return this.state.reports;
+    })().finally(() => {
+      if (this._reportsInFlightPromise === task) {
+        this._reportsInFlightPromise = null;
+      }
+    });
+
+    this._reportsInFlightPromise = task;
+    return task;
   },
 
   async deleteReport(idOrDate) {
@@ -15533,214 +17229,263 @@ const SmartListsManager = {
       currentTime = String(nowDate.getHours()).padStart(2, '0') + ':' + String(nowDate.getMinutes()).padStart(2, '0');
     }
 
-    const scheduledTime = (this.state.settings?.dailySummaryTime || '22:00').trim();
-
-    // 1. If authenticated and backend is reachable, call reconcile API
-    if (typeof isAuthenticated === 'function' && isAuthenticated()) {
-      try {
-        const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
-        const headers = { ...getAuthHeaders(), 'Content-Type': 'application/json' };
-        const res = await fetch(`${baseUrl}/api/smart-lists/reports/reconcile`, {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ timezone: tz, forceToday: Boolean(options?.forceToday) })
-        });
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data.reports)) {
-            this.state.reports = data.reports.map(r => this.normalizeReport(r)).filter(Boolean);
-            this.state.reports.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-            if (this.state.reports.length > 10) {
-              this.state.reports = this.state.reports.slice(0, 10);
-            }
-            this.saveToStorage();
-            return this.state.reports;
-          }
-        }
-      } catch (_) {
-        // Backend not reachable, fall through to client-side reconciliation
-      }
+    const force = Boolean(options?.force || options?.forceToday || options?.now);
+    const signal = options && options.signal ? options.signal : null;
+    if (
+      !force &&
+      this.state._reconcileDateYmd === todayYmd &&
+      this.state._reconcileCompletedAt > 0 &&
+      (Date.now() - this.state._reconcileCompletedAt) < this.HISTORY_RECONCILE_TTL_MS
+    ) {
+      return this.state.reports;
     }
 
-    // 2. Client-side reconciliation fallback
-    const existingMap = new Map((this.state.reports || []).map(r => [r.date, r]));
-    const deletedSet = new Set(this.state.deletedReportDates || []);
+    if (this._reconcileInFlightPromise && !force) {
+      return this._reconcileInFlightPromise;
+    }
 
-    let earliestYmd = todayYmd;
-    (this.state.routines || []).forEach(r => {
-      if (r.createdAt) {
-        const ymd = r.createdAt.slice(0, 10);
-        if (ymd < earliestYmd) earliestYmd = ymd;
+    const scheduledTime = (this.state.settings?.dailySummaryTime || '22:00').trim();
+    const reqSyncSeq = this.state._syncSeq;
+    const reqUserId = (typeof state !== 'undefined' && state.user && state.user.id) ? state.user.id : null;
+
+    const run = (async () => {
+      // 1. If authenticated and backend is reachable, call reconcile API
+      if (typeof isAuthenticated === 'function' && isAuthenticated()) {
+        try {
+          if (signal && signal.aborted) return this.state.reports;
+          const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
+          const headers = { ...getAuthHeaders(), 'Content-Type': 'application/json' };
+          const fetchOpts = {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ timezone: tz, forceToday: Boolean(options?.forceToday) })
+          };
+          if (signal) fetchOpts.signal = signal;
+          const res = await fetch(`${baseUrl}/api/smart-lists/reports/reconcile`, fetchOpts);
+          if (signal && signal.aborted) return this.state.reports;
+          if (reqSyncSeq !== this.state._syncSeq) return this.state.reports;
+          if (res.ok) {
+            const data = await res.json();
+            if (Array.isArray(data.reports)) {
+              this.state._reconcileCompletedAt = Date.now();
+              this.state._reconcileDateYmd = todayYmd;
+              if (data.reports.length > 0 || (Array.isArray(this.state.reports) && this.state.reports.length > this.MAX_HISTORY_ENTRIES)) {
+                this.state.reports = this.retainHistoryLimit([...(this.state.reports || []), ...data.reports], this.MAX_HISTORY_ENTRIES);
+                this.state._historyRenderKey = null;
+                this.saveToStorage();
+              }
+              return this.state.reports;
+            }
+          }
+        } catch (_) {
+          if (signal && signal.aborted) return this.state.reports;
+          // Backend not reachable, fall through to client-side reconciliation
+        }
+      }
+
+      if (signal && signal.aborted) return this.state.reports;
+      if (reqSyncSeq !== this.state._syncSeq) return this.state.reports;
+
+      // 2. Client-side reconciliation fallback
+      const existingMap = new Map((this.state.reports || []).map(r => [r.date, r]));
+      const deletedSet = new Set(this.state.deletedReportDates || []);
+
+      let earliestYmd = todayYmd;
+      (this.state.routines || []).forEach(r => {
+        if (r.createdAt) {
+          const ymd = r.createdAt.slice(0, 10);
+          if (ymd < earliestYmd) earliestYmd = ymd;
+        }
+      });
+
+      const maxLookback = options?.maxLookbackDays || 30;
+      const pastDate = new Date(nowDate.getTime() - maxLookback * 86400000);
+      let pastYmd;
+      try {
+        const dtf = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
+        pastYmd = dtf.format(pastDate);
+      } catch (_) {
+        pastYmd = pastDate.toISOString().slice(0, 10);
+      }
+      const startYmd = earliestYmd < pastYmd ? pastYmd : earliestYmd;
+
+      const dateList = [];
+      let curDateObj = new Date(startYmd + 'T00:00:00Z');
+      const endDateObj = new Date(todayYmd + 'T00:00:00Z');
+
+      while (curDateObj <= endDateObj) {
+        dateList.push(curDateObj.toISOString().slice(0, 10));
+        curDateObj.setUTCDate(curDateObj.getUTCDate() + 1);
+      }
+
+      let createdAny = false;
+      const batchPayloads = [];
+
+      for (const d of dateList) {
+        if (deletedSet.has(d)) continue;
+
+        if (d === todayYmd) {
+          const shouldGenerateToday = Boolean(options?.forceToday) || (currentTime >= scheduledTime);
+          if (!shouldGenerateToday) {
+            continue;
+          }
+          if (!existingMap.has(d) || options?.forceToday) {
+            const rep = await this.generateDailyReport(d, { persistAsync: true });
+            if (rep) {
+              existingMap.set(d, rep);
+              createdAny = true;
+            }
+          }
+          continue;
+        }
+
+        // Past date (d < todayYmd):
+        if (existingMap.has(d)) {
+          continue; // Never overwrite existing historical report
+        }
+
+        const eligibleRoutines = (this.state.routines || []).filter(r => {
+          const comp = this.getCompletion ? this.getCompletion(r.id, d) : null;
+          const hasActivity = comp && (comp.completed || comp.status);
+          if (!hasActivity) {
+            const createdYmd = (r.createdAt || '').slice(0, 10);
+            if (createdYmd && createdYmd > d) return false;
+          }
+          if (r.startDate && r.startDate > d) return false;
+          if (r.endDate && r.endDate < d) return false;
+          return true;
+        });
+
+        const completedTitles = [];
+        const incompleteTitles = [];
+        eligibleRoutines.forEach(r => {
+          const comp = this.getCompletion(r.id, d);
+          if (comp.completed) {
+            completedTitles.push(r.title);
+          } else {
+            incompleteTitles.push(r.title);
+          }
+        });
+
+        const total = eligibleRoutines.length;
+        const completedCount = completedTitles.length;
+        const incompleteCount = incompleteTitles.length;
+        const rate = total > 0 ? Math.round((completedCount / total) * 100) : 0;
+
+        let status = 'Not Started';
+        let statusBadge = 'No Routines';
+        if (total === 0) {
+          status = 'Not Started';
+          statusBadge = 'No Routines';
+        } else if (completedCount === total) {
+          status = 'Fully Completed';
+          statusBadge = 'Exceptional';
+        } else if (rate >= 80) {
+          status = 'Partially Completed';
+          statusBadge = 'Great Job';
+        } else if (rate >= 50) {
+          status = 'Partially Completed';
+          statusBadge = 'Good Progress';
+        } else if (completedCount > 0) {
+          status = 'Partially Completed';
+          statusBadge = 'Needs Focus';
+        } else {
+          status = 'Not Started';
+          statusBadge = 'Not Started';
+        }
+
+        let closingStatement = 'No routines scheduled for this date.';
+        if (total > 0) {
+          if (completedCount === total) {
+            closingStatement = 'Outstanding work! You completed 100% of your daily routines today. All objectives achieved!';
+          } else if (rate >= 80) {
+            closingStatement = `Great job! You achieved ${rate}% routine completion today. Keep up the strong consistency tomorrow!`;
+          } else if (rate >= 50) {
+            closingStatement = `Good progress! You reached ${rate}% routine completion today. Stay focused to close out the remaining routines!`;
+          } else if (completedCount > 0) {
+            closingStatement = `Some routines completed today (${rate}%). Keep pushing forward tomorrow to build momentum!`;
+          } else {
+            closingStatement = 'No routines were completed today. Tomorrow is a fresh opportunity to start strong!';
+          }
+        }
+
+        const report = {
+          id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : 'rep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+          date: d,
+          totalRoutines: total,
+          completedRoutines: completedTitles,
+          completedCount,
+          incompleteRoutines: incompleteTitles,
+          incompleteCount,
+          completionRate: rate,
+          status,
+          statusBadge,
+          closingStatement,
+          completedList: completedTitles,
+          incompleteList: incompleteTitles,
+          routinesSnapshot: eligibleRoutines.map(r => ({
+            id: r.id,
+            title: r.title,
+            completed: this.getCompletion(r.id, d).completed
+          })),
+          carryForwardDecision: 'pending',
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+
+        this.state.reports.push(report);
+        existingMap.set(d, report);
+        createdAny = true;
+
+        if (reqUserId) {
+          batchPayloads.push({
+            id: report.id,
+            user_id: reqUserId,
+            date: d,
+            total_routines: total,
+            completed_count: completedCount,
+            incomplete_count: incompleteCount,
+            completion_rate: rate,
+            status,
+            completed_routines: completedTitles,
+            incomplete_routines: incompleteTitles,
+            carry_forward_decision: report.carryForwardDecision,
+            updated_at: report.updatedAt
+          });
+        }
+      }
+
+      if (createdAny || (Array.isArray(this.state.reports) && this.state.reports.length > this.MAX_HISTORY_ENTRIES)) {
+        this.state.reports = this.retainHistoryLimit(this.state.reports, this.MAX_HISTORY_ENTRIES);
+        this.state._historyRenderKey = null;
+        this.saveToStorage();
+      }
+
+      if (batchPayloads.length > 0 && supabaseClient && typeof supabaseClient.from === 'function' && reqUserId) {
+        const retainedDateSet = new Set(this.state.reports.map(r => r.date));
+        const retainedUploads = batchPayloads.filter(p => retainedDateSet.has(p.date));
+        if (retainedUploads.length > 0) {
+          try {
+            await supabaseClient
+              .from('smart_routine_reports')
+              .upsert(retainedUploads, { onConflict: 'user_id,date' });
+          } catch (_) {}
+        }
+      }
+
+      this.state._reconcileCompletedAt = Date.now();
+      this.state._reconcileDateYmd = todayYmd;
+      return this.state.reports;
+    })().finally(() => {
+      if (this._reconcileInFlightPromise === run) {
+        this._reconcileInFlightPromise = null;
       }
     });
 
-    const maxLookback = options?.maxLookbackDays || 30;
-    const pastDate = new Date(nowDate.getTime() - maxLookback * 86400000);
-    let pastYmd;
-    try {
-      const dtf = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' });
-      pastYmd = dtf.format(pastDate);
-    } catch (_) {
-      pastYmd = pastDate.toISOString().slice(0, 10);
+    if (!force) {
+      this._reconcileInFlightPromise = run;
     }
-    const startYmd = earliestYmd < pastYmd ? pastYmd : earliestYmd;
-
-    const dateList = [];
-    let curDateObj = new Date(startYmd + 'T00:00:00Z');
-    const endDateObj = new Date(todayYmd + 'T00:00:00Z');
-
-    while (curDateObj <= endDateObj) {
-      dateList.push(curDateObj.toISOString().slice(0, 10));
-      curDateObj.setUTCDate(curDateObj.getUTCDate() + 1);
-    }
-
-    let createdAny = false;
-
-    for (const d of dateList) {
-      if (deletedSet.has(d)) continue;
-
-      if (d === todayYmd) {
-        const shouldGenerateToday = Boolean(options?.forceToday) || (currentTime >= scheduledTime);
-        if (!shouldGenerateToday) {
-          continue;
-        }
-        if (!existingMap.has(d) || options?.forceToday) {
-          const rep = await this.generateDailyReport(d);
-          if (rep) {
-            existingMap.set(d, rep);
-            createdAny = true;
-          }
-        }
-        continue;
-      }
-
-      // Past date (d < todayYmd):
-      if (existingMap.has(d)) {
-        continue; // Never overwrite existing historical report
-      }
-
-      const eligibleRoutines = (this.state.routines || []).filter(r => {
-        const comp = this.getCompletion ? this.getCompletion(r.id, d) : null;
-        const hasActivity = comp && (comp.completed || comp.status);
-        if (!hasActivity) {
-          const createdYmd = (r.createdAt || '').slice(0, 10);
-          if (createdYmd && createdYmd > d) return false;
-        }
-        if (r.startDate && r.startDate > d) return false;
-        if (r.endDate && r.endDate < d) return false;
-        return true;
-      });
-
-      const completedTitles = [];
-      const incompleteTitles = [];
-      eligibleRoutines.forEach(r => {
-        const comp = this.getCompletion(r.id, d);
-        if (comp.completed) {
-          completedTitles.push(r.title);
-        } else {
-          incompleteTitles.push(r.title);
-        }
-      });
-
-      const total = eligibleRoutines.length;
-      const completedCount = completedTitles.length;
-      const incompleteCount = incompleteTitles.length;
-      const rate = total > 0 ? Math.round((completedCount / total) * 100) : 0;
-
-      let status = 'Not Started';
-      let statusBadge = 'No Routines';
-      if (total === 0) {
-        status = 'Not Started';
-        statusBadge = 'No Routines';
-      } else if (completedCount === total) {
-        status = 'Fully Completed';
-        statusBadge = 'Exceptional';
-      } else if (rate >= 80) {
-        status = 'Partially Completed';
-        statusBadge = 'Great Job';
-      } else if (rate >= 50) {
-        status = 'Partially Completed';
-        statusBadge = 'Good Progress';
-      } else if (completedCount > 0) {
-        status = 'Partially Completed';
-        statusBadge = 'Needs Focus';
-      } else {
-        status = 'Not Started';
-        statusBadge = 'Not Started';
-      }
-
-      let closingStatement = 'No routines scheduled for this date.';
-      if (total > 0) {
-        if (completedCount === total) {
-          closingStatement = 'Outstanding work! You completed 100% of your daily routines today. All objectives achieved!';
-        } else if (rate >= 80) {
-          closingStatement = `Great job! You achieved ${rate}% routine completion today. Keep up the strong consistency tomorrow!`;
-        } else if (rate >= 50) {
-          closingStatement = `Good progress! You reached ${rate}% routine completion today. Stay focused to close out the remaining routines!`;
-        } else if (completedCount > 0) {
-          closingStatement = `Some routines completed today (${rate}%). Keep pushing forward tomorrow to build momentum!`;
-        } else {
-          closingStatement = 'No routines were completed today. Tomorrow is a fresh opportunity to start strong!';
-        }
-      }
-
-      const report = {
-        id: (typeof crypto !== 'undefined' && crypto.randomUUID) ? crypto.randomUUID() : 'rep_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7),
-        date: d,
-        totalRoutines: total,
-        completedRoutines: completedTitles,
-        completedCount,
-        incompleteRoutines: incompleteTitles,
-        incompleteCount,
-        completionRate: rate,
-        status,
-        statusBadge,
-        closingStatement,
-        completedList: completedTitles,
-        incompleteList: incompleteTitles,
-        routinesSnapshot: eligibleRoutines.map(r => ({
-          id: r.id,
-          title: r.title,
-          completed: this.getCompletion(r.id, d).completed
-        })),
-        carryForwardDecision: 'pending',
-        createdAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString()
-      };
-
-      this.state.reports.push(report);
-      existingMap.set(d, report);
-      createdAny = true;
-
-      if (supabaseClient && typeof supabaseClient.from === 'function' && state.user?.id) {
-        try {
-          await supabaseClient
-            .from('smart_routine_reports')
-            .upsert({
-              id: report.id,
-              user_id: state.user.id,
-              date: d,
-              total_routines: total,
-              completed_count: completedCount,
-              incomplete_count: incompleteCount,
-              completion_rate: rate,
-              status,
-              completed_routines: completedTitles,
-              incomplete_routines: incompleteTitles,
-              carry_forward_decision: report.carryForwardDecision,
-              updated_at: report.updatedAt
-            }, { onConflict: 'user_id,date' });
-        } catch (_) {}
-      }
-    }
-
-    this.state.reports.sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-    if (this.state.reports.length > 10) {
-      this.state.reports = this.state.reports.slice(0, 10);
-    }
-    this.saveToStorage();
-
-    return this.state.reports;
+    return run;
   },
 
   // --- Carry Forward ---
@@ -15917,10 +17662,10 @@ const SmartListsManager = {
         const payload = await response.json().catch(() => null);
         if (payload?.report) {
           const norm = this.normalizeReport(payload.report);
-          const repIdx = this.state.reports.findIndex(r => r.date === d);
-          if (repIdx !== -1) this.state.reports[repIdx] = norm;
-          else this.state.reports.push(norm);
-          report = norm;
+          if (norm) {
+            this.state.reports = this.retainHistoryLimit([norm, ...(this.state.reports || [])], this.MAX_HISTORY_ENTRIES);
+            report = norm;
+          }
         }
       }
     } catch (err) {
@@ -17457,10 +19202,14 @@ const SmartListsManager = {
     const d = targetDate || this.state.activeDate;
     this.state.activeReportDate = d;
 
-    // Generate or fetch report for date
+    if ((!Array.isArray(this.state.reports) || this.state.reports.length === 0) && !this.state._reportsLoadedFromStorage) {
+      this.loadFromStorage();
+    }
+
+    // Generate or read report for date (non-blocking persistence keeps Summary opening instantaneous)
     let rawReport = this.state.reports.find(r => r.date === d);
     if (!rawReport || d === this.state.activeDate) {
-      rawReport = await this.generateDailyReport(d);
+      rawReport = await this.generateDailyReport(d, { persistAsync: true });
     }
     const report = this.normalizeReport(rawReport);
     this.renderSummaryModal(report);
@@ -17608,39 +19357,220 @@ const SmartListsManager = {
     if (modal) modal.classList.remove('active');
   },
 
-  async openHistoryModal() {
-    await this.ensureDailyReports().catch(() => {});
-    await this.fetchReports();
-    this.renderHistoryList();
-    const modal = document.getElementById('modal-smart-history');
-    if (modal) modal.classList.add('active');
+  _formatHistoryDateLabel(ymd) {
+    if (!ymd) return '';
+    if (!this.state._historyDateLabelCache) this.state._historyDateLabelCache = {};
+    if (this.state._historyDateLabelCache[ymd]) {
+      return this.state._historyDateLabelCache[ymd];
+    }
+    const parts = String(ymd).split('-').map(Number);
+    if (parts.length !== 3 || parts.some(isNaN)) return String(ymd);
+    const dObj = new Date(parts[0], parts[1] - 1, parts[2]);
+    const label = dObj.toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+    this.state._historyDateLabelCache[ymd] = label;
+    return label;
+  },
+
+  _buildHistoryRenderKey(reports) {
+    if (!Array.isArray(reports) || reports.length === 0) return 'empty';
+    return reports.map(r => (
+      `${r.date || ''}|${r.updatedAt || ''}|${r.completedCount || 0}/${r.totalRoutines || 0}|${r.completionRate || 0}|${r.statusBadge || r.status || ''}|${r.carryForwardDecision || 'pending'}`
+    )).join(';;');
+  },
+
+  _setHistoryLoadingUI({ refreshing = false, showSkeleton = false } = {}) {
+    if (typeof document === 'undefined') return;
+    const syncPill = document.getElementById('smart-history-sync-status');
+    const skeleton = document.getElementById('smart-history-skeleton');
+    const list = document.getElementById('smart-history-list');
+    const empty = document.getElementById('smart-history-empty');
+
+    if (skeleton) {
+      skeleton.style.display = showSkeleton ? 'flex' : 'none';
+    }
+    if (syncPill) {
+      syncPill.style.display = (refreshing && !showSkeleton) ? 'flex' : 'none';
+    }
+    if (showSkeleton) {
+      if (list) list.style.display = 'none';
+      if (empty) empty.style.display = 'none';
+    } else if (list) {
+      list.style.display = '';
+    }
+  },
+
+  _bindHistoryListDelegation(list) {
+    if (!list || typeof list.addEventListener !== 'function') return;
+    if (!this._boundHistoryLists) this._boundHistoryLists = new WeakSet();
+    if (this._boundHistoryLists.has(list)) return;
+    this._boundHistoryLists.add(list);
+
+    list.addEventListener('click', (e) => {
+      let node = e && e.target ? e.target : null;
+      let action = null;
+      let reportDate = null;
+
+      while (node && node !== list) {
+        if (typeof node.getAttribute === 'function') {
+          if (!action) action = node.getAttribute('data-history-action');
+          if (!reportDate) reportDate = node.getAttribute('data-report-date');
+        }
+        if (action && reportDate) break;
+        node = node.parentNode || null;
+      }
+
+      if (!reportDate) return;
+      if (action === 'delete') {
+        const label = this._formatHistoryDateLabel(reportDate);
+        this.openDeleteConfirm('report', reportDate, label);
+      } else if (action === 'view') {
+        this.closeHistoryModal();
+        this.openSummaryModal(reportDate);
+      }
+    });
+  },
+
+  async openHistoryModal(options = {}) {
+    if ((!Array.isArray(this.state.reports) || this.state.reports.length === 0) && !this.state._reportsLoadedFromStorage) {
+      this.loadFromStorage();
+    }
+
+    const todayYmd = this.getTodayYmd();
+    const force = Boolean(options && options.force);
+    const nowMs = Date.now();
+    const reconcileDue = force || !this.state._reconcileCompletedAt || this.state._reconcileDateYmd !== todayYmd || (nowMs - this.state._reconcileCompletedAt >= this.HISTORY_RECONCILE_TTL_MS);
+    const fetchDue = force || this.state._reportsDirty || !this.state._reportsFetchedAt || (nowMs - this.state._reportsFetchedAt >= this.HISTORY_FETCH_TTL_MS);
+    const hasCached = Array.isArray(this.state.reports) && this.state.reports.length > 0;
+    const needsNetwork = reconcileDue || fetchDue;
+
+    // 1. Open modal & render cached entries synchronously with zero network wait
+    if (typeof document !== 'undefined') {
+      const modal = document.getElementById('modal-smart-history');
+      if (modal) modal.classList.add('active');
+    }
+
+    if (hasCached) {
+      this.renderHistoryList();
+      if (needsNetwork) {
+        this._setHistoryLoadingUI({ refreshing: true, showSkeleton: false });
+      } else {
+        this._setHistoryLoadingUI({ refreshing: false, showSkeleton: false });
+      }
+    } else if (needsNetwork) {
+      this._setHistoryLoadingUI({ refreshing: true, showSkeleton: true });
+    } else {
+      this.renderHistoryList();
+      this._setHistoryLoadingUI({ refreshing: false, showSkeleton: false });
+    }
+
+    if (!needsNetwork) {
+      return this.state.reports;
+    }
+
+    // 2. Revalidate in background cleanly (deduplicated & cancellable on close)
+    if (this.state._historyAbortController) {
+      try { this.state._historyAbortController.abort(); } catch (_) {}
+    }
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    this.state._historyAbortController = controller;
+    const openSeq = ++this.state._historyOpenSeq;
+    const syncSeq = this.state._syncSeq;
+    this.state._isRefreshingHistory = true;
+
+    const refreshTask = (async () => {
+      try {
+        const signal = controller ? controller.signal : null;
+        const fetchPromise = this.fetchReports({ force: fetchDue, signal })
+          .then((res) => {
+            if (openSeq === this.state._historyOpenSeq && syncSeq === this.state._syncSeq && !(signal && signal.aborted)) {
+              const modal = typeof document !== 'undefined' ? document.getElementById('modal-smart-history') : null;
+              if (!modal || modal.classList.contains('active')) {
+                this._setHistoryLoadingUI({ refreshing: reconcileDue, showSkeleton: false });
+                this.renderHistoryList();
+              }
+            }
+            return res;
+          })
+          .catch(() => this.state.reports);
+
+        const tasks = [fetchPromise];
+        if (reconcileDue) {
+          tasks.push(
+            this.ensureDailyReports({ signal })
+              .then((res) => {
+                if (openSeq === this.state._historyOpenSeq && syncSeq === this.state._syncSeq && !(signal && signal.aborted)) {
+                  const modal = typeof document !== 'undefined' ? document.getElementById('modal-smart-history') : null;
+                  if (!modal || modal.classList.contains('active')) {
+                    this.renderHistoryList();
+                  }
+                }
+                return res;
+              })
+              .catch(() => this.state.reports)
+          );
+        }
+
+        await Promise.allSettled(tasks);
+      } finally {
+        if (openSeq === this.state._historyOpenSeq && syncSeq === this.state._syncSeq) {
+          this.state._isRefreshingHistory = false;
+          if (this.state._historyAbortController === controller) {
+            this.state._historyAbortController = null;
+          }
+          this._setHistoryLoadingUI({ refreshing: false, showSkeleton: false });
+          this.renderHistoryList();
+        }
+      }
+      return this.state.reports;
+    })();
+
+    this._historyRefreshPromise = refreshTask;
+    return refreshTask;
   },
 
   closeHistoryModal() {
+    this.state._historyOpenSeq = (this.state._historyOpenSeq || 0) + 1;
+    this.state._isRefreshingHistory = false;
+    if (this.state._historyAbortController) {
+      try { this.state._historyAbortController.abort(); } catch (_) {}
+      this.state._historyAbortController = null;
+    }
+    this._setHistoryLoadingUI({ refreshing: false, showSkeleton: false });
     const modal = document.getElementById('modal-smart-history');
     if (modal) modal.classList.remove('active');
   },
 
-  renderHistoryList() {
+  renderHistoryList(options = {}) {
     if (typeof document === 'undefined') return;
     const list = document.getElementById('smart-history-list');
     const empty = document.getElementById('smart-history-empty');
     if (!list) return;
 
+    this._bindHistoryListDelegation(list);
+
+    const reports = this.retainHistoryLimit(this.state.reports, this.MAX_HISTORY_ENTRIES);
+    this.state.reports = reports;
+
+    const nextKey = this._buildHistoryRenderKey(reports);
+    if (!options.forceRender && this.state._historyRenderKey === nextKey && (reports.length === 0 || (list.children && list.children.length === reports.length))) {
+      if (reports.length === 0 && empty && !this.state._isRefreshingHistory) empty.style.display = 'block';
+      else if (empty) empty.style.display = 'none';
+      return;
+    }
+    this.state._historyRenderKey = nextKey;
+
     list.innerHTML = '';
-    const reports = (this.state.reports || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).slice(0, 10);
 
     if (reports.length === 0) {
-      if (empty) empty.style.display = 'block';
+      if (empty) empty.style.display = this.state._isRefreshingHistory ? 'none' : 'block';
       return;
     }
     if (empty) empty.style.display = 'none';
 
-    reports.forEach(rawRep => {
-      const rep = this.normalizeReport(rawRep);
-      const parts = rep.date.split('-').map(Number);
-      const dObj = new Date(parts[0], parts[1] - 1, parts[2]);
-      const human = dObj.toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short', year: 'numeric' });
+    const container = typeof document.createDocumentFragment === 'function' ? document.createDocumentFragment() : list;
+
+    reports.forEach(rep => {
+      const human = this._formatHistoryDateLabel(rep.date);
 
       const item = document.createElement('div');
       item.className = 'smart-history-item';
@@ -17648,10 +19578,8 @@ const SmartListsManager = {
 
       const left = document.createElement('div');
       left.className = 'history-item-left';
-      left.addEventListener('click', () => {
-        this.closeHistoryModal();
-        this.openSummaryModal(rep.date);
-      });
+      left.setAttribute('data-history-action', 'view');
+      left.setAttribute('data-report-date', rep.date);
 
       const rowHead = document.createElement('div');
       rowHead.className = 'history-row-header';
@@ -17683,28 +19611,29 @@ const SmartListsManager = {
       const btnView = document.createElement('button');
       btnView.type = 'button';
       btnView.className = 'btn-history-view';
+      btnView.setAttribute('data-history-action', 'view');
+      btnView.setAttribute('data-report-date', rep.date);
       btnView.textContent = 'View Report';
-      btnView.addEventListener('click', () => {
-        this.closeHistoryModal();
-        this.openSummaryModal(rep.date);
-      });
 
       const btnDel = document.createElement('button');
       btnDel.type = 'button';
       btnDel.className = 'btn-history-delete';
+      btnDel.setAttribute('data-history-action', 'delete');
+      btnDel.setAttribute('data-report-date', rep.date);
       btnDel.setAttribute('aria-label', `Delete report for ${human}`);
       btnDel.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>';
-      btnDel.addEventListener('click', () => {
-        this.openDeleteConfirm('report', rep.date, human);
-      });
 
       actions.appendChild(btnView);
       actions.appendChild(btnDel);
 
       item.appendChild(left);
       item.appendChild(actions);
-      list.appendChild(item);
+      container.appendChild(item);
     });
+
+    if (container !== list) {
+      list.appendChild(container);
+    }
   },
 
   openSettingsModal() {
@@ -18624,7 +20553,7 @@ function setupEventListeners() {
     });
   });
 
-  // Progress Todo Backup Status Filter Pills
+  // Progress Todo Backup Status Filter Pills & Backup/Restore Controls
   document.querySelectorAll('#progress-backup-filters .backup-filter-pill').forEach(btn => {
     btn.addEventListener('click', () => {
       const nextFilter = btn.dataset && btn.dataset.backupFilter ? btn.dataset.backupFilter : 'all';
@@ -18632,9 +20561,33 @@ function setupEventListeners() {
     });
   });
 
+  const btnCancelTodoBackup = document.getElementById('btn-cancel-todo-backup');
+  if (btnCancelTodoBackup) {
+    btnCancelTodoBackup.addEventListener('click', () => {
+      TasklyTodoBackups.cancelBackupOperation();
+    });
+  }
+
+  const modalRestoreTaskConfirm = document.getElementById('modal-restore-task-confirm');
+  const btnCloseRestoreTaskModal = document.getElementById('btn-close-restore-task-modal');
+  const btnCancelRestoreTask = document.getElementById('btn-cancel-restore-task');
+  const btnConfirmRestoreTask = document.getElementById('btn-confirm-restore-task');
+  if (btnCloseRestoreTaskModal) btnCloseRestoreTaskModal.addEventListener('click', () => closeRestoreTaskConfirm());
+  if (btnCancelRestoreTask) btnCancelRestoreTask.addEventListener('click', () => closeRestoreTaskConfirm());
+  if (btnConfirmRestoreTask) btnConfirmRestoreTask.addEventListener('click', () => confirmRestoreTask());
+  if (modalRestoreTaskConfirm) {
+    modalRestoreTaskConfirm.addEventListener('click', (e) => {
+      if (e.target === modalRestoreTaskConfirm) closeRestoreTaskConfirm();
+    });
+  }
+
   if (typeof window !== 'undefined') {
     window.handleDeleteTodoBackup = handleDeleteTodoBackup;
     window.setBackupFilter = setBackupFilter;
+    window.openRestoreTaskConfirm = openRestoreTaskConfirm;
+    window.closeRestoreTaskConfirm = closeRestoreTaskConfirm;
+    window.confirmRestoreTask = confirmRestoreTask;
+    window.restoreIndividualTask = restoreIndividualTask;
     if (typeof window.addEventListener === 'function' && !window.__tasklyTodoSyncOnlineBound) {
       window.__tasklyTodoSyncOnlineBound = true;
       window.addEventListener('online', () => {
@@ -18977,6 +20930,7 @@ function setupEventListeners() {
       { id: 'modal-delete-category-confirm', close: () => typeof closeDeleteCategoryModal === 'function' ? closeDeleteCategoryModal() : null },
       { id: 'modal-smart-reset-streak-confirm', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeResetStreakModal ? SmartListsManager.closeResetStreakModal() : null },
       { id: 'modal-smart-remove-tomorrow-confirm', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeRemoveTomorrowModal ? SmartListsManager.closeRemoveTomorrowModal() : null },
+      { id: 'modal-restore-task-confirm', close: () => typeof closeRestoreTaskConfirm === 'function' ? closeRestoreTaskConfirm() : null },
       { id: 'modal-smart-delete-confirm', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeDeleteConfirm ? SmartListsManager.closeDeleteConfirm() : null },
       { id: 'modal-smart-status-picker', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeStatusPicker ? SmartListsManager.closeStatusPicker() : null },
       { id: 'modal-smart-routine', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeRoutineModal ? SmartListsManager.closeRoutineModal() : null },
@@ -19168,6 +21122,19 @@ function setupEventListeners() {
   if (modalUpdateAnnouncement) {
     modalUpdateAnnouncement.addEventListener('click', (e) => {
       if (e.target === modalUpdateAnnouncement) TasklyUpdateManager.dismissUpdateAnnouncement();
+    });
+  }
+
+  const btnInAppUpdateOpen = document.getElementById('btn-inapp-update-open');
+  const btnInAppUpdateDismiss = document.getElementById('btn-inapp-update-dismiss');
+  if (btnInAppUpdateOpen) {
+    btnInAppUpdateOpen.addEventListener('click', () => {
+      TasklyUpdateManager.openModal();
+    });
+  }
+  if (btnInAppUpdateDismiss) {
+    btnInAppUpdateDismiss.addEventListener('click', () => {
+      TasklyUpdateManager.dismissInAppUpdateBanner();
     });
   }
 
@@ -19877,6 +21844,10 @@ if (typeof module !== 'undefined' && module.exports) {
     permanentlyDeleteTodoRecord,
     setBackupFilter,
     renderTodoBackupsSection,
+    openRestoreTaskConfirm,
+    closeRestoreTaskConfirm,
+    confirmRestoreTask,
+    restoreIndividualTask,
     renderHome,
     renderHomeStatsAndRing,
     TasklyTodoBackups,

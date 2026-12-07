@@ -1,50 +1,109 @@
 {
-  "latestVersion": "2.10.0",
-  "versionCode": 250,
-  "displayBuild": "25",
-  "buildLabel": "Build 25",
-  "webVersion": "2.10.0",
-  "webVersionCode": 250,
-  "webDisplayBuild": "25",
-  "title": "Taskly v2.10.0 — Release History & Metadata Consistency Update",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.apk",
-  "releaseNotes": "Synchronizes corrected historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) and release-history metadata consistently across manifests, the bundled catalog, and in-app What's New views.",
+  "latestVersion": "2.11.0",
+  "versionCode": 270,
+  "displayBuild": "27",
+  "buildLabel": "Build 27",
+  "webVersion": "2.11.0",
+  "webVersionCode": 270,
+  "webDisplayBuild": "27",
+  "title": "Taskly v2.11.0 — Progress Recovery, Instant Smart List History & Updater Hardening",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.11.0-b27/taskly-v2.11.0.apk",
+  "releaseNotes": "Introduces safe Progress task recovery to Home, instant local-first Smart List View History loading, automatic Todo Backup integrity protection, a 7-day calendar week strip default view, and hardened Android in-app updates.",
   "features": [
-    "Consistent release-history display labels across web manifests, the bundled offline catalog, and What's New views."
+    "Progress task recovery lets you restore completed tasks back to Home via the three-dot Restore menu without creating duplicates.",
+    "Default 7-day horizontal calendar week strip centered around the selected date with one-tap Month View toggle.",
+    "In-app Android update banner and manual check workflow with live download progress and retry controls."
   ],
   "improvements": [
-    "Corrected historical build labels to Build 7.2 (v1.7.0), Build 12.2 (v2.1.1), Build 15.4 (v2.3.2), and Build 15.5 (v2.3.3) without altering historical version codes or APK downloads.",
-    "Aligned web and native release-history metadata and service worker cache versioning cleanly for v2.10.0 (Build 25)."
+    "Simplified the Progress screen by removing redundant manual backup buttons while keeping automatic backups and data intact.",
+    "Added cryptographic checksum verification and safe 10-entry Smart List retention to automatic Todo Backups.",
+    "Added bounded request timeouts and trusted HTTPS manifest fallback to Android in-app update checking."
   ],
-  "performance": [],
   "fixes": [
-    "Resolved inconsistent historical build label formatting across version manifests and bundled release catalogs."
+    "Fixed Progress totals and completed task state consistency across Home, Calendar, Progress, and Supabase sync.",
+    "Fixed Android update modal status tracking and preserved selected calendar dates across week and month view switches."
   ],
   "highlights": [
-    "Accurate historical build labels (Build 7.2, Build 12.2, Build 15.4, and Build 15.5) preserved across all release views.",
-    "Complete Build 1 through Build 25 release catalog and manifest parity.",
-    "Consistent manifest metadata and What's New history rendering across web and Android without altering historical builds."
+    "Restore completed tasks safely from Progress back to Home without duplicates.",
+    "Instant Smart List View History loading with background cloud reconciliation.",
+    "Integrity-verified Todo Backups, 7-day Calendar week strip, and hardened Android updater."
   ],
-  "releaseDate": "2026-12-03",
+  "releaseDate": "2026-12-07",
   "minimumSupportedVersion": "1.0.0",
   "fileSize": "18.4 MB",
-  "fileSizeBytes": 19244271,
-  "sha256": "8ce9f2ac7272fba360633cb1d285eae2845851bd1cf7f50665ca62730dfe8bfa",
-  "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+  "fileSizeBytes": 19282590,
+  "sha256": "553ff9a28c8ad80a966b541015ab2fb5087cefd7a84d40571889b157c8a47ece",
   "mandatoryUpdate": false,
   "internalReleaseMetadata": {
     "packageId": "com.taskly.app",
-    "apkFileName": "taskly-v2.10.0.apk",
+    "apkFileName": "taskly-v2.11.0.apk",
     "fileSize": "18.4 MB",
-    "fileSizeBytes": 19244271,
-    "sha256": "8ce9f2ac7272fba360633cb1d285eae2845851bd1cf7f50665ca62730dfe8bfa",
-    "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
-    "signatureScheme": "APK Signature Scheme v1/v2/v3",
+    "fileSizeBytes": 19282590,
+    "sha256": "553ff9a28c8ad80a966b541015ab2fb5087cefd7a84d40571889b157c8a47ece",
+    "signatureScheme": "APK Signature Scheme v2/v3",
     "minSdkVersion": "24",
-    "targetSdkVersion": "36",
-    "contentBundleSha256": "928a3865cabad65aa64cd21f9b24e589eaf9ffeed9028b4903afd0c833842503"
+    "targetSdkVersion": "34",
+    "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+    "contentBundleSha256": "ab3ffbc426aadfd7dc781c80a2eb3772ea17dd3629b689f06d7e977d9228feb0"
   },
   "history": [
+    {
+      "version": "2.11.0",
+      "versionName": "2.11.0",
+      "versionCode": 270,
+      "releaseDate": "2026-12-07",
+      "displayBuild": "27",
+      "buildLabel": "Build 27",
+      "title": "Taskly v2.11.0 — Progress Recovery, Instant Smart List History & Updater Hardening",
+      "releaseNotes": "Introduces safe Progress task recovery to Home, instant local-first Smart List View History loading, automatic Todo Backup integrity protection, a 7-day calendar week strip default view, and hardened Android in-app updates.",
+      "summary": "Introduces safe Progress task recovery to Home, instant local-first Smart List View History loading, automatic Todo Backup integrity protection, a 7-day calendar week strip default view, and hardened Android in-app updates.",
+      "features": [
+        "Progress task recovery lets you restore completed tasks back to Home via the three-dot Restore menu without creating duplicates.",
+        "Default 7-day horizontal calendar week strip centered around the selected date with one-tap Month View toggle.",
+        "In-app Android update banner and manual check workflow with live download progress and retry controls."
+      ],
+      "improvements": [
+        "Simplified the Progress screen by removing redundant manual backup buttons while keeping automatic backups and data intact.",
+        "Added cryptographic checksum verification and safe 10-entry Smart List retention to automatic Todo Backups.",
+        "Added bounded request timeouts and trusted HTTPS manifest fallback to Android in-app update checking."
+      ],
+      "performance": [
+        "Smart List Summary and View History now load immediately from local storage first while reconciling cloud updates quietly in the background."
+      ],
+      "fixes": [
+        "Fixed Progress totals and completed task state consistency across Home, Calendar, Progress, and Supabase sync.",
+        "Fixed Android update modal status tracking and preserved selected calendar dates across week and month view switches."
+      ],
+      "security": [
+        "Enforced uniform strict manifest validation and signing certificate checks across primary and fallback update endpoints."
+      ],
+      "highlights": [
+        "Restore completed tasks safely from Progress back to Home without duplicates.",
+        "Instant Smart List View History loading with background cloud reconciliation.",
+        "Integrity-verified Todo Backups, 7-day Calendar week strip, and hardened Android updater."
+      ],
+      "apkFileName": "taskly-v2.11.0.apk",
+      "fileSize": "18.4 MB",
+      "fileSizeBytes": 19282590,
+      "sha256": "553ff9a28c8ad80a966b541015ab2fb5087cefd7a84d40571889b157c8a47ece",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.11.0-b27/taskly-v2.11.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "34",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.11.0.apk",
+        "fileSize": "18.4 MB",
+        "fileSizeBytes": 19282590,
+        "sha256": "553ff9a28c8ad80a966b541015ab2fb5087cefd7a84d40571889b157c8a47ece",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "34",
+        "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+        "contentBundleSha256": "ab3ffbc426aadfd7dc781c80a2eb3772ea17dd3629b689f06d7e977d9228feb0"
+      },
+      "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+      "contentBundleSha256": "ab3ffbc426aadfd7dc781c80a2eb3772ea17dd3629b689f06d7e977d9228feb0"
+    },
     {
       "version": "2.10.0",
       "versionName": "2.10.0",
@@ -1060,5 +1119,6 @@
       "fixes": []
     }
   ],
-  "contentBundleSha256": "928a3865cabad65aa64cd21f9b24e589eaf9ffeed9028b4903afd0c833842503"
+  "contentBundleSha256": "ab3ffbc426aadfd7dc781c80a2eb3772ea17dd3629b689f06d7e977d9228feb0",
+  "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce"
 }

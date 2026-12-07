@@ -28,7 +28,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 
-  <link rel="stylesheet" href="/styles.css?v=2.10.0">
+  <link rel="stylesheet" href="/styles.css?v=2.11.0">
   <script>
     /* Synchronous First-Frame Initial-Render Gate:
        Prevents ANY dashboard flash on genuine cold launches before app.js executes.
@@ -86,6 +86,21 @@
         <span class="preview-badge-chip">LOCAL UI PREVIEW</span>
         <span class="preview-mode-text">Inspection Mode (Sample Data). No real authentication session is active.</span>
         <button type="button" id="btn-exit-preview" class="btn-exit-preview" title="Exit preview and go to Sign In">Sign In</button>
+      </div>
+
+      <!-- In-App Update Notification Banner (Android Native only when newer approved release exists) -->
+      <div id="inapp-update-banner" class="inapp-update-banner" role="status" aria-live="polite" style="display: none;">
+        <div class="inapp-update-banner-main">
+          <span class="inapp-update-banner-icon" aria-hidden="true">🚀</span>
+          <div class="inapp-update-banner-text-wrap">
+            <div class="inapp-update-banner-title" id="inapp-update-banner-title">Update Available</div>
+            <div class="inapp-update-banner-sub" id="inapp-update-banner-sub">A newer verified version of Taskly is available.</div>
+          </div>
+        </div>
+        <div class="inapp-update-banner-actions">
+          <button type="button" id="btn-inapp-update-open" class="btn-inapp-update-open">Open Update</button>
+          <button type="button" id="btn-inapp-update-dismiss" class="btn-inapp-update-dismiss" aria-label="Dismiss update notification">×</button>
+        </div>
       </div>
 
       <!-- Desktop Global Top Navigation Header (Visible on Desktop >= 768px in Main App) -->
@@ -706,6 +721,26 @@
               </div>
               <p class="analytics-section-sub">Every todo is backed up automatically and retained even after completion.</p>
 
+              <!-- Backup / Restore Operation Progress (internal state) -->
+              <div class="backup-op-progress-card" id="backup-op-progress-card" style="display: none;" aria-live="polite">
+                <div class="backup-op-progress-head">
+                  <span id="backup-op-status-text">Preparing backup…</span>
+                  <span id="backup-op-percent">0%</span>
+                </div>
+                <div class="backup-op-bar-wrap">
+                  <div class="backup-op-bar-fill" id="backup-op-fill" style="width: 0%;"></div>
+                </div>
+                <div class="backup-op-progress-foot">
+                  <span id="backup-op-meta-text">0 / 0 records</span>
+                  <button type="button" class="btn-link-compact" id="btn-cancel-todo-backup">Cancel</button>
+                </div>
+              </div>
+
+              <!-- Backup / Restore Result / Error Banner -->
+              <div class="backup-op-banner" id="backup-op-banner" style="display: none;" role="status" aria-live="polite">
+                <span class="backup-op-banner-text" id="backup-op-banner-text"></span>
+              </div>
+
               <div class="backup-filter-pills" id="progress-backup-filters" role="tablist" aria-label="Todo Backup Status Filters">
                 <button type="button" class="backup-filter-pill active" data-backup-filter="all">All (<span id="backup-count-all">0</span>)</button>
                 <button type="button" class="backup-filter-pill" data-backup-filter="active">Active (<span id="backup-count-active">0</span>)</button>
@@ -1041,7 +1076,7 @@
                         <span class="menu-item-label">Version</span>
                       </div>
                       <div class="menu-item-right-wrap">
-                        <span class="menu-item-val" id="profile-version-badge">v2.10.0</span>
+                        <span class="menu-item-val" id="profile-version-badge">v2.11.0</span>
                         <span class="menu-chevron">›</span>
                       </div>
                     </button>
@@ -1933,7 +1968,7 @@
             <div class="version-update-card" id="version-update-details-card" style="display: none;">
               <div class="version-update-head">
                 <div class="update-head-top-row">
-                  <span class="update-version-badge" id="version-update-meta">v2.10.0 • Build 25</span>
+                  <span class="update-version-badge" id="version-update-meta">v2.11.0 • Build 27</span>
                   <span class="update-release-date" id="version-update-date"></span>
                 </div>
                 <div class="update-title-row">
@@ -1986,6 +2021,12 @@
                 <div class="error-banner-title" id="version-error-title">Couldn't check for updates</div>
                 <div class="error-banner-msg" id="version-error-msg">Unable to reach update server. Check your connection and try again.</div>
               </div>
+            </div>
+
+            <!-- Inline Notice Banner (Cancellation / Install Handoff / Permission Guidance) -->
+            <div class="version-status-notice" id="version-status-notice" style="display: none;" role="status" aria-live="polite">
+              <span class="version-status-notice-icon" id="version-status-notice-icon" aria-hidden="true">ℹ️</span>
+              <span class="version-status-notice-text" id="version-status-notice-text"></span>
             </div>
 
             <!-- Action Buttons Bar -->
@@ -2923,6 +2964,15 @@
           </div>
 
           <div class="smart-history-scroll-body">
+            <div class="smart-history-sync-pill" id="smart-history-sync-status" style="display: none;" aria-live="polite">
+              <span class="smart-history-sync-dot"></span>
+              <span id="smart-history-sync-label">Refreshing history...</span>
+            </div>
+            <div class="smart-history-skeleton" id="smart-history-skeleton" style="display: none;" aria-hidden="true">
+              <div class="smart-history-skeleton-row"></div>
+              <div class="smart-history-skeleton-row"></div>
+              <div class="smart-history-skeleton-row"></div>
+            </div>
             <div class="smart-history-list" id="smart-history-list">
               <!-- Rendered dynamically -->
             </div>
@@ -3025,6 +3075,23 @@
               </svg>
               <span>Delete</span>
             </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Modal: Restore Individual Task Confirmation (Progress -> Home) -->
+      <div id="modal-restore-task-confirm" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-restore-task-title">
+        <div class="modal-card modal-card-confirm">
+          <div class="modal-head">
+            <h3 class="modal-title" id="modal-restore-task-title">Restore Task</h3>
+            <button type="button" class="btn-close-modal" id="btn-close-restore-task-modal" aria-label="Close">×</button>
+          </div>
+          <div class="modal-confirm-body">
+            <p id="restore-task-confirm-message">The selected task will be returned to your Home page as an incomplete task.</p>
+          </div>
+          <div class="modal-actions modal-actions-confirm">
+            <button type="button" class="btn-modal-cancel" id="btn-cancel-restore-task">Cancel</button>
+            <button type="button" class="btn-primary-compact" id="btn-confirm-restore-task">Yes</button>
           </div>
         </div>
       </div>
@@ -3202,6 +3269,6 @@
   </div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=2.10.0"></script>
+  <script src="/app.js?v=2.11.0"></script>
 </body>
 </html>

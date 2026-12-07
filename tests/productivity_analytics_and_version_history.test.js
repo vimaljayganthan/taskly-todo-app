@@ -302,26 +302,26 @@ describe('Taskly v2.0.0 Build 11 — Productivity Analytics & Version History Su
       });
     });
 
-    test('getApprovedReleaseHistory strictly preserves all approved production releases including Build 25 (code 250) through Build 1', () => {
+    test('getApprovedReleaseHistory strictly preserves all approved production releases including Build 27 (code 270) through Build 1', () => {
       const updateMgr = clientApp.TasklyUpdateManager;
       const approved = updateMgr.getApprovedReleaseHistory();
-      assert.strictEqual(approved.length, 25, 'Must preserve Build 25 through Build 1');
+      assert.strictEqual(approved.length, 26, 'Must preserve Build 27 through Build 1');
 
-      const expectedVersionCodes = [250, 240, 230, 220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
+      const expectedVersionCodes = [270, 250, 240, 230, 220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
       const actualCodes = approved.map(r => parseInt(r.versionCode, 10));
       assert.deepStrictEqual(actualCodes, expectedVersionCodes);
     });
 
-    test('getReleaseHistory cleanly prepends v2.10.0 Build 25 when installed is 250 without duplicating', () => {
+    test('getReleaseHistory cleanly prepends v2.11.0 Build 27 when installed is 270 without duplicating', () => {
       const updateMgr = clientApp.TasklyUpdateManager;
-      updateMgr.state.installedVersionCode = 250;
-      updateMgr.state.installedVersionName = '2.10.0';
+      updateMgr.state.installedVersionCode = 270;
+      updateMgr.state.installedVersionName = '2.11.0';
 
       const history = updateMgr.getReleaseHistory();
-      assert.strictEqual(history.length, 25, 'History includes Build 25 + all 24 previous releases');
-      assert.strictEqual(history[0].versionCode, 250);
-      assert.strictEqual(history[1].versionCode, 240);
-      assert.strictEqual(history[2].versionCode, 230);
+      assert.strictEqual(history.length, 26, 'History includes Build 27 + all 25 previous releases');
+      assert.strictEqual(history[0].versionCode, 270);
+      assert.strictEqual(history[1].versionCode, 250);
+      assert.strictEqual(history[2].versionCode, 240);
     });
   });
 

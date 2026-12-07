@@ -914,13 +914,30 @@ const SmartListStore = {
 
   async enforceHistoryRetention(userId, maxReports = 10) {
     const data = await ensureDataLoaded();
-    const limit = typeof maxReports === 'number' && maxReports > 0 ? maxReports : 10;
-    const userReports = (data.reports || [])
-      .filter(r => r.userId === userId || r.user_id === userId)
+    const limit = typeof maxReports === 'number' && maxReports > 0 ? Math.floor(maxReports) : 10;
+    const rawUserReports = (data.reports || []).filter(r => r.userId === userId || r.user_id === userId);
+    const byDate = new Map();
+    for (const rep of rawUserReports) {
+      const cleanDate = toYmdString(rep && rep.date);
+      if (!cleanDate) continue;
+      if (rep.date !== cleanDate) rep.date = cleanDate;
+      const existing = byDate.get(cleanDate);
+      if (!existing) {
+        byDate.set(cleanDate, rep);
+      } else {
+        const prevTs = Date.parse(existing.updatedAt || existing.createdAt || '') || 0;
+        const nextTs = Date.parse(rep.updatedAt || rep.createdAt || '') || 0;
+        if (nextTs >= prevTs) {
+          byDate.set(cleanDate, rep);
+        }
+      }
+    }
+    const dedupedSorted = Array.from(byDate.values())
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    const retained = dedupedSorted.slice(0, limit);
 
-    if (userReports.length > limit) {
-      const keepIds = new Set(userReports.slice(0, limit).map(r => r.id));
+    if (rawUserReports.length !== retained.length) {
+      const keepIds = new Set(retained.map(r => r.id));
       data.reports = (data.reports || []).filter(r => {
         if (r.userId === userId || r.user_id === userId) {
           return keepIds.has(r.id);
@@ -929,17 +946,30 @@ const SmartListStore = {
       });
       await persistData();
     }
-    return (data.reports || [])
-      .filter(r => r.userId === userId || r.user_id === userId)
-      .sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+    return retained;
   },
 
   async getReports(userId, options = {}) {
-    const limit = typeof options?.limit === 'number' ? options.limit : 10;
-    await this.enforceHistoryRetention(userId, limit);
+    const limit = typeof options?.limit === 'number' && options.limit > 0 ? Math.floor(options.limit) : 10;
     const data = await ensureDataLoaded();
-    return (data.reports || [])
-      .filter(r => r.userId === userId || r.user_id === userId)
+    const userReports = (data.reports || []).filter(r => r.userId === userId || r.user_id === userId);
+    const seen = new Set();
+    let needsCleanup = userReports.length > limit;
+    if (!needsCleanup) {
+      for (const rep of userReports) {
+        const cleanDate = toYmdString(rep && rep.date);
+        if (!cleanDate || rep.date !== cleanDate || seen.has(cleanDate)) {
+          needsCleanup = true;
+          break;
+        }
+        seen.add(cleanDate);
+      }
+    }
+    if (needsCleanup) {
+      return this.enforceHistoryRetention(userId, limit);
+    }
+    return userReports
+      .slice()
       .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
       .slice(0, limit);
   },
@@ -950,14 +980,8 @@ const SmartListStore = {
     return (data.reports || []).find(r => (r.userId === userId || r.user_id === userId) && r.date === cleanDate) || null;
   },
 
-  async saveReport(userId, reportData, { overwrite = true } = {}) {
-    const data = await ensureDataLoaded();
+  _buildReportRecord(userId, reportData, existingCreatedAt = null) {
     const date = toYmdString(reportData.date);
-    const existingIndex = data.reports.findIndex(r => (r.userId === userId || r.user_id === userId) && r.date === date);
-
-    if (existingIndex !== -1 && overwrite === false) {
-      return data.reports[existingIndex];
-    }
 
     let completedRoutines = reportData.completedRoutines;
     if (typeof completedRoutines === 'string') {
@@ -1078,10 +1102,27 @@ const SmartListStore = {
       incompleteList: incompleteRoutines,
       routinesSnapshot: Array.isArray(reportData.routinesSnapshot) ? reportData.routinesSnapshot : [],
       carryForwardDecision: reportData.carryForwardDecision || 'pending',
-      createdAt: existingIndex !== -1 ? data.reports[existingIndex].createdAt : new Date().toISOString(),
+      createdAt: existingCreatedAt || new Date().toISOString(),
       updatedAt: new Date().toISOString(),
       isReconciled: Boolean(reportData.isReconciled)
     };
+    return report;
+  },
+
+  async saveReport(userId, reportData, { overwrite = true } = {}) {
+    const data = await ensureDataLoaded();
+    const date = toYmdString(reportData.date);
+    const existingIndex = data.reports.findIndex(r => r && (r.userId === userId || r.user_id === userId) && r.date === date);
+
+    if (existingIndex !== -1 && overwrite === false) {
+      return data.reports[existingIndex];
+    }
+
+    const report = this._buildReportRecord(
+      userId,
+      reportData,
+      existingIndex !== -1 ? data.reports[existingIndex].createdAt : null
+    );
 
     if (existingIndex !== -1) {
       data.reports[existingIndex] = report;
@@ -1089,8 +1130,11 @@ const SmartListStore = {
       data.reports.push(report);
     }
 
-    await persistData();
+    const beforeTotal = data.reports.length;
     await this.enforceHistoryRetention(userId, 10);
+    if (data.reports.length === beforeTotal) {
+      await persistData();
+    }
     return report;
   },
 
@@ -1126,7 +1170,12 @@ const SmartListStore = {
     const maxLookbackDays = typeof options.maxLookbackDays === 'number' ? options.maxLookbackDays : 30;
 
     const userRoutines = (data.routines || []).filter(r => r.userId === userId || r.user_id === userId);
-    const userCompletions = (data.completions || []).filter(c => c.userId === userId || c.user_id === userId);
+    const compByDateRoutine = new Map();
+    for (const c of (data.completions || [])) {
+      if (c && (c.userId === userId || c.user_id === userId)) {
+        compByDateRoutine.set(`${c.date}|${c.routineId || c.routine_id}`, c);
+      }
+    }
     const existingReports = (data.reports || []).filter(r => r.userId === userId || r.user_id === userId);
     const existingDateSet = new Set(existingReports.map(r => r.date));
     const deletedDates = new Set((data.deletedReportDates && data.deletedReportDates[userId]) || []);
@@ -1171,7 +1220,7 @@ const SmartListStore = {
           if (shouldGenerate) {
             // Find routines that actually existed on this historical date (preserve historical accuracy)
             const applicableRoutines = userRoutines.filter(r => {
-              const comp = userCompletions.find(c => (c.routineId === r.id || c.routine_id === r.id) && c.date === cursor);
+              const comp = compByDateRoutine.get(`${cursor}|${r.id}`);
               const hasActivity = comp && (comp.completed || comp.status);
               if (!hasActivity) {
                 const createdYmd = (r.createdAt || r.created_at || '').slice(0, 10);
@@ -1186,7 +1235,7 @@ const SmartListStore = {
             const incompleteTitles = [];
 
             applicableRoutines.forEach(r => {
-              const comp = userCompletions.find(c => (c.routineId === r.id || c.routine_id === r.id) && c.date === cursor);
+              const comp = compByDateRoutine.get(`${cursor}|${r.id}`);
               if (comp && comp.completed) {
                 completedTitles.push(r.title);
               } else {
@@ -1221,7 +1270,7 @@ const SmartListStore = {
               statusBadge = 'Not Started';
             }
 
-            const newReport = await this.saveReport(userId, {
+            const newReport = this._buildReportRecord(userId, {
               date: cursor,
               totalRoutines: totalCount,
               completedRoutines: completedTitles,
@@ -1234,14 +1283,22 @@ const SmartListStore = {
               closingStatement: totalCount === 0 ? 'No routines scheduled for this date.' : undefined,
               carryForwardDecision: 'pending',
               isReconciled: true
-            }, { overwrite: false });
+            });
 
+            data.reports.push(newReport);
             generated.push(newReport);
             existingDateSet.add(cursor);
           }
         }
       }
       cursor = addDays(cursor, 1);
+    }
+
+    if (generated.length > 0) {
+      await persistData();
+      if (existingDateSet.size > 10) {
+        await this.enforceHistoryRetention(userId, 10);
+      }
     }
 
     return {

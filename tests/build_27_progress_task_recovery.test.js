@@ -1,0 +1,459 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const assert = require('node:assert');
+const { describe, test, beforeEach, afterEach } = require('node:test');
+
+const ROOT_DIR = path.join(__dirname, '..');
+const INDEX_HTML = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
+
+function createMockElement(id, tag = 'div') {
+  const listeners = {};
+  const attrs = {};
+  const classes = new Set();
+  const el = {
+    id,
+    tagName: String(tag).toUpperCase(),
+    type: '',
+    value: '',
+    checked: false,
+    disabled: false,
+    style: {},
+    dataset: {},
+    textContent: '',
+    innerHTML: '',
+    children: [],
+    parentNode: null,
+    classList: {
+      add: (...c) => c.forEach(x => classes.add(x)),
+      remove: (...c) => c.forEach(x => classes.delete(x)),
+      contains: (c) => classes.has(c),
+      toggle: (c, f) => {
+        if (f === undefined) {
+          if (classes.has(c)) classes.delete(c);
+          else classes.add(c);
+        } else if (f) {
+          classes.add(c);
+        } else {
+          classes.delete(c);
+        }
+      }
+    },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
+    appendChild(child) {
+      if (child) child.parentNode = this;
+      this.children.push(child);
+      return child;
+    },
+    addEventListener(evt, fn) {
+      if (!listeners[evt]) listeners[evt] = [];
+      listeners[evt].push(fn);
+    },
+    removeEventListener(evt, fn) {
+      if (!listeners[evt]) return;
+      listeners[evt] = listeners[evt].filter(cb => cb !== fn);
+    },
+    async trigger(evt, payload = {}) {
+      const eventObj = Object.assign({ target: payload.target || el, stopPropagation: () => {} }, payload);
+      const list = listeners[evt] || [];
+      for (const fn of list) {
+        await fn(eventObj);
+      }
+    },
+    querySelector: () => null,
+    querySelectorAll: () => []
+  };
+  return el;
+}
+
+function createHarness() {
+  const elements = new Map();
+  const storage = new Map();
+  const docListeners = new Map();
+  let offline = false;
+
+  const getEl = (id, tag = 'div') => {
+    if (!elements.has(id)) {
+      elements.set(id, createMockElement(id, tag));
+    }
+    return elements.get(id);
+  };
+
+  const doc = {
+    visibilityState: 'visible',
+    body: createMockElement('body', 'body'),
+    documentElement: createMockElement('html', 'html'),
+    getElementById: (id) => getEl(id),
+    querySelector: (sel) => {
+      if (typeof sel === 'string' && sel.startsWith('#')) return getEl(sel.slice(1));
+      return null;
+    },
+    querySelectorAll: (sel) => {
+      if (sel === '.nav-tab' || sel === '.desktop-nav-link') return [];
+      if (sel === '#progress-backup-filters .backup-filter-pill') return [];
+      return [];
+    },
+    createElement: (tag) => createMockElement(`el-${Math.random().toString(36).slice(2, 7)}`, tag),
+    addEventListener: (evt, fn) => {
+      if (!docListeners.has(evt)) docListeners.set(evt, []);
+      docListeners.get(evt).push(fn);
+    },
+    removeEventListener: () => {}
+  };
+
+  const ls = {
+    getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+    setItem: (k, v) => { storage.set(k, String(v)); },
+    removeItem: (k) => { storage.delete(k); },
+    clear: () => { storage.clear(); }
+  };
+
+  const win = {
+    location: { protocol: 'https:', origin: 'https://taskly-todo-app-4z1c.vercel.app', hostname: 'taskly-todo-app-4z1c.vercel.app', pathname: '/', search: '', hash: '' },
+    history: { replaceState() {}, pushState() {} },
+    scrollTo: () => {},
+    matchMedia: () => ({ matches: true }),
+    addEventListener: () => {},
+    removeEventListener: () => {}
+  };
+
+  return {
+    elements,
+    storage,
+    docListeners,
+    getEl,
+    doc,
+    ls,
+    win,
+    setOffline: (val) => {
+      offline = Boolean(val);
+      Object.defineProperty(global, 'navigator', {
+        configurable: true,
+        value: { onLine: !offline }
+      });
+    }
+  };
+}
+
+function createFakeSupabase({ initialTodos = [], initialTombstones = [] } = {}) {
+  const todos = initialTodos.map(t => ({ ...t }));
+  const tombstones = initialTombstones.map(t => ({ ...t }));
+  const updates = [];
+
+  return {
+    getTodos: () => todos.map(t => ({ ...t })),
+    getUpdates: () => [...updates],
+    from(table) {
+      let op = 'select';
+      let payload = null;
+      const filters = [];
+      let isSingle = false;
+
+      const builder = {
+        select() { return builder; },
+        eq(col, val) { filters.push(r => r[col] === val); return builder; },
+        order() { return builder; },
+        insert(p) { op = 'insert'; payload = Array.isArray(p) ? p : [p]; return builder; },
+        update(p) { op = 'update'; payload = p; return builder; },
+        upsert(p) { op = 'upsert'; payload = Array.isArray(p) ? p : [p]; return builder; },
+        delete() { op = 'delete'; return builder; },
+        single() { isSingle = true; return builder; },
+        maybeSingle() { isSingle = true; return builder; },
+        async then(resolve) {
+          if (table === 'todo_tombstones') {
+            if (op === 'upsert') {
+              for (const item of payload) {
+                if (!tombstones.some(t => t.user_id === item.user_id && t.todo_id === item.todo_id)) {
+                  tombstones.push({ ...item });
+                }
+              }
+              return resolve({ data: payload, error: null });
+            }
+            const out = tombstones.filter(r => filters.every(fn => fn(r)));
+            return resolve({ data: out, error: null });
+          }
+
+          if (op === 'insert') {
+            for (const row of payload) todos.push({ ...row });
+            return resolve({ data: isSingle ? { ...payload[0] } : payload, error: null });
+          }
+          if (op === 'update') {
+            const matched = todos.filter(r => filters.every(fn => fn(r)));
+            for (const r of matched) {
+              Object.assign(r, payload);
+              updates.push({ id: r.id, patch: { ...payload } });
+            }
+            return resolve({ data: isSingle ? (matched[0] ? { ...matched[0] } : null) : matched.map(m => ({ ...m })), error: null });
+          }
+          if (op === 'delete') {
+            for (let i = todos.length - 1; i >= 0; i--) {
+              if (filters.every(fn => fn(todos[i]))) todos.splice(i, 1);
+            }
+            return resolve({ data: [], error: null });
+          }
+          const out = todos.filter(r => filters.every(fn => fn(r))).map(r => ({ ...r }));
+          return resolve({ data: isSingle ? (out[0] || null) : out, error: null });
+        }
+      };
+      return builder;
+    }
+  };
+}
+
+describe('Taskly Build 27 — Progress Section, Three-Dot Task Recovery & Lifecycle Suite', () => {
+  let prevDocument;
+  let prevWindow;
+  let prevLocalStorage;
+  let prevNavigator;
+  let prevFetch;
+  let h;
+  let app;
+
+  beforeEach(() => {
+    prevDocument = global.document;
+    prevWindow = global.window;
+    prevLocalStorage = global.localStorage;
+    prevNavigator = global.navigator;
+    prevFetch = global.fetch;
+
+    h = createHarness();
+    global.document = h.doc;
+    global.window = h.win;
+    global.localStorage = h.ls;
+    h.setOffline(false);
+    global.fetch = async () => ({ ok: true, status: 200, json: async () => [] });
+
+    delete require.cache[require.resolve('../public/app.js')];
+    app = require('../public/app.js');
+    app.state.user = { id: 'user-p27-1', name: 'Alex', email: 'alex@taskly.app', isEmailVerified: true };
+    app.state.userToken = 'jwt-p27';
+    app.state.flow = 'main';
+    app.state.todos = [];
+    app.state.todosLoaded = true;
+  });
+
+  afterEach(() => {
+    global.document = prevDocument;
+    global.window = prevWindow;
+    global.localStorage = prevLocalStorage;
+    if (prevNavigator === undefined) delete global.navigator;
+    else Object.defineProperty(global, 'navigator', { configurable: true, value: prevNavigator });
+    global.fetch = prevFetch;
+  });
+
+  test('Phase 2: removes Create Backup and Restore Backup buttons from Progress HTML while preserving internal TasklyTodoBackups', async () => {
+    assert.ok(!INDEX_HTML.includes('id="btn-create-todo-backup"'), 'Create Backup button must be removed from UI');
+    assert.ok(!INDEX_HTML.includes('id="btn-restore-todo-backup"'), 'Restore Backup button must be removed from UI');
+    assert.ok(!INDEX_HTML.includes('id="backup-actions-bar"'), 'Obsolete backup actions bar must be removed');
+    assert.ok(INDEX_HTML.includes('id="modal-restore-task-confirm"'), 'Restore task confirmation modal must exist');
+    assert.ok(INDEX_HTML.includes('id="btn-confirm-restore-task"'), 'Confirmation Yes button must exist');
+    assert.ok(INDEX_HTML.includes('id="btn-cancel-restore-task"'), 'Confirmation Cancel button must exist');
+
+    // Internal backup & snapshot system continues working seamlessly
+    app.state.todos = [{ id: 't-int-1', userId: 'user-p27-1', title: 'Internal Backup Still Works', completed: true, completedAt: '2026-12-06T12:00:00Z' }];
+    const backup = await app.TasklyTodoBackups.createTodoBackup({ exportFile: async () => {} });
+    assert.strictEqual(backup.ok, true);
+    assert.strictEqual(backup.count, 1);
+  });
+
+  test('Phase 1 & 3: Progress renders individual tasks cleanly with single three-dot Restore menu option & confirmation Cancel makes zero changes', async () => {
+    const sb = createFakeSupabase({
+      initialTodos: [
+        {
+          id: 'task-completed-1',
+          user_id: 'user-p27-1',
+          title: 'Submit tax receipt',
+          description: 'Upload PDF invoice',
+          due_date: '2026-12-05',
+          time: '09:00 AM',
+          priority: 'High',
+          category: 'Work',
+          completed: true,
+          completed_at: '2026-12-05T10:15:00.000Z',
+          created_at: '2026-12-01T08:00:00.000Z',
+          updated_at: '2026-12-05T10:15:00.000Z'
+        },
+        {
+          id: 'task-completed-2',
+          user_id: 'user-p27-1',
+          title: 'Clean keyboard',
+          completed: true,
+          completed_at: '2026-12-04T15:00:00.000Z',
+          created_at: '2026-12-02T08:00:00.000Z',
+          updated_at: '2026-12-04T15:00:00.000Z'
+        }
+      ]
+    });
+    app.setSupabaseClient(sb);
+    app.state.todosLoaded = false;
+
+    app.setupEventListeners();
+    app.showMainFlow('progress');
+    // Allow background fetchTodos on first Progress open to finish
+    await new Promise(r => setTimeout(r, 20));
+
+    const listEl = h.getEl('progress-backup-list');
+    assert.ok(listEl.innerHTML.includes('Submit tax receipt'));
+    assert.ok(listEl.innerHTML.includes('Clean keyboard'));
+    assert.ok(listEl.innerHTML.includes('data-backup-action="toggle-menu"'));
+    // Strictly one action inside dropdown menu: Restore
+    const menuItems = listEl.innerHTML.match(/class="backup-menu-item"/g) || [];
+    assert.strictEqual(menuItems.length, 2, 'Each of 2 task cards has exactly 1 dropdown menu item (Restore)');
+    assert.ok(!listEl.innerHTML.includes('btn-backup-delete'));
+
+    // Click three-dot menu -> Restore opens confirmation dialog explaining Home incomplete return
+    const restoreBtnTarget = {
+      getAttribute: (k) => (k === 'data-backup-action' ? 'restore' : (k === 'data-todo-id' ? 'task-completed-1' : null)),
+      parentNode: listEl
+    };
+    await listEl.trigger('click', { target: restoreBtnTarget });
+
+    const confirmModal = h.getEl('modal-restore-task-confirm');
+    const confirmMsg = h.getEl('restore-task-confirm-message');
+    assert.strictEqual(confirmModal.classList.contains('active'), true);
+    assert.ok(confirmMsg.textContent.includes('Submit tax receipt'));
+    assert.ok(confirmMsg.textContent.toLowerCase().includes('home page'));
+    assert.ok(confirmMsg.textContent.toLowerCase().includes('incomplete'));
+
+    // Select Cancel -> modal closes, zero mutations anywhere
+    await h.getEl('btn-cancel-restore-task').trigger('click');
+    assert.strictEqual(confirmModal.classList.contains('active'), false);
+    assert.strictEqual(app.state.todos.find(t => t.id === 'task-completed-1').completed, true);
+    assert.strictEqual(sb.getUpdates().length, 0);
+    assert.strictEqual(h.getEl('home-today-task-list').innerHTML.includes('Submit tax receipt'), false);
+  });
+
+  test('Phase 4: Confirming Yes restores only selected task as incomplete on Home, then re-completing removes from Home and updates Progress without duplicates across restart', async () => {
+    const sb = createFakeSupabase({
+      initialTodos: [
+        {
+          id: 'task-life-1',
+          user_id: 'user-p27-1',
+          title: 'Prepare Build 27 notes',
+          description: 'Verify changelog',
+          due_date: '2026-12-08',
+          time: '11:00 AM',
+          priority: 'High',
+          category: 'Project',
+          reminder: false,
+          completed: true,
+          completed_at: '2026-12-06T09:00:00.000Z',
+          created_at: '2026-12-01T09:00:00.000Z',
+          updated_at: '2026-12-06T09:00:00.000Z'
+        },
+        {
+          id: 'task-other-done',
+          user_id: 'user-p27-1',
+          title: 'Untouched Completed Task',
+          due_date: '2026-12-08',
+          completed: true,
+          completed_at: '2026-12-06T08:00:00.000Z',
+          created_at: '2026-12-01T08:00:00.000Z',
+          updated_at: '2026-12-06T08:00:00.000Z'
+        }
+      ]
+    });
+    app.setSupabaseClient(sb);
+    app.setupEventListeners();
+    await app.fetchTodos();
+
+    // Open Restore confirmation and click Yes
+    app.openRestoreTaskConfirm('task-life-1');
+    await h.getEl('btn-confirm-restore-task').trigger('click');
+
+    // Only task-life-1 is restored to incomplete; original ID & details preserved; zero duplicates
+    assert.strictEqual(app.state.todos.length, 2);
+    const restored = app.state.todos.find(t => t.id === 'task-life-1');
+    const untouched = app.state.todos.find(t => t.id === 'task-other-done');
+    assert.strictEqual(restored.completed, false);
+    assert.strictEqual(restored.completedAt, null);
+    assert.strictEqual(restored.title, 'Prepare Build 27 notes');
+    assert.strictEqual(restored.description, 'Verify changelog');
+    assert.strictEqual(restored.priority, 'High');
+    assert.strictEqual(restored.category, 'Project');
+    assert.strictEqual(untouched.completed, true, 'Other completed tasks must remain completed');
+
+    // Home shows restored task as active; Progress reflects updated status without duplicating
+    assert.ok(h.getEl('home-today-task-list').innerHTML.includes('Prepare Build 27 notes'));
+    assert.ok(!h.getEl('home-today-task-list').innerHTML.includes('Untouched Completed Task'));
+    assert.strictEqual(app.TasklyTodoBackups.getBackupSummary('all').counts.all, 2);
+    assert.strictEqual(app.TasklyTodoBackups.getBackupSummary('completed').counts.completed, 1);
+
+    // Supabase synced completed = false, completed_at = null
+    const dbTaskAfterRestore = sb.getTodos().find(t => t.id === 'task-life-1');
+    assert.strictEqual(dbTaskAfterRestore.completed, false);
+    assert.strictEqual(dbTaskAfterRestore.completed_at, null);
+
+    // User marks restored task completed again on Home
+    await new Promise(r => setTimeout(r, 5));
+    await app.handleToggleComplete('task-life-1');
+
+    const recompleted = app.state.todos.find(t => t.id === 'task-life-1');
+    assert.strictEqual(app.state.todos.length, 2, 'No duplicate records after re-completion');
+    assert.strictEqual(recompleted.completed, true);
+    assert.ok(recompleted.completedAt && recompleted.completedAt !== '2026-12-06T09:00:00.000Z', 'Updated completion date recorded');
+    assert.ok(!h.getEl('home-today-task-list').innerHTML.includes('Prepare Build 27 notes'), 'Removed from active Home tasks cleanly');
+    assert.strictEqual(app.TasklyTodoBackups.getBackupSummary('completed').counts.completed, 2);
+
+    const dbTaskAfterRecomplete = sb.getTodos().find(t => t.id === 'task-life-1');
+    assert.strictEqual(dbTaskAfterRecomplete.completed, true);
+    assert.strictEqual(dbTaskAfterRecomplete.completed_at, recompleted.completedAt);
+
+    // Simulated full app restart + Supabase sync retains exact 2 unique tasks & final completed state
+    delete require.cache[require.resolve('../public/app.js')];
+    const restarted = require('../public/app.js');
+    restarted.state.user = { id: 'user-p27-1', name: 'Alex', email: 'alex@taskly.app', isEmailVerified: true };
+    restarted.state.userToken = 'jwt-p27';
+    restarted.setSupabaseClient(sb);
+    restarted.loadTodosFromLocalCache('user-p27-1');
+    assert.strictEqual(restarted.state.todos.length, 2);
+    await restarted.fetchTodos();
+    assert.strictEqual(restarted.state.todos.length, 2);
+    assert.strictEqual(restarted.state.todos.find(t => t.id === 'task-life-1').completed, true);
+    assert.strictEqual(restarted.state.todos.find(t => t.id === 'task-life-1').completedAt, recompleted.completedAt);
+  });
+
+  test('Phase 5: Offline individual task recovery queues safely and synchronizes upon reconnect without duplicates or cross-user leakage', async () => {
+    const sb = createFakeSupabase({
+      initialTodos: [
+        {
+          id: 'task-off-1',
+          user_id: 'user-p27-1',
+          title: 'Offline Recover Me',
+          due_date: '2099-01-01',
+          completed: true,
+          completed_at: '2026-12-05T12:00:00.000Z',
+          created_at: '2026-12-01T12:00:00.000Z'
+        }
+      ]
+    });
+    app.setSupabaseClient(sb);
+    app.state.todos = [
+      { id: 'task-off-1', userId: 'user-p27-1', title: 'Offline Recover Me', dueDate: '2099-01-01', completed: true, completedAt: '2026-12-05T12:00:00.000Z', createdAt: '2026-12-01T12:00:00.000Z' },
+      { id: 'foreign-1', userId: 'other-user-99', title: 'Foreign Task Should Never Leak', completed: false }
+    ];
+    app.saveTodosLocally('user-p27-1');
+
+    // Ownership isolation verified
+    assert.strictEqual(app.state.todos.some(t => t.id === 'foreign-1'), false);
+
+    // Go offline and restore task-off-1
+    h.setOffline(true);
+    const offlineRes = await app.restoreIndividualTask('task-off-1');
+    assert.strictEqual(offlineRes.ok, true);
+    assert.strictEqual(offlineRes.mode, 'offline_queued');
+    assert.strictEqual(app.state.todos.find(t => t.id === 'task-off-1').completed, false);
+    assert.strictEqual(app.TasklyTodoBackups.readPendingOps('user-p27-1').length, 1);
+
+    // Reconnect and sync
+    h.setOffline(false);
+    await app.fetchTodos();
+    assert.strictEqual(app.TasklyTodoBackups.readPendingOps('user-p27-1').length, 0);
+    assert.strictEqual(app.state.todos.length, 1);
+    assert.strictEqual(app.state.todos[0].completed, false);
+    assert.strictEqual(sb.getTodos().find(t => t.id === 'task-off-1').completed, false);
+    assert.strictEqual(sb.getTodos().find(t => t.id === 'task-off-1').completed_at, null);
+  });
+});

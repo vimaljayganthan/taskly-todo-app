@@ -182,6 +182,12 @@ public class ApkInstallerPlugin extends Plugin {
             try {
                 Context ctx = getContext();
 
+                // 0. Native Permission Pre-Flight Check (Android 8.0+)
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.getPackageManager().canRequestPackageInstalls()) {
+                    call.reject("Installation permission required: Enable 'Allow from this source' in Android Settings and try again.");
+                    return;
+                }
+
                 // 1. Storage Pre-Flight Check: Verify cache storage availability
                 File cacheDir = ctx.getCacheDir();
                 long initialUsableSpace = cacheDir.getUsableSpace();
@@ -297,7 +303,7 @@ public class ApkInstallerPlugin extends Plugin {
                     expectedCertSha256
                 );
 
-                // 6. Launch Android Native Package Installer via FileProvider
+                // 6. Launch Android Native Package Installer via FileProvider (verify activity exists and launch succeeds)
                 Uri apkUri = FileProvider.getUriForFile(ctx, ctx.getPackageName() + ".fileprovider", apkFile);
 
                 Intent installIntent = new Intent(Intent.ACTION_VIEW);
@@ -305,19 +311,40 @@ public class ApkInstallerPlugin extends Plugin {
                 installIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
                 installIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
 
+                if (installIntent.resolveActivity(pm) == null) {
+                    ApkUpdaterValidator.safeDelete(apkFile);
+                    call.reject("Installation restricted: No Android package installer handler is available on this device.");
+                    return;
+                }
+
                 if (getActivity() != null && !getActivity().isFinishing()) {
+                    final java.util.concurrent.CountDownLatch launchLatch = new java.util.concurrent.CountDownLatch(1);
+                    final java.util.concurrent.atomic.AtomicReference<Throwable> launchError = new java.util.concurrent.atomic.AtomicReference<>();
                     getActivity().runOnUiThread(() -> {
                         try {
                             ctx.startActivity(installIntent);
-                        } catch (Exception ignored) {}
+                        } catch (Throwable t) {
+                            launchError.set(t);
+                        } finally {
+                            launchLatch.countDown();
+                        }
                     });
+                    launchLatch.await(5, java.util.concurrent.TimeUnit.SECONDS);
+                    if (launchError.get() != null) {
+                        throw new ApkUpdaterValidator.UpdaterException(
+                            "install",
+                            "Unable to launch Android package installer: " + launchError.get().getMessage(),
+                            false,
+                            launchError.get()
+                        );
+                    }
                 } else {
                     ctx.startActivity(installIntent);
                 }
 
                 JSObject success = new JSObject();
                 success.put("status", "installer_launched");
-                success.put("message", "Android package installer launched successfully.");
+                success.put("message", "Android package installer opened. Confirm installation to complete update.");
                 success.put("sha256", downloadResult.sha256);
                 success.put("fileSize", downloadResult.downloadedBytes);
                 success.put("versionCode", (int) archiveVersionCode);

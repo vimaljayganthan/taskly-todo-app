@@ -136,7 +136,7 @@ describe('Taskly Fixes — Android Native Update Checker & Calendar Default Week
         getPlatform: () => 'android',
         Plugins: {
           ApkInstaller: {
-            getAppInfo: async () => ({ versionName: '2.10.0', versionCode: 250 }),
+            getAppInfo: async () => ({ versionName: '2.11.0', versionCode: 270 }),
             canRequestPackageInstalls: async () => ({ canInstall: true }),
             downloadAndInstall: async () => {
               throw new Error('Must NOT auto-download or auto-install during update check');
@@ -164,7 +164,7 @@ describe('Taskly Fixes — Android Native Update Checker & Calendar Default Week
   });
 
   describe('Fix 1 — Android Native Update Checker', () => {
-    test('Primary endpoint succeeds with Build 25 == Build 25: displays You\'re up to date, valid timestamp (never "Never"), and skips fallback', async () => {
+    test('Primary endpoint succeeds with Build 27 == Build 27: displays You\'re up to date, valid timestamp (never "Never"), and skips fallback', async () => {
       const mgr = clientApp.TasklyUpdateManager;
       const requestedUrls = [];
       let downloadTriggered = false;
@@ -432,8 +432,9 @@ describe('Taskly Fixes — Android Native Update Checker & Calendar Default Week
         assert.strictEqual(getEl('btn-update-now').style.display, 'none', `${tc.label} must not show Update Now`);
       }
 
-      // Valid primary and valid fallback Build 25 manifests are both accepted accurately
-      mgr.state.installedVersionCode = 250;
+      // Valid primary and valid fallback Build 27 manifests are both accepted accurately
+      mgr.state.installedVersionCode = 270;
+      mgr.state.installedVersionName = '2.11.0';
       mgr.state.lastChecked = null;
       global.fetch = async (url) => {
         if (String(url).startsWith(mgr.config.primaryManifestUrl)) {
@@ -463,7 +464,7 @@ describe('Taskly Fixes — Android Native Update Checker & Calendar Default Week
       assert.strictEqual(downloadCalled, false, 'Validation checks must never auto-start download');
     });
 
-    test('Local Build 27 / v2.11.0 (versionCode 270) reports Build 27 consistently and treats remote Build 25 as up_to_date', async () => {
+    test('Production Build 27 / v2.11.0 (versionCode 270) reports Build 27 consistently as up_to_date, and local-ahead remains separated from older remote manifests', async () => {
       const mgr = clientApp.TasklyUpdateManager;
       global.window.Capacitor.Plugins.ApkInstaller.getAppInfo = async () => ({ versionName: '2.11.0', versionCode: 270 });
       global.fetch = async () => ({ ok: true, json: async () => PROD_MANIFEST });
@@ -475,7 +476,7 @@ describe('Taskly Fixes — Android Native Update Checker & Calendar Default Week
       assert.strictEqual(mgr.state.installedVersionCode, 270);
       assert.strictEqual(getEl('profile-version-badge').textContent, 'v2.11.0');
       assert.strictEqual(getEl('val-installed-version').textContent, 'v2.11.0 (Build 27)');
-      assert.strictEqual(getEl('val-latest-version').textContent, 'v2.10.0 (Build 25)');
+      assert.strictEqual(getEl('val-latest-version').textContent, 'v2.11.0 (Build 27)');
       assert.strictEqual(mgr.state.updateStatus, 'up_to_date');
       assert.strictEqual(getEl('version-status-text').textContent, "You're up to date");
       assert.strictEqual(getEl('btn-update-now').style.display, 'none');
@@ -483,7 +484,22 @@ describe('Taskly Fixes — Android Native Update Checker & Calendar Default Week
       const history = mgr.getReleaseHistory();
       assert.strictEqual(history[0].versionCode, 270);
       assert.strictEqual(history[0].buildLabel, 'Build 27');
-      assert.strictEqual(mgr.getApprovedReleaseHistory()[0].versionCode, 250, 'Approved production history must stay at Build 25');
+      assert.strictEqual(mgr.getApprovedReleaseHistory()[0].versionCode, 270, 'Approved production history includes Build 27');
+
+      // Also verify simulated ahead-of-manifest isolation (remote Build 25 when local is Build 27)
+      const olderManifest = {
+        ...PROD_MANIFEST,
+        latestVersion: '2.10.0',
+        versionCode: 250,
+        displayBuild: '25',
+        buildLabel: 'Build 25',
+        history: PROD_MANIFEST.history.filter(h => Number(h.versionCode) <= 250)
+      };
+      mgr.state.manifest = null;
+      mgr.state.latestVersionCode = null;
+      mgr.setCachedManifest(olderManifest);
+      assert.strictEqual(mgr.getApprovedReleaseHistory()[0].versionCode, 250, 'Approved history must follow simulated remote manifest');
+      assert.strictEqual(mgr.getReleaseHistory()[0].versionCode, 270, 'Local installed ahead build remains visible in history');
     });
 
     test('Latest versionCode > installedVersionCode shows Update available + prominent Update Now without auto-installing', async () => {
@@ -508,13 +524,14 @@ describe('Taskly Fixes — Android Native Update Checker & Calendar Default Week
       assert.strictEqual(mgr.state.updateStatus, 'update_available');
       assert.strictEqual(getEl('version-status-text').textContent, 'Update available');
       assert.strictEqual(getEl('version-update-details-card').style.display, 'flex');
-      assert.strictEqual(getEl('version-update-meta').textContent, 'v2.10.0 • Build 25');
+      assert.strictEqual(getEl('version-update-meta').textContent, 'v2.11.0 • Build 27');
       assert.strictEqual(getEl('btn-update-now').style.display, 'inline-flex');
       assert.strictEqual(autoDownloadCalled, false, 'Must wait for explicit user tap on Update Now');
     });
 
     test('Concurrency & modal close/reopen safety: coalesces parallel checks and clears checking state on completion', async () => {
       const mgr = clientApp.TasklyUpdateManager;
+      global.window.Capacitor.Plugins.ApkInstaller.getAppInfo = async () => ({ versionName: '2.11.0', versionCode: 270 });
       let fetchCount = 0;
       let resolveFetch;
 

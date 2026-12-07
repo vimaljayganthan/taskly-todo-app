@@ -257,7 +257,7 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
   // --------------------------------------------------------------------------
   // Scenario 2: Production Web Browser Detection & Update Protection
   // --------------------------------------------------------------------------
-  test('2. Production web browser: detects production_web on taskly-todo-app-4z1c.vercel.app, blocks APK update checks, displays v2.10.0 (Build 25)', async () => {
+  test('2. Production web browser: detects production_web on taskly-todo-app-4z1c.vercel.app, blocks APK update checks, displays v2.11.0 (Build 27)', async () => {
     global.window.location.hostname = 'taskly-todo-app-4z1c.vercel.app';
     global.window.Capacitor = undefined;
 
@@ -291,7 +291,7 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
 
     assert.strictEqual(platformLabel.textContent, 'Web Application');
     assert.strictEqual(labelInstalled.textContent, 'Web Version');
-    assert.strictEqual(valInstalled.textContent, 'v2.10.0 (Build 25)');
+    assert.strictEqual(valInstalled.textContent, 'v2.11.0 (Build 27)');
 
     // Ensure installed Android version is NOT falsely set on web
     assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null);
@@ -572,22 +572,22 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
   // --------------------------------------------------------------------------
   // Scenario 8: Production Manifest Files Remain Completely Unchanged
   // --------------------------------------------------------------------------
-  test('8. Production manifest integrity: releases/version-manifest.json and public/version-manifest.json are synchronized at v2.10.0 (Build 25)', () => {
-    assert.strictEqual(PROD_MANIFEST.latestVersion, '2.10.0');
-    assert.strictEqual(PROD_MANIFEST.versionCode, 250);
-    assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.10.0');
-    assert.strictEqual(PUBLIC_MANIFEST.versionCode, 250);
+  test('8. Production manifest integrity: releases/version-manifest.json and public/version-manifest.json are synchronized at v2.11.0 (Build 27)', () => {
+    assert.strictEqual(PROD_MANIFEST.latestVersion, '2.11.0');
+    assert.strictEqual(PROD_MANIFEST.versionCode, 270);
+    assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.11.0');
+    assert.strictEqual(PUBLIC_MANIFEST.versionCode, 270);
     assert.deepStrictEqual(PROD_MANIFEST, PUBLIC_MANIFEST, 'Both manifests must remain byte-identical');
     assert.strictEqual(
       PROD_MANIFEST.apkDownloadUrl,
-      'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.apk'
+      'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.11.0-b27/taskly-v2.11.0.apk'
     );
-    assert.strictEqual(PROD_MANIFEST.history[0].version, '2.10.0');
-    assert.strictEqual(PROD_MANIFEST.history[0].versionCode, 250);
-    assert.strictEqual(PROD_MANIFEST.history[1].version, '2.9.0');
-    assert.strictEqual(PROD_MANIFEST.history[1].versionCode, 240);
-    assert.strictEqual(PROD_MANIFEST.history[2].version, '2.8.2');
-    assert.strictEqual(PROD_MANIFEST.history[2].versionCode, 230);
+    assert.strictEqual(PROD_MANIFEST.history[0].version, '2.11.0');
+    assert.strictEqual(PROD_MANIFEST.history[0].versionCode, 270);
+    assert.strictEqual(PROD_MANIFEST.history[1].version, '2.10.0');
+    assert.strictEqual(PROD_MANIFEST.history[1].versionCode, 250);
+    assert.strictEqual(PROD_MANIFEST.history[2].version, '2.9.0');
+    assert.strictEqual(PROD_MANIFEST.history[2].versionCode, 240);
   });
 
   // --------------------------------------------------------------------------

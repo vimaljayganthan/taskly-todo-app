@@ -369,6 +369,10 @@ public final class ApkUpdaterValidator {
             int magicFilled = 0;
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
 
+            if (progressCallback != null) {
+                progressCallback.onProgress(0L, effectiveTotalBytes, effectiveTotalBytes > 0 ? 0 : -1);
+            }
+
             try (InputStream in = new BufferedInputStream(conn.getInputStream());
                  FileOutputStream out = new FileOutputStream(tempFile)) {
 
@@ -508,9 +512,19 @@ public final class ApkUpdaterValidator {
         } catch (IOException ioEx) {
             safeDelete(tempFile);
             safeDelete(targetApkFile);
+            String msg = ioEx.getMessage() != null ? ioEx.getMessage() : "";
+            String lower = msg.toLowerCase(Locale.ROOT);
+            if (lower.contains("no space left") || lower.contains("enospc") || lower.contains("not enough space") || lower.contains("disk full")) {
+                throw new UpdaterException(
+                    "storage",
+                    "Insufficient storage space while downloading update: " + msg,
+                    false,
+                    ioEx
+                );
+            }
             throw new UpdaterException(
                 "network",
-                "Network error while downloading update: " + ioEx.getMessage(),
+                "Network error while downloading update: " + msg,
                 true,
                 ioEx
             );
