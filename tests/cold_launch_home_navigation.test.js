@@ -357,11 +357,11 @@ describe('Taskly Cold-Launch Direct-to-Home Navigation Suite', () => {
     assert.strictEqual(app.TasklyLaunchAnimation.canPlay('fresh_launch'), false);
   });
 
-  test('Preserves Build 27 metadata, update-checker hardening, and restored calendar month default alongside cold-launch fix', () => {
+  test('Preserves Build 28 metadata, update-checker hardening, and restored calendar month default alongside cold-launch fix', () => {
     loadFreshApp({ isNative: true });
     assert.strictEqual(app.state.calendarViewMode, 'month');
-    assert.strictEqual(app.TasklyUpdateManager.config.fallbackVersionName, '2.11.0');
-    assert.strictEqual(app.TasklyUpdateManager.config.fallbackVersionCode, 270);
+    assert.strictEqual(app.TasklyUpdateManager.config.fallbackVersionName, '2.12.0');
+    assert.strictEqual(app.TasklyUpdateManager.config.fallbackVersionCode, 280);
     assert.strictEqual(app.TasklyUpdateManager.config.fallbackManifestUrl, 'https://taskly-todo-app-4z1c.vercel.app/version-manifest.json');
   });
 });

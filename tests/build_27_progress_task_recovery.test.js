@@ -56,7 +56,7 @@ function createMockElement(id, tag = 'div') {
       listeners[evt] = listeners[evt].filter(cb => cb !== fn);
     },
     async trigger(evt, payload = {}) {
-      const eventObj = Object.assign({ target: payload.target || el, stopPropagation: () => {} }, payload);
+      const eventObj = Object.assign({ target: payload.target || el, stopPropagation: () => { } }, payload);
       const list = listeners[evt] || [];
       for (const fn of list) {
         await fn(eventObj);
@@ -100,7 +100,7 @@ function createHarness() {
       if (!docListeners.has(evt)) docListeners.set(evt, []);
       docListeners.get(evt).push(fn);
     },
-    removeEventListener: () => {}
+    removeEventListener: () => { }
   };
 
   const ls = {
@@ -112,11 +112,11 @@ function createHarness() {
 
   const win = {
     location: { protocol: 'https:', origin: 'https://taskly-todo-app-4z1c.vercel.app', hostname: 'taskly-todo-app-4z1c.vercel.app', pathname: '/', search: '', hash: '' },
-    history: { replaceState() {}, pushState() {} },
-    scrollTo: () => {},
+    history: { replaceState() { }, pushState() { } },
+    scrollTo: () => { },
     matchMedia: () => ({ matches: true }),
-    addEventListener: () => {},
-    removeEventListener: () => {}
+    addEventListener: () => { },
+    removeEventListener: () => { }
   };
 
   return {
@@ -144,7 +144,24 @@ function createFakeSupabase({ initialTodos = [], initialTombstones = [] } = {}) 
 
   return {
     getTodos: () => todos.map(t => ({ ...t })),
+    getTombstones: () => tombstones.map(t => ({ ...t })),
     getUpdates: () => [...updates],
+    async rpc(fnName, params = {}) {
+      if (fnName === 'delete_todo_with_tombstone') {
+        const cleanId = String(params.p_todo_id || '');
+        for (let i = todos.length - 1; i >= 0; i--) {
+          if (String(todos[i].id) === cleanId) {
+            const uid = todos[i].user_id;
+            todos.splice(i, 1);
+            if (!tombstones.some(t => t.user_id === uid && String(t.todo_id) === cleanId)) {
+              tombstones.push({ user_id: uid, todo_id: cleanId, deleted_at: new Date().toISOString() });
+            }
+          }
+        }
+        return { data: null, error: null };
+      }
+      return { data: null, error: { code: 'PGRST202', message: `Could not find function ${fnName}` } };
+    },
     from(table) {
       let op = 'select';
       let payload = null;
@@ -253,7 +270,7 @@ describe('Taskly Build 27 — Progress Section, Three-Dot Task Recovery & Lifecy
 
     // Internal backup & snapshot system continues working seamlessly
     app.state.todos = [{ id: 't-int-1', userId: 'user-p27-1', title: 'Internal Backup Still Works', completed: true, completedAt: '2026-12-06T12:00:00Z' }];
-    const backup = await app.TasklyTodoBackups.createTodoBackup({ exportFile: async () => {} });
+    const backup = await app.TasklyTodoBackups.createTodoBackup({ exportFile: async () => { } });
     assert.strictEqual(backup.ok, true);
     assert.strictEqual(backup.count, 1);
   });
@@ -455,5 +472,214 @@ describe('Taskly Build 27 — Progress Section, Three-Dot Task Recovery & Lifecy
     assert.strictEqual(app.state.todos[0].completed, false);
     assert.strictEqual(sb.getTodos().find(t => t.id === 'task-off-1').completed, false);
     assert.strictEqual(sb.getTodos().find(t => t.id === 'task-off-1').completed_at, null);
+  });
+
+  test('Phase 6: Three-dot menu renders Restore and destructive Remove, and Cancel closes modal without deleting anything', async () => {
+    assert.ok(INDEX_HTML.includes('id="modal-remove-task-confirm"'), 'Remove confirmation modal must exist in index.html');
+    assert.ok(INDEX_HTML.includes('id="btn-cancel-remove-task"'), 'Cancel button must exist');
+    assert.ok(INDEX_HTML.includes('id="btn-confirm-remove-task"'), 'Delete button must exist');
+    assert.match(INDEX_HTML, /id="btn-confirm-remove-task"[^>]*class="btn-danger-compact"|class="btn-danger-compact"[^>]*id="btn-confirm-remove-task"/, 'Delete button uses red destructive btn-danger-compact');
+    assert.ok(INDEX_HTML.includes('cannot be restored'), 'Dialog must warn task cannot be restored');
+
+    const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'public', 'styles.css'), 'utf8');
+    assert.ok(stylesCss.includes('.backup-menu-item.backup-menu-item-danger'), 'Destructive red Remove styling must exist');
+    assert.ok(stylesCss.includes('[data-theme="dark"] .backup-menu-item.backup-menu-item-danger'), 'Dark theme Remove styling must exist');
+
+    app.state.todos = [
+      { id: 'menu-1', userId: 'user-p27-1', title: 'Archived Alpha', completed: true, completedAt: '2026-12-06T09:00:00.000Z', createdAt: '2026-12-01T09:00:00.000Z' },
+      { id: 'menu-2', userId: 'user-p27-1', title: 'Archived Beta', completed: true, completedAt: '2026-12-06T10:00:00.000Z', createdAt: '2026-12-01T10:00:00.000Z' }
+    ];
+    app.saveTodosLocally('user-p27-1');
+    app.renderTodoBackupsSection();
+
+    const listHtml = h.getEl('progress-backup-list').innerHTML;
+    assert.ok(listHtml.includes('data-backup-action="restore"'), 'Three-dot menu includes Restore');
+    assert.ok(listHtml.includes('data-backup-action="remove"'), 'Three-dot menu includes Remove');
+    assert.ok(listHtml.includes('backup-menu-item-danger'), 'Remove uses destructive red class');
+    assert.ok(listHtml.indexOf('data-backup-action="restore"') < listHtml.indexOf('data-backup-action="remove"'), 'Restore appears first, Remove second');
+
+    // Open Remove confirmation and Cancel
+    const opened = app.openRemoveTaskConfirm('menu-1');
+    assert.strictEqual(opened, true);
+    assert.strictEqual(h.getEl('modal-remove-task-confirm').classList.contains('active'), true);
+    assert.ok(h.getEl('remove-task-confirm-message').textContent.includes('Archived Alpha'));
+
+    app.closeRemoveTaskConfirm();
+    assert.strictEqual(h.getEl('modal-remove-task-confirm').classList.contains('active'), false);
+    assert.strictEqual(app.TasklyTodoBackups._pendingRemoveTaskId, null);
+    assert.strictEqual(app.state.todos.length, 2, 'Cancelling Remove must leave all tasks intact');
+    assert.strictEqual(app.TasklyTodoBackups.isTombstoned('menu-1', 'user-p27-1'), false);
+  });
+
+  test('Phase 7: Confirming Remove permanently deletes across local storage, backup snapshot, metadata, offline ops, Supabase, restart, sync, and backup restore while preserving sibling tasks', async () => {
+    const sb = createFakeSupabase({
+      initialTodos: [
+        { id: 'perm-del-1', user_id: 'user-p27-1', title: 'Delete Forever', completed: true, completed_at: '2026-12-06T09:00:00.000Z', created_at: '2026-12-01T09:00:00.000Z' },
+        { id: 'keep-2', user_id: 'user-p27-1', title: 'Keep Safe Task', completed: true, completed_at: '2026-12-06T11:00:00.000Z', created_at: '2026-12-01T11:00:00.000Z' }
+      ]
+    });
+    app.setSupabaseClient(sb);
+    app.state.todos = [
+      { id: 'perm-del-1', userId: 'user-p27-1', title: 'Delete Forever', completed: true, completedAt: '2026-12-06T09:00:00.000Z', createdAt: '2026-12-01T09:00:00.000Z' },
+      { id: 'keep-2', userId: 'user-p27-1', title: 'Keep Safe Task', completed: true, completedAt: '2026-12-06T11:00:00.000Z', createdAt: '2026-12-01T11:00:00.000Z' }
+    ];
+    app.saveTodosLocally('user-p27-1');
+
+    // Create a verified local snapshot + exported backup JSON containing both tasks, plus stale pending/quarantined metadata
+    let exportedJson = null;
+    await app.TasklyTodoBackups.createTodoBackup({
+      exportFile: async ({ content }) => { exportedJson = content; }
+    });
+    app.TasklyTodoBackups.enqueuePendingOp('perm-del-1', 'upsert', app.state.todos[0], 'user-p27-1');
+    app.TasklyTodoBackups.quarantinePendingOp({ id: 'perm-del-1', op: 'upsert', payload: app.state.todos[0] }, { status: 409 }, 'user-p27-1');
+
+    app.openRemoveTaskConfirm('perm-del-1');
+    const delRes = await app.confirmRemoveTask();
+    assert.strictEqual(delRes.ok, true);
+    assert.strictEqual(delRes.mode, 'synced');
+
+    // Removed from active state, Progress backups, cache, meta, snapshot (with valid SHA-256!), pending, quarantined, and Supabase
+    assert.strictEqual(app.state.todos.length, 1);
+    assert.strictEqual(app.state.todos[0].id, 'keep-2');
+    assert.strictEqual(app.TasklyTodoBackups.getAllBackupRecords().some(r => r.id === 'perm-del-1'), false);
+    assert.strictEqual(app.TasklyTodoBackups.readBackupMetaMap('user-p27-1')['perm-del-1'], undefined);
+    assert.strictEqual(app.TasklyTodoBackups.readPendingOps('user-p27-1').some(op => op.id === 'perm-del-1'), false);
+    assert.strictEqual(app.TasklyTodoBackups.readQuarantinedOps('user-p27-1').some(op => op.id === 'perm-del-1'), false);
+    assert.strictEqual(app.TasklyTodoBackups.isTombstoned('perm-del-1', 'user-p27-1'), true);
+    assert.strictEqual(app.TasklyTodoBackups.isPermanentlyRemoved('perm-del-1', 'user-p27-1'), true);
+    assert.strictEqual(sb.getTodos().some(t => t.id === 'perm-del-1'), false);
+    assert.strictEqual(sb.getTodos().some(t => t.id === 'keep-2'), true);
+    assert.strictEqual(sb.getTombstones().some(t => t.todo_id === 'perm-del-1'), true);
+    assert.strictEqual(h.getEl('backup-op-banner').style.display, 'block');
+    assert.ok(h.getEl('backup-op-banner').classList.contains('is-success'));
+
+    // Saved local snapshot remains integrity-valid with only keep-2
+    const snapRaw = h.ls.getItem('taskly_todo_backup_snapshot_user-p27-1');
+    const verifiedSnap = app.TasklyTodoBackups.validateBackupEnvelope(snapRaw);
+    assert.strictEqual(verifiedSnap.records.length, 1);
+    assert.strictEqual(verifiedSnap.records[0].id, 'keep-2');
+
+    // Old backup file restore & explicit restoreIndividualTask must NOT resurrect perm-del-1
+    const oldRestoreRes = await app.TasklyTodoBackups.restoreTodoBackup(exportedJson);
+    assert.strictEqual(oldRestoreRes.ok, true);
+    assert.strictEqual(app.state.todos.some(t => t.id === 'perm-del-1'), false, 'Old backup restore must never resurrect permanently deleted task');
+    const indRestoreBlocked = await app.restoreIndividualTask('perm-del-1');
+    assert.strictEqual(indRestoreBlocked.ok, false);
+    assert.strictEqual(indRestoreBlocked.code, 'TODO_DELETED');
+
+    // Existing unrelated task restore still works cleanly
+    const siblingRestore = await app.restoreIndividualTask('keep-2');
+    assert.strictEqual(siblingRestore.ok, true);
+    assert.strictEqual(app.state.todos.find(t => t.id === 'keep-2').completed, false);
+
+    // Full app restart + server sync does not resurrect perm-del-1
+    delete require.cache[require.resolve('../public/app.js')];
+    const restarted = require('../public/app.js');
+    restarted.state.user = { id: 'user-p27-1', name: 'Alex', email: 'alex@taskly.app', isEmailVerified: true };
+    restarted.state.userToken = 'jwt-p27';
+    restarted.setSupabaseClient(sb);
+    restarted.loadTodosFromLocalCache('user-p27-1');
+    assert.strictEqual(restarted.state.todos.some(t => t.id === 'perm-del-1'), false);
+    await restarted.fetchTodos();
+    assert.strictEqual(restarted.state.todos.some(t => t.id === 'perm-del-1'), false);
+    assert.strictEqual(restarted.state.todos.some(t => t.id === 'keep-2'), true);
+  });
+
+  test('Phase 8: Offline Remove queues safely, prevents duplicate delete requests, rolls back on server failure, and reconciles cleanly online', async () => {
+    const sb = createFakeSupabase({
+      initialTodos: [
+        { id: 'off-del-1', user_id: 'user-p27-1', title: 'Offline Delete Me', completed: true, completed_at: '2026-12-06T09:00:00.000Z' },
+        { id: 'err-del-2', user_id: 'user-p27-1', title: 'Rollback On Server Error', completed: true, completed_at: '2026-12-06T10:00:00.000Z' }
+      ]
+    });
+    app.setSupabaseClient(sb);
+    app.state.todos = [
+      { id: 'off-del-1', userId: 'user-p27-1', title: 'Offline Delete Me', completed: true, completedAt: '2026-12-06T09:00:00.000Z' },
+      { id: 'err-del-2', userId: 'user-p27-1', title: 'Rollback On Server Error', completed: true, completedAt: '2026-12-06T10:00:00.000Z' }
+    ];
+    app.saveTodosLocally('user-p27-1');
+
+    // 1. Offline delete queues locally and reconciles on reconnect
+    h.setOffline(true);
+    const offRes = await app.removeIndividualTask('off-del-1');
+    assert.strictEqual(offRes.ok, true);
+    assert.strictEqual(offRes.mode, 'offline_queued');
+    assert.strictEqual(app.state.todos.some(t => t.id === 'off-del-1'), false);
+    assert.strictEqual(app.TasklyTodoBackups.readPendingOps('user-p27-1').some(op => op.op === 'delete' && op.id === 'off-del-1'), true);
+    // Remote row still temporarily present until reconnect
+    assert.strictEqual(sb.getTodos().some(t => t.id === 'off-del-1'), true);
+
+    h.setOffline(false);
+    await app.fetchTodos();
+    assert.strictEqual(sb.getTodos().some(t => t.id === 'off-del-1'), false, 'Queued delete must clear remote row on reconnect');
+    assert.strictEqual(sb.getTombstones().some(t => t.todo_id === 'off-del-1'), true, 'Queued delete must record server tombstone on reconnect');
+    assert.strictEqual(app.state.todos.some(t => t.id === 'off-del-1'), false);
+
+    // 2. Duplicate concurrent delete protection + graceful 500 server failure rollback with error banner
+    let releaseServer;
+    let fetchCalls = 0;
+    app.setSupabaseClient(null);
+    global.fetch = async (url, opts) => {
+      if (String(url).includes('/api/todos/err-del-2') && opts?.method === 'DELETE') {
+        fetchCalls++;
+        await new Promise(r => { releaseServer = r; });
+        return { ok: false, status: 500, json: async () => ({ error: 'Server error' }) };
+      }
+      return { ok: true, status: 200, json: async () => [] };
+    };
+
+    const p1 = app.removeIndividualTask('err-del-2');
+    await new Promise(r => setTimeout(r, 10));
+    const dup = await app.removeIndividualTask('err-del-2');
+    assert.strictEqual(dup.ok, false, 'Concurrent duplicate delete must be rejected cleanly');
+    releaseServer();
+    const failRes = await p1;
+    assert.strictEqual(fetchCalls, 1);
+    assert.strictEqual(failRes.ok, false);
+    assert.strictEqual(app.state.todos.some(t => t.id === 'err-del-2'), true, 'Server 500 failure must roll back task cleanly');
+    assert.ok(h.getEl('backup-op-banner').classList.contains('is-error'));
+  });
+
+  test('Phase 9: Smart Lists Page Summary fixes balanced 6-card grid, dark-theme contrast, postponed/cancelled reporting, and sync refresh', async () => {
+    const stylesCss = fs.readFileSync(path.join(ROOT_DIR, 'public', 'styles.css'), 'utf8');
+    assert.match(stylesCss, /\.paper-stats-grid\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/);
+    assert.match(stylesCss, /@media \(min-width: 480px\)\s*\{\s*\.paper-stats-grid\s*\{[^}]*grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\)/);
+    assert.ok(stylesCss.includes('[data-theme="dark"] .smart-paper-document'), 'Dark mode contrast rules on crisp paper document must exist');
+    assert.match(stylesCss, /\.paper-carry-change-wrap\s*\{[^}]*gap:\s*10px/);
+    assert.match(stylesCss, /\.paper-routine-title\s*\{[^}]*overflow-wrap:\s*anywhere/);
+
+    const sm = app.SmartListsManager;
+    const today = sm.getTodayYmd();
+
+    // Empty dataset summary renders cleanly
+    sm.state.routines = [];
+    sm.state.completions = {};
+    sm.state.reports = [];
+    await sm.openSummaryModal(today);
+    assert.strictEqual(h.getEl('summary-metric-total').textContent, '0');
+    assert.strictEqual(h.getEl('summary-metric-postponed').textContent, '0');
+    assert.strictEqual(h.getEl('summary-metric-cancelled').textContent, '0');
+    assert.strictEqual(h.getEl('summary-metric-rate').textContent, '0%');
+    assert.strictEqual(h.getEl('smart-summary-status-badge').textContent, 'No Routines');
+
+    // Populated dataset including completed, postponed, and cancelled routines
+    sm.state.routines = [
+      { id: 'r-1', title: 'Hydrate 2L' },
+      { id: 'r-2', title: 'Read 20 pages' },
+      { id: 'r-3', title: 'Evening Stretch' }
+    ];
+    sm.state.completions = {
+      [`r-1_${today}`]: { status: 'completed', completed: true },
+      [`r-2_${today}`]: { status: 'postponed', completed: false, postponedToDate: sm.getNextDayYmd(today) },
+      [`r-3_${today}`]: { status: 'cancelled', completed: false, cancellationReason: 'Travel' }
+    };
+    sm.state.reports = [];
+    await sm.openSummaryModal(today);
+    assert.strictEqual(h.getEl('summary-metric-total').textContent, '3');
+    assert.strictEqual(h.getEl('summary-metric-completed').textContent, '1');
+    assert.strictEqual(h.getEl('summary-metric-incomplete').textContent, '2');
+    assert.strictEqual(h.getEl('summary-metric-postponed').textContent, '1');
+    assert.strictEqual(h.getEl('summary-metric-cancelled').textContent, '1');
+    assert.strictEqual(h.getEl('summary-metric-rate').textContent, '33%');
   });
 });

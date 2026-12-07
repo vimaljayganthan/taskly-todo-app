@@ -130,6 +130,7 @@ jobs:
           curl -fsSL -o releases/taskly-v2.10.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.apk
           curl -fsSL -o releases/taskly-v2.10.0.aab https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.aab
           curl -fsSL -o releases/taskly-v2.11.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.11.0-b27/taskly-v2.11.0.apk
+          curl -fsSL -o releases/taskly-v2.12.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.0-b28/taskly-v2.12.0.apk
 
       - name: Run Release Artifact Verification & Release Status
         run: |
@@ -162,7 +163,7 @@ jobs:
           echo "::notice::Android unit tests passed: $XML_SUMMARY"
 
       - name: Clean Downloaded Release Binaries Before Docker Build
-        run: rm -f releases/taskly-v2.8.0.apk releases/taskly-v2.9.0.apk releases/taskly-v2.10.0.apk releases/taskly-v2.10.0.aab releases/taskly-v2.11.0.apk
+        run: rm -f releases/taskly-v2.8.0.apk releases/taskly-v2.9.0.apk releases/taskly-v2.10.0.apk releases/taskly-v2.10.0.aab releases/taskly-v2.11.0.apk releases/taskly-v2.12.0.apk
 
       - name: Verify Docker Container Build
         run: |

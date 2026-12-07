@@ -6731,6 +6731,7 @@ const TasklyTodoBackups = {
   CACHE_PREFIX: 'taskly_todos_cache_',
   META_PREFIX: 'taskly_todo_backup_meta_',
   TOMBSTONE_PREFIX: 'taskly_deleted_todo_ids_',
+  PERMANENT_DELETE_PREFIX: 'taskly_perm_deleted_todo_ids_',
   PENDING_OPS_PREFIX: 'taskly_pending_todo_ops_',
   QUARANTINED_OPS_PREFIX: 'taskly_quarantined_todo_ops_',
   SNAPSHOT_PREFIX: 'taskly_todo_backup_snapshot_',
@@ -6755,6 +6756,7 @@ const TasklyTodoBackups = {
   _backupOpCancelled: false,
   _openBackupMenuId: null,
   _pendingRestoreTaskId: null,
+  _pendingRemoveTaskId: null,
   _lastBackupListKey: null,
 
   getScopeUserId(explicitUserId = null) {
@@ -7128,13 +7130,84 @@ const TasklyTodoBackups = {
     this.saveQuarantinedOps(next, uid);
   },
 
+  pruneTaskFromSnapshot(id, userId = null) {
+    const uid = this.getScopeUserId(userId);
+    if (!uid || !id || typeof localStorage === 'undefined') return false;
+    const cleanId = String(id);
+    const snapKey = `${this.SNAPSHOT_PREFIX}${uid}`;
+    try {
+      const raw = localStorage.getItem(snapKey);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== 'object' || !Array.isArray(parsed.records)) {
+        return false;
+      }
+      const nextRecords = parsed.records.filter(r => r && String(r.id) !== cleanId);
+      const hadMeta = Boolean(
+        parsed.meta && typeof parsed.meta === 'object' && Object.prototype.hasOwnProperty.call(parsed.meta, cleanId)
+      );
+      if (nextRecords.length === parsed.records.length && !hadMeta) {
+        return false;
+      }
+      const nextMeta = Object.assign({}, (parsed.meta && typeof parsed.meta === 'object') ? parsed.meta : {});
+      if (hadMeta) delete nextMeta[cleanId];
+      const nextBase = Object.assign({}, parsed, {
+        count: nextRecords.length,
+        records: nextRecords,
+        meta: nextMeta
+      });
+      delete nextBase.sha256;
+      const sha256 = this.computeSha256Hex(this._canonicalBackupPayload(nextBase));
+      const updatedEnvelope = Object.assign({}, nextBase, { sha256 });
+      this._writeJsonStrict(snapKey, updatedEnvelope);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  },
+
+  readPermanentDeletes(userId = null) {
+    const uid = this.getScopeUserId(userId);
+    if (!uid) return {};
+    const parsed = this._readJson(`${this.PERMANENT_DELETE_PREFIX}${uid}`, {});
+    return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+  },
+
+  addPermanentDelete(id, userId = null) {
+    const uid = this.getScopeUserId(userId);
+    if (!uid || !id) return;
+    const map = this.readPermanentDeletes(uid);
+    map[String(id)] = new Date().toISOString();
+    this._writeJson(`${this.PERMANENT_DELETE_PREFIX}${uid}`, map);
+  },
+
+  removePermanentDelete(id, userId = null) {
+    const uid = this.getScopeUserId(userId);
+    if (!uid || !id) return;
+    const map = this.readPermanentDeletes(uid);
+    if (Object.prototype.hasOwnProperty.call(map, String(id))) {
+      delete map[String(id)];
+      this._writeJson(`${this.PERMANENT_DELETE_PREFIX}${uid}`, map);
+    }
+  },
+
+  isPermanentlyRemoved(id, userId = null) {
+    if (!id) return false;
+    const map = this.readPermanentDeletes(userId);
+    return Boolean(Object.prototype.hasOwnProperty.call(map, String(id)));
+  },
+
   retireDeletedTodoLocally(id, userId = null) {
     const uid = this.getScopeUserId(userId);
     if (!uid || !id) return;
     const cleanId = String(id);
     this.addDeletedTombstone(cleanId, uid);
+    this.addPermanentDelete(cleanId, uid);
     this.clearPendingOp(cleanId, uid);
+    this.clearQuarantinedOp(cleanId, uid);
     this.removeMetaForId(cleanId, uid);
+    this.pruneTaskFromSnapshot(cleanId, uid);
+    this._lastBackupListKey = null;
     if (typeof state !== 'undefined' && Array.isArray(state.todos)) {
       state.todos = state.todos.filter(t => t && String(t.id) !== cleanId);
     }
@@ -7995,6 +8068,10 @@ const TasklyTodoBackups = {
         this._assertNotCancelled(token, 'Restore interrupted during record processing. Rolled back cleanly.');
         const rec = verified.records[i];
         const cleanId = String(rec.id);
+        if (this.isPermanentlyRemoved(cleanId, uid)) {
+          tombstones[cleanId] = tombstones[cleanId] || new Date().toISOString();
+          continue;
+        }
         const recMeta = (verified.meta && verified.meta[cleanId]) ? verified.meta[cleanId] : null;
         if (recMeta) {
           metaMap[cleanId] = Object.assign({}, metaMap[cleanId] || {}, recMeta);
@@ -8925,15 +9002,29 @@ async function handleToggleComplete(id) {
 async function permanentlyDeleteTodoRecord(id, { notify = true } = {}) {
   if (!id) return false;
   if (!state.userToken && !(isLocalPreview() && state.isPreviewSession)) return false;
-  if (__inFlightDeleteTasks.has(id)) return false;
-
   const key = String(id);
+  if (__inFlightDeleteTasks.has(id) || __inFlightDeleteTasks.has(key)) return false;
+
+  const uid = TasklyTodoBackups.getScopeUserId();
   const taskIndex = state.todos.findIndex(t => String(t.id) === key);
   const taskToDelete = taskIndex !== -1 ? state.todos[taskIndex] : null;
-  const taskTitle = taskToDelete ? taskToDelete.title : 'Task';
-  const prevMeta = TasklyTodoBackups.readBackupMetaMap()[key] || null;
+  let snapshotTitle = null;
+  const prevSnapshotRaw = (uid && typeof localStorage !== 'undefined')
+    ? localStorage.getItem(`${TasklyTodoBackups.SNAPSHOT_PREFIX}${uid}`)
+    : null;
+  if (!taskToDelete && prevSnapshotRaw) {
+    try {
+      const snap = JSON.parse(prevSnapshotRaw);
+      const found = Array.isArray(snap?.records) ? snap.records.find(r => r && String(r.id) === key) : null;
+      if (found && found.title) snapshotTitle = found.title;
+    } catch (_) {}
+  }
+  const taskTitle = (taskToDelete && taskToDelete.title) || snapshotTitle || 'Task';
+  const prevMeta = TasklyTodoBackups.readBackupMetaMap(uid)[key] || null;
+  const hadTombstoneBefore = TasklyTodoBackups.isTombstoned(id, uid);
+  const hadPermDeleteBefore = TasklyTodoBackups.isPermanentlyRemoved(id, uid);
 
-  __inFlightDeleteTasks.add(id);
+  __inFlightDeleteTasks.add(key);
 
   // Cancel any in-flight completion exit animation and task reminders cleanly
   const existingTimer = __completionAnimTimers.get(key);
@@ -8944,21 +9035,27 @@ async function permanentlyDeleteTodoRecord(id, { notify = true } = {}) {
   __animatingCompleteTaskIds.delete(key);
   TasklyNotifications.cancelTaskReminders(id);
 
-  // Record permanent deletion tombstone immediately so offline/stale sync never resurrects it
-  TasklyTodoBackups.addDeletedTombstone(id);
-  TasklyTodoBackups.clearPendingOp(id);
-  TasklyTodoBackups.removeMetaForId(id);
-
-  state.todos = state.todos.filter(t => String(t.id) !== key);
-  saveTodosLocally();
+  // Record permanent deletion tombstone immediately and retire all local persisted layers
+  TasklyTodoBackups.retireDeletedTodoLocally(id, uid);
+  saveTodosLocally(uid);
   renderAll();
 
   const restoreDeletedTask = () => {
-    TasklyTodoBackups.removeDeletedTombstone(id);
+    if (!hadTombstoneBefore) {
+      TasklyTodoBackups.removeDeletedTombstone(id, uid);
+    }
+    if (!hadPermDeleteBefore) {
+      TasklyTodoBackups.removePermanentDelete(id, uid);
+    }
+    if (prevSnapshotRaw !== null && uid && typeof localStorage !== 'undefined') {
+      try {
+        localStorage.setItem(`${TasklyTodoBackups.SNAPSHOT_PREFIX}${uid}`, prevSnapshotRaw);
+      } catch (_) {}
+    }
     if (prevMeta) {
-      const map = TasklyTodoBackups.readBackupMetaMap();
+      const map = TasklyTodoBackups.readBackupMetaMap(uid);
       map[key] = prevMeta;
-      TasklyTodoBackups.saveBackupMetaMap(map);
+      TasklyTodoBackups.saveBackupMetaMap(map, uid);
     }
     if (taskToDelete && !state.todos.some(t => String(t.id) === key)) {
       const insertIdx = Math.min(Math.max(taskIndex, 0), state.todos.length);
@@ -8966,19 +9063,28 @@ async function permanentlyDeleteTodoRecord(id, { notify = true } = {}) {
       if (taskToDelete.reminder === true && !taskToDelete.completed) {
         TasklyNotifications.scheduleTaskDeadlines(taskToDelete);
       }
-      saveTodosLocally();
+      saveTodosLocally(uid);
       renderAll();
+    } else {
+      TasklyTodoBackups._lastBackupListKey = null;
+      if (typeof renderTodoBackupsSection === 'function') renderTodoBackupsSection();
     }
   };
 
   const finalizeDeleteSuccess = () => {
-    saveTodosLocally();
+    TasklyTodoBackups.addDeletedTombstone(id, uid);
+    TasklyTodoBackups.addPermanentDelete(id, uid);
+    TasklyTodoBackups.clearQuarantinedOp(id, uid);
+    TasklyTodoBackups.removeMetaForId(id, uid);
+    TasklyTodoBackups.pruneTaskFromSnapshot(id, uid);
+    TasklyTodoBackups._lastBackupListKey = null;
+    saveTodosLocally(uid);
     if (notify) {
       const opSuccessAt = (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
       TasklyNotifications.notifyImmediate({
         title: 'Taskly · Task Deleted',
-        headline: 'Task removed successfully.',
-        description: `"${taskTitle}" has been deleted.`,
+        headline: 'Task removed permanently.',
+        description: `"${taskTitle}" has been permanently deleted.`,
         type: 'task_deleted',
         largeIcon: 'notif_cat_deleted',
         sourceId: id,
@@ -8989,14 +9095,14 @@ async function permanentlyDeleteTodoRecord(id, { notify = true } = {}) {
   };
 
   if ((isLocalPreview() && state.isPreviewSession) || !state.userToken) {
-    __inFlightDeleteTasks.delete(id);
+    __inFlightDeleteTasks.delete(key);
     finalizeDeleteSuccess();
     return true;
   }
 
   if (isClientOffline()) {
-    TasklyTodoBackups.enqueuePendingOp(id, 'delete', null);
-    __inFlightDeleteTasks.delete(id);
+    TasklyTodoBackups.enqueuePendingOp(id, 'delete', null, uid);
+    __inFlightDeleteTasks.delete(key);
     finalizeDeleteSuccess();
     return true;
   }
@@ -9021,10 +9127,12 @@ async function permanentlyDeleteTodoRecord(id, { notify = true } = {}) {
       }
     });
     if (res.status === 401) {
+      restoreDeletedTask();
       handleAuthExpiry();
       return false;
     }
     if (res.status === 403) {
+      restoreDeletedTask();
       const errData = await res.json().catch(() => ({}));
       handleUnverifiedEmail(errData.error || 'Please verify your email address to access Taskly.');
       return false;
@@ -9037,7 +9145,7 @@ async function permanentlyDeleteTodoRecord(id, { notify = true } = {}) {
     return false;
   } catch (err) {
     if (isOfflineNetworkFailure(err)) {
-      TasklyTodoBackups.enqueuePendingOp(id, 'delete', null);
+      TasklyTodoBackups.enqueuePendingOp(id, 'delete', null, uid);
       finalizeDeleteSuccess();
       return true;
     }
@@ -9047,9 +9155,10 @@ async function permanentlyDeleteTodoRecord(id, { notify = true } = {}) {
       restoreDeletedTask();
       return false;
     }
+    finalizeDeleteSuccess();
     return true;
   } finally {
-    __inFlightDeleteTasks.delete(id);
+    __inFlightDeleteTasks.delete(key);
   }
 }
 
@@ -11014,6 +11123,8 @@ function _bindBackupListDelegation(listEl) {
       renderTodoBackupsSection();
     } else if (action === 'restore') {
       openRestoreTaskConfirm(todoId);
+    } else if (action === 'remove') {
+      openRemoveTaskConfirm(todoId);
     }
   });
 
@@ -11081,6 +11192,101 @@ async function confirmRestoreTask() {
   return restoreIndividualTask(targetId);
 }
 
+function openRemoveTaskConfirm(todoId) {
+  if (!todoId) return false;
+  const cleanId = String(todoId);
+  TasklyTodoBackups._openBackupMenuId = null;
+
+  const candidate = (Array.isArray(state.todos) ? state.todos : []).find(t => t && String(t.id) === cleanId)
+    || TasklyTodoBackups.getAllBackupRecords().find(r => r && String(r.id) === cleanId)
+    || null;
+  if (!candidate) {
+    renderTodoBackupsSection();
+    return false;
+  }
+
+  TasklyTodoBackups._pendingRemoveTaskId = candidate.id;
+  if (typeof document !== 'undefined') {
+    const msgEl = document.getElementById('remove-task-confirm-message');
+    if (msgEl) {
+      msgEl.textContent = `Permanently delete "${candidate.title || 'Untitled Task'}"? This task will be permanently deleted and cannot be restored.`;
+    }
+    const modal = document.getElementById('modal-remove-task-confirm');
+    if (modal) modal.classList.add('active');
+  }
+  renderTodoBackupsSection();
+  return true;
+}
+
+function closeRemoveTaskConfirm() {
+  TasklyTodoBackups._pendingRemoveTaskId = null;
+  if (typeof document !== 'undefined') {
+    const modal = document.getElementById('modal-remove-task-confirm');
+    if (modal) modal.classList.remove('active');
+  }
+}
+
+async function confirmRemoveTask() {
+  const targetId = TasklyTodoBackups._pendingRemoveTaskId;
+  closeRemoveTaskConfirm();
+  if (!targetId) return { ok: false, cancelled: true };
+  return removeIndividualTask(targetId);
+}
+
+async function removeIndividualTask(todoId) {
+  if (!todoId) return { ok: false, error: 'Task ID is required.' };
+  if (!state.userToken && !(isLocalPreview() && state.isPreviewSession)) {
+    return { ok: false, error: 'Authentication is required to remove a task.' };
+  }
+
+  const key = String(todoId);
+  if (__inFlightDeleteTasks.has(key) || __inFlightDeleteTasks.has(todoId) || __inFlightRestoreTasks.has(key)) {
+    return { ok: false, error: 'Task deletion is already in progress.' };
+  }
+
+  const uid = TasklyTodoBackups.getScopeUserId();
+  const wasOffline = isClientOffline();
+  const ok = await permanentlyDeleteTodoRecord(todoId, { notify: true });
+
+  if (!ok) {
+    const errMsg = 'Failed to permanently delete task. Please try again.';
+    TasklyTodoBackups._updateBackupOpState({
+      status: 'error',
+      mode: 'delete',
+      percent: 0,
+      message: errMsg,
+      errorMessage: errMsg
+    });
+    if (typeof TasklyNotifications !== 'undefined' && typeof TasklyNotifications.notifyImmediate === 'function') {
+      TasklyNotifications.notifyImmediate({
+        title: 'Taskly · Delete Failed',
+        headline: 'Could not delete task.',
+        description: errMsg,
+        type: 'task_delete_error',
+        sourceId: todoId,
+        sourceType: 'task'
+      });
+    }
+    return { ok: false, id: key, error: errMsg };
+  }
+
+  const mode = (wasOffline || (uid && TasklyTodoBackups.readPendingOps(uid).some(op => op.op === 'delete' && String(op.id) === key)))
+    ? 'offline_queued'
+    : 'synced';
+  const successMsg = mode === 'offline_queued'
+    ? 'Task permanently removed locally and queued for cloud deletion.'
+    : 'Task permanently deleted.';
+
+  TasklyTodoBackups._updateBackupOpState({
+    status: 'completed',
+    mode: 'delete',
+    percent: 100,
+    message: successMsg,
+    errorMessage: null
+  });
+  return { ok: true, id: key, mode };
+}
+
 async function restoreIndividualTask(todoId) {
   if (!todoId) return { ok: false, error: 'Task ID is required.' };
   if (!state.userToken && !(isLocalPreview() && state.isPreviewSession)) {
@@ -11088,11 +11294,14 @@ async function restoreIndividualTask(todoId) {
   }
 
   const key = String(todoId);
-  if (__inFlightRestoreTasks.has(key) || __inFlightToggleTasks.has(key)) {
+  if (__inFlightRestoreTasks.has(key) || __inFlightToggleTasks.has(key) || __inFlightDeleteTasks.has(key)) {
     return { ok: false, error: 'Task recovery is already in progress.' };
   }
 
   const uid = TasklyTodoBackups.getScopeUserId();
+  if (TasklyTodoBackups.isTombstoned(key, uid)) {
+    return { ok: false, code: 'TODO_DELETED', error: 'Task was permanently deleted and cannot be restored.' };
+  }
   let idx = (Array.isArray(state.todos) ? state.todos : []).findIndex(t => t && String(t.id) === key);
   let baseRecord = idx !== -1 ? state.todos[idx] : null;
 
@@ -11131,7 +11340,6 @@ async function restoreIndividualTask(todoId) {
   };
 
   // Preserve original task ID & details, set incomplete without duplicates
-  TasklyTodoBackups.removeDeletedTombstone(baseRecord.id, uid);
   const restoredTask = TasklyTodoBackups.normalizeTodo(
     Object.assign({}, baseRecord, normalizedUpdates, {
       id: baseRecord.id,
@@ -11431,6 +11639,7 @@ function renderTodoBackupsSection() {
             </button>
             <div class="backup-dropdown-menu" role="menu" style="display: ${isMenuOpen ? 'block' : 'none'};">
               <button type="button" class="backup-menu-item" role="menuitem" data-backup-action="restore" data-todo-id="${safeId}">Restore</button>
+              <button type="button" class="backup-menu-item backup-menu-item-danger" role="menuitem" data-backup-action="remove" data-todo-id="${safeId}">Remove</button>
             </div>
           </div>
         </div>
@@ -11995,11 +12204,11 @@ const TasklyUpdateManager = {
     bundledCatalogUrl: '/release-history.json',
     previewManifestUrl: '/preview-manifest.json',
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
-    fallbackVersionName: '2.11.0',
-    fallbackVersionCode: 270,
-    webVersionName: '2.11.0',
-    webVersionCode: 270,
-    webDisplayBuild: '27',
+    fallbackVersionName: '2.12.0',
+    fallbackVersionCode: 280,
+    webVersionName: '2.12.0',
+    webVersionCode: 280,
+    webDisplayBuild: '28',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     expectedPackageName: 'com.taskly.app',
@@ -12010,11 +12219,11 @@ const TasklyUpdateManager = {
   },
 
   state: {
-    installedVersionName: '2.11.0',
-    installedVersionCode: 270,
-    webVersionName: '2.11.0',
-    webVersionCode: 270,
-    webDisplayBuild: '27',
+    installedVersionName: '2.12.0',
+    installedVersionCode: 280,
+    webVersionName: '2.12.0',
+    webVersionCode: 280,
+    webDisplayBuild: '28',
     previewVersionName: '2.2.0',
     previewVersionCode: 140,
     isNative: false,
@@ -12680,6 +12889,42 @@ const TasklyUpdateManager = {
     ]
   },
 
+  // Locally bundled clean Build 28 release entry (v2.12.0)
+  build28Release: {
+    version: '2.12.0',
+    versionName: '2.12.0',
+    versionCode: 280,
+    displayBuild: '28',
+    buildLabel: 'Build 28',
+    releaseDate: '2026-12-07',
+    title: 'Taskly v2.12.0 — Permanent Task Removal & Smart Lists Summary Polish',
+    releaseNotes: 'Adds a destructive Remove action to Progress backup cards with permanent cross-device deletion safeguards, plus balanced six-card layout, wrapping, dark-theme contrast, and live sync fixes for Smart Lists Summary while preserving all Build 27 features.',
+    summary: 'Adds a destructive Remove action to Progress backup cards with permanent cross-device deletion safeguards, plus balanced six-card layout, wrapping, dark-theme contrast, and live sync fixes for Smart Lists Summary while preserving all Build 27 features.',
+    features: [
+      'Progress backup and history cards now offer both Restore and a red Remove action in the three-dot menu.',
+      'Permanent Remove confirmation modal lets users safely cancel or permanently delete only the selected task without affecting other backups.'
+    ],
+    improvements: [
+      'Smart Lists Daily Summary now displays all six metric cards in balanced rows across mobile and desktop viewports.',
+      'Improved text wrapping, button spacing, postponed and cancelled counts, and dark-theme paper report readability in Smart Lists Summary.'
+    ],
+    performance: [
+      'Maintained instant local-first Smart List summary and history rendering with automatic background cloud refresh.'
+    ],
+    fixes: [
+      'Fixed permanent deletion across active tasks, local caches, integrity-verified backup snapshots, offline delete queues, and Supabase tombstones so deleted tasks never resurrect after restart or reconnect.',
+      'Fixed Smart Lists Summary alignment, overflow clipping, button overlap, dark-theme white-on-white text contrast, and open summary sync refresh.'
+    ],
+    security: [
+      'Preserved deletion tombstones and duplicate-request locks to isolate deleted records from stale synchronization or backup restoration.'
+    ],
+    highlights: [
+      'Permanent task Remove action in Progress → Todo Backup & History with offline and cloud tombstone safeguards.',
+      'Clean balanced Smart Lists Page Summary across light and dark themes on mobile and desktop.',
+      'All Build 27 Progress recovery, backup integrity, Calendar week strip, and Android updater features preserved.'
+    ]
+  },
+
   // Locally bundled clean Build 27 release entry (v2.11.0)
   build27Release: {
     version: '2.11.0',
@@ -12757,6 +13002,7 @@ const TasklyUpdateManager = {
       return String(rel.webDisplayBuild || rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, ''));
     }
     const num = parseInt(code, 10);
+    if (num === 280) return '28';
     if (num === 270) return '27';
     if (num === 250) return '25';
     if (num === 240) return '24';
@@ -13545,6 +13791,12 @@ const TasklyUpdateManager = {
         list = [this.build27Release, ...list];
       }
     }
+    if (!this.state.manifest && installedCode >= 280 && this.build28Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 280);
+      if (!exists) {
+        list = [this.build28Release, ...list];
+      }
+    }
 
     return [...list].sort((a, b) => (parseInt(b.versionCode, 10) || 0) - (parseInt(a.versionCode, 10) || 0));
   },
@@ -13572,6 +13824,9 @@ const TasklyUpdateManager = {
 
     // Show currently installed version's local history entry when newer than latest approved
     if (installedCode > latestApprovedCode) {
+      if (this.build28Release && this.isApkUpdaterEnabled() && installedCode >= 280 && !approved.some(r => parseInt(r.versionCode, 10) === 280)) {
+        return [this.build28Release, ...approved];
+      }
       if (this.localTestingBuild27Release && this.isApkUpdaterEnabled() && installedCode >= 270 && !approved.some(r => parseInt(r.versionCode, 10) === 270)) {
         return [this.localTestingBuild27Release, ...approved];
       }
@@ -13620,8 +13875,8 @@ const TasklyUpdateManager = {
         }
       }
 
-      // Also check localTestingBuild27Release and localInstalledRelease if not in history
-      for (const localRel of [this.localTestingBuild27Release, this.localInstalledRelease]) {
+      // Also check build28Release, localTestingBuild27Release and localInstalledRelease if not in history
+      for (const localRel of [this.build28Release, this.localTestingBuild27Release, this.localInstalledRelease]) {
         if (!rel && localRel) {
           const localCode = parseInt(localRel.versionCode, 10);
           if (!isNaN(numVal) && (localCode === numVal)) {
@@ -16870,6 +17125,8 @@ const SmartListsManager = {
 
     const completedRoutineTitles = [];
     const incompleteRoutineTitles = [];
+    const postponedRoutineTitles = [];
+    const cancelledRoutineTitles = [];
 
     routines.forEach(r => {
       const comp = this.getCompletion(r.id, d);
@@ -16878,10 +17135,17 @@ const SmartListsManager = {
       } else {
         incompleteRoutineTitles.push(r.title);
       }
+      if (comp.status === 'postponed') {
+        postponedRoutineTitles.push(r.title);
+      } else if (comp.status === 'cancelled') {
+        cancelledRoutineTitles.push(r.title);
+      }
     });
 
     const completedCount = completedRoutineTitles.length;
     const incompleteCount = incompleteRoutineTitles.length;
+    const postponedCount = postponedRoutineTitles.length;
+    const cancelledCount = cancelledRoutineTitles.length;
     const rate = total > 0 ? Math.round((completedCount / total) * 100) : 0;
 
     let status = 'Not Started';
@@ -16930,6 +17194,8 @@ const SmartListsManager = {
         existingReport.totalRoutines === total &&
         existingReport.completedCount === completedCount &&
         existingReport.incompleteCount === incompleteCount &&
+        (existingReport.postponedCount || 0) === postponedCount &&
+        (existingReport.cancelledCount || 0) === cancelledCount &&
         existingReport.completionRate === rate &&
         existingReport.status === status &&
         sameArrays(existingReport.completedRoutines || [], completedRoutineTitles) &&
@@ -16947,6 +17213,10 @@ const SmartListsManager = {
       completedCount,
       incompleteRoutines: incompleteRoutineTitles,
       incompleteCount,
+      postponedRoutines: postponedRoutineTitles,
+      postponedCount,
+      cancelledRoutines: cancelledRoutineTitles,
+      cancelledCount,
       completionRate: rate,
       status,
       statusBadge,
@@ -18822,11 +19092,20 @@ const SmartListsManager = {
         this.fetchRoutines(),
         this.fetchCompletions(this.state.activeDate),
         this.fetchTomorrowRoutines()
-      ]).then(() => {
+      ]).then(async () => {
         this.computeLocalStreaksAndStats(this.state.activeDate);
         this.renderStreakWidget();
         this.renderRoutines();
         this.renderTomorrowRoutines();
+        if (typeof document !== 'undefined') {
+          const summaryModal = document.getElementById('modal-smart-summary');
+          if (summaryModal && summaryModal.classList.contains('active')) {
+            const targetDate = this.state.activeReportDate || this.state.activeDate;
+            const rep = await this.generateDailyReport(targetDate, { persistAsync: true });
+            const norm = this.normalizeReport(rep);
+            this.renderSummaryModal(norm);
+          }
+        }
       }).catch(() => {});
     }
   },
@@ -20581,6 +20860,19 @@ function setupEventListeners() {
     });
   }
 
+  const modalRemoveTaskConfirm = document.getElementById('modal-remove-task-confirm');
+  const btnCloseRemoveTaskModal = document.getElementById('btn-close-remove-task-modal');
+  const btnCancelRemoveTask = document.getElementById('btn-cancel-remove-task');
+  const btnConfirmRemoveTask = document.getElementById('btn-confirm-remove-task');
+  if (btnCloseRemoveTaskModal) btnCloseRemoveTaskModal.addEventListener('click', () => closeRemoveTaskConfirm());
+  if (btnCancelRemoveTask) btnCancelRemoveTask.addEventListener('click', () => closeRemoveTaskConfirm());
+  if (btnConfirmRemoveTask) btnConfirmRemoveTask.addEventListener('click', () => confirmRemoveTask());
+  if (modalRemoveTaskConfirm) {
+    modalRemoveTaskConfirm.addEventListener('click', (e) => {
+      if (e.target === modalRemoveTaskConfirm) closeRemoveTaskConfirm();
+    });
+  }
+
   if (typeof window !== 'undefined') {
     window.handleDeleteTodoBackup = handleDeleteTodoBackup;
     window.setBackupFilter = setBackupFilter;
@@ -20588,6 +20880,10 @@ function setupEventListeners() {
     window.closeRestoreTaskConfirm = closeRestoreTaskConfirm;
     window.confirmRestoreTask = confirmRestoreTask;
     window.restoreIndividualTask = restoreIndividualTask;
+    window.openRemoveTaskConfirm = openRemoveTaskConfirm;
+    window.closeRemoveTaskConfirm = closeRemoveTaskConfirm;
+    window.confirmRemoveTask = confirmRemoveTask;
+    window.removeIndividualTask = removeIndividualTask;
     if (typeof window.addEventListener === 'function' && !window.__tasklyTodoSyncOnlineBound) {
       window.__tasklyTodoSyncOnlineBound = true;
       window.addEventListener('online', () => {
@@ -20931,6 +21227,7 @@ function setupEventListeners() {
       { id: 'modal-smart-reset-streak-confirm', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeResetStreakModal ? SmartListsManager.closeResetStreakModal() : null },
       { id: 'modal-smart-remove-tomorrow-confirm', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeRemoveTomorrowModal ? SmartListsManager.closeRemoveTomorrowModal() : null },
       { id: 'modal-restore-task-confirm', close: () => typeof closeRestoreTaskConfirm === 'function' ? closeRestoreTaskConfirm() : null },
+      { id: 'modal-remove-task-confirm', close: () => typeof closeRemoveTaskConfirm === 'function' ? closeRemoveTaskConfirm() : null },
       { id: 'modal-smart-delete-confirm', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeDeleteConfirm ? SmartListsManager.closeDeleteConfirm() : null },
       { id: 'modal-smart-status-picker', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeStatusPicker ? SmartListsManager.closeStatusPicker() : null },
       { id: 'modal-smart-routine', close: () => typeof SmartListsManager !== 'undefined' && SmartListsManager.closeRoutineModal ? SmartListsManager.closeRoutineModal() : null },
@@ -21848,6 +22145,10 @@ if (typeof module !== 'undefined' && module.exports) {
     closeRestoreTaskConfirm,
     confirmRestoreTask,
     restoreIndividualTask,
+    openRemoveTaskConfirm,
+    closeRemoveTaskConfirm,
+    confirmRemoveTask,
+    removeIndividualTask,
     renderHome,
     renderHomeStatsAndRing,
     TasklyTodoBackups,

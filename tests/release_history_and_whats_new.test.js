@@ -803,8 +803,8 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
 
     test('switching across 3+ releases via #select-whats-new-version keeps modal active and preserves installed version', () => {
       global.window.Capacitor = { isNativePlatform: () => true, getPlatform: () => 'android' };
-      TasklyUpdateManager.state.installedVersionCode = 270;
-      TasklyUpdateManager.state.installedVersionName = '2.11.0';
+      TasklyUpdateManager.state.installedVersionCode = 280;
+      TasklyUpdateManager.state.installedVersionName = '2.12.0';
 
       const modal = document.getElementById('modal-whats-new');
       const select = document.getElementById('select-whats-new-version');
@@ -813,17 +813,18 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
       scrollBody.scrollTop = 180;
       modal.querySelector = (sel) => (sel === '.whats-new-scroll-body' ? scrollBody : null);
 
-      TasklyUpdateManager.openWhatsNew(270);
+      TasklyUpdateManager.openWhatsNew(280);
       assert.ok(modal.classList.contains('active'));
-      assert.strictEqual(String(select.value), '270');
+      assert.strictEqual(String(select.value), '280');
 
       const switches = [
+        { code: '270', pill: 'Version 2.11.0 (Build 27)', historical: true },
         { code: '250', pill: 'Version 2.10.0 (Build 25)', historical: true },
         { code: '240', pill: 'Version 2.9.0 (Build 24)', historical: true },
         { code: '230', pill: 'Version 2.8.2 (Build 23)', historical: true },
         { code: '160', pill: 'Version 2.4.0 (Build 16)', historical: true },
         { code: '153', pill: 'Version 2.3.3 (Build 15.5)', historical: true },
-        { code: '270', pill: 'Version 2.11.0 (Build 27)', historical: false }
+        { code: '280', pill: 'Version 2.12.0 (Build 28)', historical: false }
       ];
 
       for (const step of switches) {
@@ -837,7 +838,7 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
         assert.strictEqual(document.getElementById('whats-new-hero-version-pill').textContent, step.pill);
 
         const diffHtml = document.getElementById('whats-new-diff-text').innerHTML;
-        assert.ok(diffHtml.includes('v2.11.0 (Build 27)'), 'Installed version badge must remain Build 27');
+        assert.ok(diffHtml.includes('v2.12.0 (Build 28)'), 'Installed version badge must remain Build 28');
         if (step.historical) {
           assert.ok(diffHtml.includes('Historical Release:'));
         } else {
@@ -849,7 +850,7 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
       assert.ok(!modal.classList.contains('active'));
       TasklyUpdateManager.openWhatsNew();
       assert.ok(modal.classList.contains('active'));
-      assert.strictEqual(String(select.value), '270');
+      assert.strictEqual(String(select.value), '280');
     });
 
     test('displays Build 7.2 (v1.7.0), Build 12.2 (v2.1.1), Build 15.4 (v2.3.2), and Build 15.5 (v2.3.3) consistently across manifests and release history UI', () => {
@@ -889,8 +890,8 @@ describe("Taskly Permanent Release History & What's New System Suite", () => {
       }
 
       TasklyUpdateManager.state.manifest = bundledCatalog;
-      TasklyUpdateManager.state.installedVersionCode = 270;
-      TasklyUpdateManager.state.installedVersionName = '2.11.0';
+      TasklyUpdateManager.state.installedVersionCode = 280;
+      TasklyUpdateManager.state.installedVersionName = '2.12.0';
       TasklyUpdateManager.renderUI();
 
       const historyList = document.getElementById('version-history-list');

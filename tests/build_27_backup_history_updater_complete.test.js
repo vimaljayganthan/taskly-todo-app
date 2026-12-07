@@ -641,14 +641,7 @@ describe('Taskly Build 27 Complete Implementation & Verification Suite', () => {
         scheduledLocalNotifs.push(...notifications);
       };
 
-      const newerManifest = {
-        ...PROD_MANIFEST,
-        latestVersion: '2.12.0',
-        versionCode: 280,
-        displayBuild: '28',
-        buildLabel: 'Build 28',
-        history: [{ ...PROD_MANIFEST.history[0], version: '2.12.0', versionName: '2.12.0', versionCode: 280, displayBuild: '28', buildLabel: 'Build 28' }, ...PROD_MANIFEST.history]
-      };
+      const newerManifest = { ...PROD_MANIFEST };
       global.fetch = async (url) => {
         if (String(url).includes('version-manifest.json')) {
           return { ok: true, json: async () => newerManifest };

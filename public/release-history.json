@@ -1,44 +1,91 @@
 {
   "schemaVersion": 2,
   "catalogType": "bundled-release-catalog",
-  "latestVersion": "2.11.0",
-  "versionCode": 270,
-  "displayBuild": "27",
-  "buildLabel": "Build 27",
-  "webVersion": "2.11.0",
-  "webVersionCode": 270,
-  "webDisplayBuild": "27",
-  "title": "Taskly v2.11.0 — Progress Recovery, Instant Smart List History & Updater Hardening",
-  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.11.0-b27/taskly-v2.11.0.apk",
-  "releaseNotes": "Introduces safe Progress task recovery to Home, instant local-first Smart List View History loading, automatic Todo Backup integrity protection, a 7-day calendar week strip default view, and hardened Android in-app updates.",
+  "latestVersion": "2.12.0",
+  "versionCode": 280,
+  "displayBuild": "28",
+  "buildLabel": "Build 28",
+  "webVersion": "2.12.0",
+  "webVersionCode": 280,
+  "webDisplayBuild": "28",
+  "title": "Taskly v2.12.0 — Permanent Task Removal & Smart Lists Summary Polish",
+  "apkDownloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.0-b28/taskly-v2.12.0.apk",
+  "releaseNotes": "Adds a destructive Remove action to Progress backup cards with permanent cross-device deletion safeguards, plus balanced six-card layout, wrapping, dark-theme contrast, and live sync fixes for Smart Lists Summary while preserving all Build 27 features.",
   "features": [
-    "Progress task recovery lets you restore completed tasks back to Home via the three-dot Restore menu without creating duplicates.",
-    "Default 7-day horizontal calendar week strip centered around the selected date with one-tap Month View toggle.",
-    "In-app Android update banner and manual check workflow with live download progress and retry controls."
+    "Progress backup and history cards now offer both Restore and a red Remove action in the three-dot menu.",
+    "Permanent Remove confirmation modal lets users safely cancel or permanently delete only the selected task without affecting other backups."
   ],
   "improvements": [
-    "Simplified the Progress screen by removing redundant manual backup buttons while keeping automatic backups and data intact.",
-    "Added cryptographic checksum verification and safe 10-entry Smart List retention to automatic Todo Backups.",
-    "Added bounded request timeouts and trusted HTTPS manifest fallback to Android in-app update checking."
+    "Smart Lists Daily Summary now displays all six metric cards in balanced rows across mobile and desktop viewports.",
+    "Improved text wrapping, button spacing, postponed and cancelled counts, and dark-theme paper report readability in Smart Lists Summary."
   ],
   "performance": [],
   "fixes": [
-    "Fixed Progress totals and completed task state consistency across Home, Calendar, Progress, and Supabase sync.",
-    "Fixed Android update modal status tracking and preserved selected calendar dates across week and month view switches."
+    "Fixed permanent deletion across active tasks, local caches, integrity-verified backup snapshots, offline delete queues, and Supabase tombstones so deleted tasks never resurrect after restart or reconnect.",
+    "Fixed Smart Lists Summary alignment, overflow clipping, button overlap, dark-theme white-on-white text contrast, and open summary sync refresh."
   ],
   "security": [],
   "highlights": [
-    "Restore completed tasks safely from Progress back to Home without duplicates.",
-    "Instant Smart List View History loading with background cloud reconciliation.",
-    "Integrity-verified Todo Backups, 7-day Calendar week strip, and hardened Android updater."
+    "Permanent task Remove action in Progress → Todo Backup & History with offline and cloud tombstone safeguards.",
+    "Clean balanced Smart Lists Page Summary across light and dark themes on mobile and desktop.",
+    "All Build 27 Progress recovery, backup integrity, Calendar week strip, and Android updater features preserved."
   ],
   "releaseDate": "2026-12-07",
   "minimumSupportedVersion": "1.0.0",
   "mandatoryUpdate": false,
   "packageId": "com.taskly.app",
   "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
-  "contentBundleSha256": "ab3ffbc426aadfd7dc781c80a2eb3772ea17dd3629b689f06d7e977d9228feb0",
+  "contentBundleSha256": "be8665ce2489bbe78f729264b5a6d56a64196a4f6b2dadfc7e632961b2dc3ffb",
   "history": [
+    {
+      "version": "2.12.0",
+      "versionName": "2.12.0",
+      "versionCode": 280,
+      "releaseDate": "2026-12-07",
+      "displayBuild": "28",
+      "buildLabel": "Build 28",
+      "title": "Taskly v2.12.0 — Permanent Task Removal & Smart Lists Summary Polish",
+      "releaseNotes": "Adds a destructive Remove action to Progress backup cards with permanent cross-device deletion safeguards, plus balanced six-card layout, wrapping, dark-theme contrast, and live sync fixes for Smart Lists Summary while preserving all Build 27 features.",
+      "summary": "Adds a destructive Remove action to Progress backup cards with permanent cross-device deletion safeguards, plus balanced six-card layout, wrapping, dark-theme contrast, and live sync fixes for Smart Lists Summary while preserving all Build 27 features.",
+      "features": [
+        "Progress backup and history cards now offer both Restore and a red Remove action in the three-dot menu.",
+        "Permanent Remove confirmation modal lets users safely cancel or permanently delete only the selected task without affecting other backups."
+      ],
+      "improvements": [
+        "Smart Lists Daily Summary now displays all six metric cards in balanced rows across mobile and desktop viewports.",
+        "Improved text wrapping, button spacing, postponed and cancelled counts, and dark-theme paper report readability in Smart Lists Summary."
+      ],
+      "performance": [
+        "Maintained instant local-first Smart List summary and history rendering with automatic background cloud refresh."
+      ],
+      "fixes": [
+        "Fixed permanent deletion across active tasks, local caches, integrity-verified backup snapshots, offline delete queues, and Supabase tombstones so deleted tasks never resurrect after restart or reconnect.",
+        "Fixed Smart Lists Summary alignment, overflow clipping, button overlap, dark-theme white-on-white text contrast, and open summary sync refresh."
+      ],
+      "security": [
+        "Preserved deletion tombstones and duplicate-request locks to isolate deleted records from stale synchronization or backup restoration."
+      ],
+      "highlights": [
+        "Permanent task Remove action in Progress → Todo Backup & History with offline and cloud tombstone safeguards.",
+        "Clean balanced Smart Lists Page Summary across light and dark themes on mobile and desktop.",
+        "All Build 27 Progress recovery, backup integrity, Calendar week strip, and Android updater features preserved."
+      ],
+      "apkFileName": "taskly-v2.12.0.apk",
+      "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.0-b28/taskly-v2.12.0.apk",
+      "minSdkVersion": "24",
+      "targetSdkVersion": "34",
+      "internalReleaseMetadata": {
+        "packageId": "com.taskly.app",
+        "apkFileName": "taskly-v2.12.0.apk",
+        "signatureScheme": "APK Signature Scheme v2/v3",
+        "minSdkVersion": "24",
+        "targetSdkVersion": "36",
+        "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+        "contentBundleSha256": "be8665ce2489bbe78f729264b5a6d56a64196a4f6b2dadfc7e632961b2dc3ffb"
+      },
+      "signingCertSha256": "d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce",
+      "contentBundleSha256": "be8665ce2489bbe78f729264b5a6d56a64196a4f6b2dadfc7e632961b2dc3ffb"
+    },
     {
       "version": "2.11.0",
       "versionName": "2.11.0",
@@ -75,12 +122,18 @@
         "Integrity-verified Todo Backups, 7-day Calendar week strip, and hardened Android updater."
       ],
       "apkFileName": "taskly-v2.11.0.apk",
+      "fileSize": "18.4 MB",
+      "fileSizeBytes": 19282590,
+      "sha256": "553ff9a28c8ad80a966b541015ab2fb5087cefd7a84d40571889b157c8a47ece",
       "downloadUrl": "https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.11.0-b27/taskly-v2.11.0.apk",
       "minSdkVersion": "24",
       "targetSdkVersion": "34",
       "internalReleaseMetadata": {
         "packageId": "com.taskly.app",
         "apkFileName": "taskly-v2.11.0.apk",
+        "fileSize": "18.4 MB",
+        "fileSizeBytes": 19282590,
+        "sha256": "553ff9a28c8ad80a966b541015ab2fb5087cefd7a84d40571889b157c8a47ece",
         "signatureScheme": "APK Signature Scheme v2/v3",
         "minSdkVersion": "24",
         "targetSdkVersion": "34",

@@ -424,9 +424,11 @@ public class ApkUpdaterValidatorTest {
 
         String currentApkName = apkNameMatcher.group(1);
         File realCurrentApk = resolveProjectFile("releases/" + currentApkName);
+        File realBuild27Apk = resolveProjectFile("releases/taskly-v2.11.0.apk");
         File realBuild25Apk = resolveProjectFile("releases/taskly-v2.10.0.apk");
         File realBuild24Apk = resolveProjectFile("releases/taskly-v2.9.0.apk");
         assertTrue("Expected releases/" + currentApkName + " to exist", realCurrentApk.exists());
+        assertTrue("Expected releases/taskly-v2.11.0.apk to remain preserved", realBuild27Apk.exists());
         assertTrue("Expected releases/taskly-v2.10.0.apk to remain preserved", realBuild25Apk.exists());
         assertTrue("Expected releases/taskly-v2.9.0.apk to remain preserved", realBuild24Apk.exists());
 

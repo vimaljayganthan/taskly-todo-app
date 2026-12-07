@@ -150,62 +150,62 @@ describe('Taskly v1.8.0 Build 9 - Critical Bug Fixes and Data Consistency Suite'
   // =========================================================================
   describe('Part 1: Release History and What\'s New Authoritative Manifest & Sorting', () => {
 
-    test('1. Production manifests releases/version-manifest.json and public/version-manifest.json are identical and v2.11.0 Build 27', () => {
-      assert.strictEqual(PROD_MANIFEST.latestVersion, '2.11.0');
-      assert.strictEqual(PROD_MANIFEST.versionCode, 270);
-      assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.11.0');
-      assert.strictEqual(PUBLIC_MANIFEST.versionCode, 270);
+    test('1. Production manifests releases/version-manifest.json and public/version-manifest.json are identical and v2.12.0 Build 28', () => {
+      assert.strictEqual(PROD_MANIFEST.latestVersion, '2.12.0');
+      assert.strictEqual(PROD_MANIFEST.versionCode, 280);
+      assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.12.0');
+      assert.strictEqual(PUBLIC_MANIFEST.versionCode, 280);
       assert.deepStrictEqual(PROD_MANIFEST, PUBLIC_MANIFEST);
     });
 
-    test('2. Manifest contains all 26 releases in descending order', () => {
+    test('2. Manifest contains all 27 releases in descending order', () => {
       assert.ok(Array.isArray(PROD_MANIFEST.history));
-      assert.strictEqual(PROD_MANIFEST.history.length, 26);
+      assert.strictEqual(PROD_MANIFEST.history.length, 27);
       const codes = PROD_MANIFEST.history.map(r => r.versionCode);
-      assert.deepStrictEqual(codes, [270, 250, 240, 230, 220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1]);
+      assert.deepStrictEqual(codes, [280, 270, 250, 240, 230, 220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1]);
     });
 
-    test('3. TasklyUpdateManager loads authoritative manifest and reports v2.11.0 Build 27 as latest approved', () => {
+    test('3. TasklyUpdateManager loads authoritative manifest and reports v2.12.0 Build 28 as latest approved', () => {
       TasklyUpdateManager.setCachedManifest(PROD_MANIFEST);
-      assert.strictEqual(TasklyUpdateManager.state.latestVersionName, '2.11.0');
-      assert.strictEqual(TasklyUpdateManager.state.latestVersionCode, 270);
+      assert.strictEqual(TasklyUpdateManager.state.latestVersionName, '2.12.0');
+      assert.strictEqual(TasklyUpdateManager.state.latestVersionCode, 280);
 
       const history = TasklyUpdateManager.getReleaseHistory();
-      assert.strictEqual(history.length, 26);
-      assert.strictEqual(history[0].versionCode, 270);
-      assert.strictEqual(history[0].versionName, '2.11.0');
-      assert.strictEqual(history[1].versionCode, 250);
-      assert.strictEqual(history[1].versionName, '2.10.0');
-      assert.strictEqual(history[2].versionCode, 240);
+      assert.strictEqual(history.length, 27);
+      assert.strictEqual(history[0].versionCode, 280);
+      assert.strictEqual(history[0].versionName, '2.12.0');
+      assert.strictEqual(history[1].versionCode, 270);
+      assert.strictEqual(history[1].versionName, '2.11.0');
+      assert.strictEqual(history[2].versionCode, 250);
     });
 
-    test('4. openWhatsNew defaults to latest approved release (v2.11.0 Build 27) when no parameter is passed', () => {
+    test('4. openWhatsNew defaults to latest approved release (v2.12.0 Build 28) when no parameter is passed', () => {
       TasklyUpdateManager.setCachedManifest(PROD_MANIFEST);
-      TasklyUpdateManager.state.installedVersionCode = 270;
-      TasklyUpdateManager.state.installedVersionName = '2.11.0';
+      TasklyUpdateManager.state.installedVersionCode = 280;
+      TasklyUpdateManager.state.installedVersionName = '2.12.0';
       TasklyUpdateManager.state.activeWhatsNewVersionCode = null;
 
       TasklyUpdateManager.openWhatsNew();
-      assert.strictEqual(TasklyUpdateManager.state.activeWhatsNewVersionCode, 270);
+      assert.strictEqual(TasklyUpdateManager.state.activeWhatsNewVersionCode, 280);
     });
 
-    test('5. What\'s New version selector populates all 26 releases descending with v2.11.0 at top', () => {
+    test('5. What\'s New version selector populates all 27 releases descending with v2.12.0 at top', () => {
       TasklyUpdateManager.setCachedManifest(PROD_MANIFEST);
-      TasklyUpdateManager.state.installedVersionCode = 270;
-      TasklyUpdateManager.state.installedVersionName = '2.11.0';
-      TasklyUpdateManager.state.activeWhatsNewVersionCode = 270;
+      TasklyUpdateManager.state.installedVersionCode = 280;
+      TasklyUpdateManager.state.installedVersionName = '2.12.0';
+      TasklyUpdateManager.state.activeWhatsNewVersionCode = 280;
 
       const select = global.document.getElementById('select-whats-new-version');
       TasklyUpdateManager.populateWhatsNewVersionSelect();
 
-      assert.strictEqual(select.options.length, 26);
-      assert.strictEqual(select.options[0].value, '270');
-      assert.ok(select.options[0].textContent.includes('Build 27') || select.options[0].textContent.includes('Latest'));
+      assert.strictEqual(select.options.length, 27);
+      assert.strictEqual(select.options[0].value, '280');
+      assert.ok(select.options[0].textContent.includes('Build 28') || select.options[0].textContent.includes('Latest'));
     });
 
     test('6. Anti-stale cache logic: newer manifest updates cache, older manifest is rejected', () => {
-      TasklyUpdateManager.setCachedManifest(PROD_MANIFEST); // code 270
-      assert.strictEqual(TasklyUpdateManager.state.latestVersionCode, 270);
+      TasklyUpdateManager.setCachedManifest(PROD_MANIFEST); // code 280
+      assert.strictEqual(TasklyUpdateManager.state.latestVersionCode, 280);
 
       // Attempt to overwrite with stale v1.8.0 manifest (code 9)
       const staleManifest = {
@@ -214,20 +214,20 @@ describe('Taskly v1.8.0 Build 9 - Critical Bug Fixes and Data Consistency Suite'
         history: [{ version: '1.8.0', versionCode: 9 }]
       };
       TasklyUpdateManager.setCachedManifest(staleManifest);
-      // Must remain at code 270!
-      assert.strictEqual(TasklyUpdateManager.state.latestVersionCode, 270);
+      // Must remain at code 280!
+      assert.strictEqual(TasklyUpdateManager.state.latestVersionCode, 280);
     });
 
-    test('7. Future-proofing: Simulating future Build 28 (code 280) manifest automatically makes it top entry without UI code modification', () => {
+    test('7. Future-proofing: Simulating future Build 29 (code 290) manifest automatically makes it top entry without UI code modification', () => {
       const futureManifest = {
-        latestVersion: '2.12.0',
-        versionCode: 280,
+        latestVersion: '2.13.0',
+        versionCode: 290,
         title: 'Major Future Release',
         history: [
           {
-            version: '2.12.0',
-            versionName: '2.12.0',
-            versionCode: 280,
+            version: '2.13.0',
+            versionName: '2.13.0',
+            versionCode: 290,
             title: 'Major Future Release',
             features: ['Feature X', 'Feature Y']
           },
@@ -237,11 +237,11 @@ describe('Taskly v1.8.0 Build 9 - Critical Bug Fixes and Data Consistency Suite'
 
       TasklyUpdateManager.setCachedManifest(futureManifest);
       const history = TasklyUpdateManager.getReleaseHistory();
-      assert.strictEqual(history[0].versionCode, 280);
-      assert.strictEqual(history[0].versionName, '2.12.0');
+      assert.strictEqual(history[0].versionCode, 290);
+      assert.strictEqual(history[0].versionName, '2.13.0');
 
-      TasklyUpdateManager.openWhatsNew(280);
-      assert.strictEqual(TasklyUpdateManager.state.activeWhatsNewVersionCode, 280);
+      TasklyUpdateManager.openWhatsNew(290);
+      assert.strictEqual(TasklyUpdateManager.state.activeWhatsNewVersionCode, 290);
     });
   });
 
@@ -450,8 +450,8 @@ describe('Taskly v1.8.0 Build 9 - Critical Bug Fixes and Data Consistency Suite'
   describe('Part 5: Production-Ready Android Build Preparation Configuration', () => {
 
     test('1. android/app/build.gradle specifies versionCode 9 or higher and valid production candidate versionName', () => {
-      assert.match(BUILD_GRADLE, /versionCode\s+(?:9|10|11|12|121|140|150|151|152|153|160|180|190|200|210|220|230|240|250|270)/);
-      assert.match(BUILD_GRADLE, /versionName\s+["'](?:1\.8\.0|1\.9\.0|2\.0\.0|2\.1\.0|2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0|2\.11\.0)["']/);
+      assert.match(BUILD_GRADLE, /versionCode\s+(?:9|10|11|12|121|140|150|151|152|153|160|180|190|200|210|220|230|240|250|270|280)/);
+      assert.match(BUILD_GRADLE, /versionName\s+["'](?:1\.8\.0|1\.9\.0|2\.0\.0|2\.1\.0|2\.1\.1|2\.2\.0|2\.3\.0|2\.3\.1|2\.3\.2|2\.3\.3|2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0|2\.11\.0|2\.12\.0)["']/);
     });
 
     test('2. public/styles.css includes .workload-custom for Yellow #FACC15 calendar day styling', () => {

@@ -31,8 +31,8 @@ function resolveJdkTool(toolName) {
   return toolName;
 }
 
-describe('Release Artifact Binary Verification (Build 27 + Preserved Build 25 & Build 24)', () => {
-  test('Current release APK (Build 27) matches manifest SHA-256, byte size, ZIP assets, and production signing certificate', () => {
+describe('Release Artifact Binary Verification (Build 28 + Preserved Build 27, Build 25 & Build 24)', () => {
+  test('Current release APK (Build 28) matches manifest SHA-256, byte size, ZIP assets, and production signing certificate', () => {
     const prodManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'releases/version-manifest.json'), 'utf8'));
     const pubManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/version-manifest.json'), 'utf8'));
     assert.deepStrictEqual(prodManifest, pubManifest, 'External manifests must match');
@@ -60,6 +60,26 @@ describe('Release Artifact Binary Verification (Build 27 + Preserved Build 25 & 
 
     const signing = releaseManager.verifyApkSigning(apkPath, EXPECTED_CERT_FP);
     assert.strictEqual(signing.verified, true, `${apkName} must pass apksigner verification`);
+    assert.strictEqual(signing.fingerprint, EXPECTED_CERT_HEX);
+  });
+
+  test('Preserved Build 27 APK (releases/taskly-v2.11.0.apk) remains intact, signed, and matches history entry', () => {
+    const prodManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'releases/version-manifest.json'), 'utf8'));
+    const build27Path = path.join(ROOT, 'releases/taskly-v2.11.0.apk');
+    assert.ok(fs.existsSync(build27Path), 'Preserved Build 27 releases/taskly-v2.11.0.apk must exist');
+
+    const build27Bytes = fs.readFileSync(build27Path);
+    const build27Sha = crypto.createHash('sha256').update(build27Bytes).digest('hex');
+    const b27Entry = prodManifest.history.find((h) => Number(h.versionCode) === 270);
+    assert.ok(b27Entry, 'Build 27 history entry must exist');
+    assert.strictEqual(b27Entry.sha256, build27Sha, 'Build 27 history entry sha256 must match preserved APK');
+    assert.strictEqual(b27Entry.fileSizeBytes, build27Bytes.length, 'Build 27 history entry fileSizeBytes must match preserved APK');
+
+    const b27Listing = execFileSync('unzip', ['-l', build27Path], { encoding: 'utf8' });
+    assert.ok(!b27Listing.includes('assets/public/version-manifest.json'), 'Build 27 APK must NOT bundle version-manifest.json');
+
+    const signing = releaseManager.verifyApkSigning(build27Path, EXPECTED_CERT_FP);
+    assert.strictEqual(signing.verified, true, 'Build 27 APK must pass apksigner verification');
     assert.strictEqual(signing.fingerprint, EXPECTED_CERT_HEX);
   });
 

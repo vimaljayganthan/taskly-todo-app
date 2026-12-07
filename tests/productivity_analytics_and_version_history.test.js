@@ -302,26 +302,26 @@ describe('Taskly v2.0.0 Build 11 — Productivity Analytics & Version History Su
       });
     });
 
-    test('getApprovedReleaseHistory strictly preserves all approved production releases including Build 27 (code 270) through Build 1', () => {
+    test('getApprovedReleaseHistory strictly preserves all approved production releases including Build 28 (code 280) through Build 1', () => {
       const updateMgr = clientApp.TasklyUpdateManager;
       const approved = updateMgr.getApprovedReleaseHistory();
-      assert.strictEqual(approved.length, 26, 'Must preserve Build 27 through Build 1');
+      assert.strictEqual(approved.length, 27, 'Must preserve Build 28 through Build 1');
 
-      const expectedVersionCodes = [270, 250, 240, 230, 220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
+      const expectedVersionCodes = [280, 270, 250, 240, 230, 220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
       const actualCodes = approved.map(r => parseInt(r.versionCode, 10));
       assert.deepStrictEqual(actualCodes, expectedVersionCodes);
     });
 
-    test('getReleaseHistory cleanly prepends v2.11.0 Build 27 when installed is 270 without duplicating', () => {
+    test('getReleaseHistory cleanly prepends v2.12.0 Build 28 when installed is 280 without duplicating', () => {
       const updateMgr = clientApp.TasklyUpdateManager;
-      updateMgr.state.installedVersionCode = 270;
-      updateMgr.state.installedVersionName = '2.11.0';
+      updateMgr.state.installedVersionCode = 280;
+      updateMgr.state.installedVersionName = '2.12.0';
 
       const history = updateMgr.getReleaseHistory();
-      assert.strictEqual(history.length, 26, 'History includes Build 27 + all 25 previous releases');
-      assert.strictEqual(history[0].versionCode, 270);
-      assert.strictEqual(history[1].versionCode, 250);
-      assert.strictEqual(history[2].versionCode, 240);
+      assert.strictEqual(history.length, 27, 'History includes Build 28 + all 26 previous releases');
+      assert.strictEqual(history[0].versionCode, 280);
+      assert.strictEqual(history[1].versionCode, 270);
+      assert.strictEqual(history[2].versionCode, 250);
     });
   });
 

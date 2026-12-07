@@ -28,7 +28,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
   <noscript><link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet"></noscript>
 
-  <link rel="stylesheet" href="/styles.css?v=2.11.0">
+  <link rel="stylesheet" href="/styles.css?v=2.12.0">
   <script>
     /* Synchronous First-Frame Initial-Render Gate:
        Prevents ANY dashboard flash on genuine cold launches before app.js executes.
@@ -1076,7 +1076,7 @@
                         <span class="menu-item-label">Version</span>
                       </div>
                       <div class="menu-item-right-wrap">
-                        <span class="menu-item-val" id="profile-version-badge">v2.11.0</span>
+                        <span class="menu-item-val" id="profile-version-badge">v2.12.0</span>
                         <span class="menu-chevron">›</span>
                       </div>
                     </button>
@@ -1968,7 +1968,7 @@
             <div class="version-update-card" id="version-update-details-card" style="display: none;">
               <div class="version-update-head">
                 <div class="update-head-top-row">
-                  <span class="update-version-badge" id="version-update-meta">v2.11.0 • Build 27</span>
+                  <span class="update-version-badge" id="version-update-meta">v2.12.0 • Build 28</span>
                   <span class="update-release-date" id="version-update-date"></span>
                 </div>
                 <div class="update-title-row">
@@ -3096,6 +3096,23 @@
         </div>
       </div>
 
+      <!-- Modal: Permanent Remove Task Confirmation (Progress -> Permanent Delete) -->
+      <div id="modal-remove-task-confirm" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-remove-task-title">
+        <div class="modal-card modal-card-confirm">
+          <div class="modal-head">
+            <h3 class="modal-title" id="modal-remove-task-title">Remove Task</h3>
+            <button type="button" class="btn-close-modal" id="btn-close-remove-task-modal" aria-label="Close">×</button>
+          </div>
+          <div class="modal-confirm-body">
+            <p id="remove-task-confirm-message">This task will be permanently deleted and cannot be restored.</p>
+          </div>
+          <div class="modal-actions modal-actions-confirm">
+            <button type="button" class="btn-modal-cancel" id="btn-cancel-remove-task">Cancel</button>
+            <button type="button" class="btn-danger-compact" id="btn-confirm-remove-task">Delete</button>
+          </div>
+        </div>
+      </div>
+
       <!-- Modal: Reset Habit Streak Confirmation (v2.0.0 Build 11) -->
       <div id="modal-smart-reset-streak-confirm" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-reset-streak-title">
         <div class="modal-card modal-card-confirm">
@@ -3269,6 +3286,6 @@
   </div>
 
   <script src="/vendor/supabase.js"></script>
-  <script src="/app.js?v=2.11.0"></script>
+  <script src="/app.js?v=2.12.0"></script>
 </body>
 </html>

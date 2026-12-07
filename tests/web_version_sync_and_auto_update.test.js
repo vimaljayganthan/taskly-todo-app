@@ -119,20 +119,23 @@ describe('Taskly — Web Version Synchronization & Automatic Website Updates Sui
   });
 
   describe('1. Manifest & Package Metadata Synchronization', () => {
-    test('Both manifests are byte-identical and contain matching web-version metadata for v2.11.0 (Build 27)', () => {
+    test('Both manifests are byte-identical and contain matching web-version metadata for v2.12.0 (Build 28)', () => {
       assert.deepStrictEqual(PROD_MANIFEST, PUBLIC_MANIFEST);
-      assert.strictEqual(PROD_MANIFEST.webVersion, '2.11.0');
-      assert.strictEqual(PROD_MANIFEST.webVersionCode, 270);
-      assert.strictEqual(PROD_MANIFEST.webDisplayBuild, '27');
-      assert.strictEqual(PROD_MANIFEST.latestVersion, '2.11.0');
-      assert.strictEqual(PROD_MANIFEST.versionCode, 270);
-      assert.strictEqual(PROD_MANIFEST.displayBuild, '27');
+      assert.strictEqual(PROD_MANIFEST.webVersion, '2.12.0');
+      assert.strictEqual(PROD_MANIFEST.webVersionCode, 280);
+      assert.strictEqual(PROD_MANIFEST.webDisplayBuild, '28');
+      assert.strictEqual(PROD_MANIFEST.latestVersion, '2.12.0');
+      assert.strictEqual(PROD_MANIFEST.versionCode, 280);
+      assert.strictEqual(PROD_MANIFEST.displayBuild, '28');
     });
 
-    test('Release history, APK URLs, and SHA-256 values remain completely intact (26 releases)', () => {
-      assert.strictEqual(PROD_MANIFEST.history.length, 26);
-      assert.strictEqual(PROD_MANIFEST.apkDownloadUrl, 'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.11.0-b27/taskly-v2.11.0.apk');
+    test('Release history, APK URLs, and SHA-256 values remain completely intact (27 releases)', () => {
+      assert.strictEqual(PROD_MANIFEST.history.length, 27);
+      assert.strictEqual(PROD_MANIFEST.apkDownloadUrl, 'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.0-b28/taskly-v2.12.0.apk');
       assert.match(PROD_MANIFEST.sha256, /^[0-9a-f]{64}$/);
+      const b27 = PROD_MANIFEST.history.find(h => h.versionCode === 270);
+      assert.ok(b27, 'Build 27 must remain in history');
+      assert.strictEqual(b27.sha256, '553ff9a28c8ad80a966b541015ab2fb5087cefd7a84d40571889b157c8a47ece');
       const b25 = PROD_MANIFEST.history.find(h => h.versionCode === 250);
       assert.ok(b25, 'Build 25 must remain in history');
       assert.match(b25.sha256, /^[0-9a-f]{64}$/);
@@ -161,13 +164,13 @@ describe('Taskly — Web Version Synchronization & Automatic Website Updates Sui
       assert.ok(b16, 'Build 16 must remain in history');
     });
 
-    test('package.json version is updated to 2.11.0', () => {
-      assert.strictEqual(PACKAGE_JSON.version, '2.11.0');
+    test('package.json version is updated to 2.12.0', () => {
+      assert.strictEqual(PACKAGE_JSON.version, '2.12.0');
     });
   });
 
   describe('2. Manifest-Driven Production Web Version Synchronization', () => {
-    test('Production web version follows the loaded manifest (v2.11.0 Build 27) and is not hardcoded to Build 16', async () => {
+    test('Production web version follows the loaded manifest (v2.12.0 Build 28) and is not hardcoded to Build 16', async () => {
       global.fetch = async (url) => {
         if (url.startsWith('/version-manifest.json')) {
           return { ok: true, json: async () => PROD_MANIFEST };
@@ -179,16 +182,16 @@ describe('Taskly — Web Version Synchronization & Automatic Website Updates Sui
       await TasklyUpdateManager.detectInstalledVersion();
       TasklyUpdateManager.renderUI();
 
-      assert.strictEqual(TasklyUpdateManager.state.webVersionName, '2.11.0');
-      assert.strictEqual(TasklyUpdateManager.state.webVersionCode, 270);
-      assert.strictEqual(TasklyUpdateManager.state.webDisplayBuild, '27');
+      assert.strictEqual(TasklyUpdateManager.state.webVersionName, '2.12.0');
+      assert.strictEqual(TasklyUpdateManager.state.webVersionCode, 280);
+      assert.strictEqual(TasklyUpdateManager.state.webDisplayBuild, '28');
       assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null, 'Web must not set Android installedVersionName');
       assert.strictEqual(TasklyUpdateManager.state.installedVersionCode, null, 'Web must not set Android installedVersionCode');
 
       assert.strictEqual(getMockElement('label-installed-version').textContent, 'Web Version');
-      assert.strictEqual(getMockElement('val-installed-version').textContent, 'v2.11.0 (Build 27)');
-      assert.strictEqual(getMockElement('val-latest-version').textContent, 'v2.11.0 (Build 27)');
-      assert.strictEqual(getMockElement('profile-version-badge').textContent, 'v2.11.0');
+      assert.strictEqual(getMockElement('val-installed-version').textContent, 'v2.12.0 (Build 28)');
+      assert.strictEqual(getMockElement('val-latest-version').textContent, 'v2.12.0 (Build 28)');
+      assert.strictEqual(getMockElement('profile-version-badge').textContent, 'v2.12.0');
 
       // Source check: production_web branch does not hardcode '2.4.0' or 160
       const prodBranchMatch = APP_JS_SOURCE.match(/else if \(env === 'production_web'\) \{([\s\S]*?)\} else if \(env === 'untrusted_web'\)/);
@@ -200,13 +203,13 @@ describe('Taskly — Web Version Synchronization & Automatic Website Updates Sui
     test('Changing manifest version dynamically updates the web-version display (web* fields and fallback fields)', async () => {
       // 1. Manifest with explicit webVersion / webVersionCode / webDisplayBuild
       const futureManifestExplicit = {
-        latestVersion: '2.11.0',
-        versionCode: 270,
-        displayBuild: '27',
-        webVersion: '2.11.1',
-        webVersionCode: 271,
-        webDisplayBuild: '27.1',
-        title: 'Taskly v2.11.0',
+        latestVersion: '2.12.0',
+        versionCode: 280,
+        displayBuild: '28',
+        webVersion: '2.12.1',
+        webVersionCode: 281,
+        webDisplayBuild: '28.1',
+        title: 'Taskly v2.12.0',
         history: [
           ...PROD_MANIFEST.history
         ]
@@ -216,21 +219,21 @@ describe('Taskly — Web Version Synchronization & Automatic Website Updates Sui
       await TasklyUpdateManager.detectInstalledVersion();
       TasklyUpdateManager.renderUI();
 
-      assert.strictEqual(TasklyUpdateManager.state.webVersionName, '2.11.1');
-      assert.strictEqual(TasklyUpdateManager.state.webVersionCode, 271);
-      assert.strictEqual(TasklyUpdateManager.state.webDisplayBuild, '27.1');
-      assert.strictEqual(getMockElement('val-installed-version').textContent, 'v2.11.1 (Build 27.1)');
-      assert.strictEqual(getMockElement('val-latest-version').textContent, 'v2.11.0 (Build 27)');
-      assert.strictEqual(getMockElement('profile-version-badge').textContent, 'v2.11.1');
+      assert.strictEqual(TasklyUpdateManager.state.webVersionName, '2.12.1');
+      assert.strictEqual(TasklyUpdateManager.state.webVersionCode, 281);
+      assert.strictEqual(TasklyUpdateManager.state.webDisplayBuild, '28.1');
+      assert.strictEqual(getMockElement('val-installed-version').textContent, 'v2.12.1 (Build 28.1)');
+      assert.strictEqual(getMockElement('val-latest-version').textContent, 'v2.12.0 (Build 28)');
+      assert.strictEqual(getMockElement('profile-version-badge').textContent, 'v2.12.1');
 
       // 2. Manifest omitting web* fields falls back cleanly to latestVersion / versionCode / displayBuild
       const futureManifestFallback = {
-        latestVersion: '2.12.0',
-        versionCode: 280,
-        displayBuild: '28',
-        title: 'Taskly v2.12.0',
+        latestVersion: '2.13.0',
+        versionCode: 290,
+        displayBuild: '29',
+        title: 'Taskly v2.13.0',
         history: [
-          { version: '2.12.0', versionName: '2.12.0', versionCode: 280, displayBuild: '28', title: 'Taskly v2.12.0' },
+          { version: '2.13.0', versionName: '2.13.0', versionCode: 290, displayBuild: '29', title: 'Taskly v2.13.0' },
           ...PROD_MANIFEST.history
         ]
       };
@@ -239,11 +242,11 @@ describe('Taskly — Web Version Synchronization & Automatic Website Updates Sui
       await TasklyUpdateManager.detectInstalledVersion();
       TasklyUpdateManager.renderUI();
 
-      assert.strictEqual(TasklyUpdateManager.state.webVersionName, '2.12.0');
-      assert.strictEqual(TasklyUpdateManager.state.webVersionCode, 280);
-      assert.strictEqual(TasklyUpdateManager.state.webDisplayBuild, '28');
-      assert.strictEqual(getMockElement('val-installed-version').textContent, 'v2.12.0 (Build 28)');
-      assert.strictEqual(getMockElement('val-latest-version').textContent, 'v2.12.0 (Build 28)');
+      assert.strictEqual(TasklyUpdateManager.state.webVersionName, '2.13.0');
+      assert.strictEqual(TasklyUpdateManager.state.webVersionCode, 290);
+      assert.strictEqual(TasklyUpdateManager.state.webDisplayBuild, '29');
+      assert.strictEqual(getMockElement('val-installed-version').textContent, 'v2.13.0 (Build 29)');
+      assert.strictEqual(getMockElement('val-latest-version').textContent, 'v2.13.0 (Build 29)');
     });
   });
 
@@ -259,17 +262,17 @@ describe('Taskly — Web Version Synchronization & Automatic Website Updates Sui
         }
       };
 
-      TasklyUpdateManager.setCachedManifest(PROD_MANIFEST); // Manifest is v2.11.0 (270)
+      TasklyUpdateManager.setCachedManifest(PROD_MANIFEST); // Manifest is v2.12.0 (280)
       await TasklyUpdateManager.detectInstalledVersion();
       TasklyUpdateManager.renderUI();
 
-      // Installed APK must stay v2.5.0 (180), NOT overwritten by manifest webVersion 2.11.0 (270)
+      // Installed APK must stay v2.5.0 (180), NOT overwritten by manifest webVersion 2.12.0 (280)
       assert.strictEqual(TasklyUpdateManager.state.installedVersionName, '2.5.0');
       assert.strictEqual(TasklyUpdateManager.state.installedVersionCode, 180);
       assert.strictEqual(getMockElement('label-installed-version').textContent, 'Installed Version');
       assert.strictEqual(getMockElement('val-installed-version').textContent, 'v2.5.0 (Build 18)');
-      assert.strictEqual(getMockElement('val-latest-version').textContent, 'v2.11.0 (Build 27)');
-      assert.strictEqual(TasklyUpdateManager.isUpdateAvailable(180, 270), true);
+      assert.strictEqual(getMockElement('val-latest-version').textContent, 'v2.12.0 (Build 28)');
+      assert.strictEqual(TasklyUpdateManager.isUpdateAvailable(180, 280), true);
     });
 
     test('Vercel preview and untrusted domains retain existing isolated behavior', async () => {
@@ -296,16 +299,16 @@ describe('Taskly — Web Version Synchronization & Automatic Website Updates Sui
   });
 
   describe('4. Service Worker Automatic Updates & Cache-Busting Consistency', () => {
-    test('Service worker CACHE_NAME is incremented to taskly-pwa-v2.11.0 and matches HTML asset query versions', () => {
-      assert.match(SW_JS, /const\s+CACHE_NAME\s*=\s*['"]taskly-pwa-v2\.11\.0['"]/);
+    test('Service worker CACHE_NAME is incremented to taskly-pwa-v2.12.0 and matches HTML asset query versions', () => {
+      assert.match(SW_JS, /const\s+CACHE_NAME\s*=\s*['"]taskly-pwa-v2\.12\.0['"]/);
       assert.ok(!SW_JS.includes("'taskly-pwa-v2.4.1'"), 'Obsolete CACHE_NAME taskly-pwa-v2.4.1 must be replaced');
 
       const cssLinkMatch = INDEX_HTML.match(/href="\/styles\.css\?v=([^"]+)"/);
       const jsScriptMatch = INDEX_HTML.match(/src="\/app\.js\?v=([^"]+)"/);
       assert.ok(cssLinkMatch, 'index.html must include versioned styles.css link');
       assert.ok(jsScriptMatch, 'index.html must include versioned app.js script');
-      assert.strictEqual(cssLinkMatch[1], '2.11.0', 'styles.css cache-buster must match 2.11.0');
-      assert.strictEqual(jsScriptMatch[1], '2.11.0', 'app.js cache-buster must match 2.11.0');
+      assert.strictEqual(cssLinkMatch[1], '2.12.0', 'styles.css cache-buster must match 2.12.0');
+      assert.strictEqual(jsScriptMatch[1], '2.12.0', 'app.js cache-buster must match 2.12.0');
       assert.ok(SW_JS.includes(`'/styles.css?v=${cssLinkMatch[1]}'`), 'SW precache must match styles.css version');
       assert.ok(SW_JS.includes(`'/app.js?v=${jsScriptMatch[1]}'`), 'SW precache must match app.js version');
     });
