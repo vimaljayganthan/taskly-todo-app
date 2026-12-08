@@ -169,21 +169,51 @@ function setOnboardingCompleted(completed = true, syncToCloud = true) {
 
 function syncOnboardingToSupabase() {
   try {
-    if (supabaseClient && typeof supabaseClient.auth?.updateUser === 'function' && state.userToken) {
-      (async () => {
-        try {
-          const baseMeta = (state.userProfileMetadata && typeof state.userProfileMetadata === 'object')
-            ? state.userProfileMetadata
-            : {};
-          await supabaseClient.auth.updateUser({
-            data: Object.assign({}, baseMeta, { onboarding_completed: true, onboarded: true })
-          });
-        } catch (err) {
-          console.warn('[Supabase Onboarding Sync Notice]:', err?.message);
-        }
-      })();
+    const uid = state.user?.id || null;
+    if (!uid || !supabaseClient || typeof supabaseClient.auth?.updateUser !== 'function' || !state.userToken) {
+      return Promise.resolve(null);
     }
-  } catch (_) {}
+    const baseMeta = (state.userProfileMetadata && typeof state.userProfileMetadata === 'object')
+      ? state.userProfileMetadata
+      : {};
+    if (baseMeta.onboarding_completed === true && baseMeta.onboarded === true) {
+      _onboardingSyncAttemptedUsers.add(uid);
+      return Promise.resolve({ skipped: true, reason: 'already_synced' });
+    }
+    if (_onboardingSyncAttemptedUsers.has(uid) || _onboardingSyncInFlight.has(uid)) {
+      return _onboardingSyncInFlight.get(uid) || Promise.resolve({ skipped: true, reason: 'already_attempted' });
+    }
+
+    _onboardingSyncAttemptedUsers.add(uid);
+    const syncPromise = (async () => {
+      try {
+        const res = await supabaseClient.auth.updateUser({
+          data: Object.assign({}, baseMeta, { onboarding_completed: true, onboarded: true })
+        });
+        if (res && res.error) {
+          console.warn('[Supabase Onboarding Sync Notice]:', res.error.message || 'Metadata update returned error');
+          return { ok: false, error: res.error };
+        }
+        if (state.user?.id === uid) {
+          state.userProfileMetadata = Object.assign({}, state.userProfileMetadata || {}, {
+            onboarding_completed: true,
+            onboarded: true
+          });
+        }
+        return { ok: true };
+      } catch (err) {
+        console.warn('[Supabase Onboarding Sync Notice]:', err?.message || 'Metadata update failed');
+        return { ok: false, error: err };
+      } finally {
+        _onboardingSyncInFlight.delete(uid);
+      }
+    })();
+
+    _onboardingSyncInFlight.set(uid, syncPromise);
+    return syncPromise;
+  } catch (_) {
+    return Promise.resolve(null);
+  }
 }
 
 function handleSkipOnboarding() {
@@ -557,6 +587,8 @@ let _googleAuthAppStateHandle = null;
 let _googleAuthResetTimer = null;
 let _lastSyncedSessionKey = null;
 let _initialLaunchUrlPromise = null;
+const _onboardingSyncAttemptedUsers = new Set();
+const _onboardingSyncInFlight = new Map();
 
 function _clearGoogleAuthTransientListeners() {
   if (_googleAuthResetTimer) {
@@ -1473,13 +1505,41 @@ async function initSupabaseAuth() {
             (session.user?.app_metadata?.provider && session.user.app_metadata.provider !== 'email')
           );
           if (isVerified) {
-            const incomingKey = `${session.user?.id || ''}:${session.access_token || ''}`;
-            if (event === 'SIGNED_IN' && _lastSyncedSessionKey === incomingKey) {
+            const incomingUid = session.user?.id || null;
+            const incomingKey = `${incomingUid || ''}:${session.access_token || ''}`;
+
+            // Preserve metadata/token updates without restarting full initialization/onboarding sync loops
+            if (event === 'USER_UPDATED' && incomingUid && state.user?.id === incomingUid && state.__initialSessionSyncStarted) {
+              _lastSyncedSessionKey = incomingKey;
+              if (session.access_token) {
+                state.userToken = session.access_token;
+                try { localStorage.setItem('taskly_user_token', session.access_token); } catch (_) {}
+              }
+              if (session.user && typeof applyAuthoritativeUserProfile === 'function') {
+                applyAuthoritativeUserProfile(session.user, { replaceMetadata: true });
+              }
+              if (typeof renderProfile === 'function') renderProfile();
+              if (typeof updatePreviewUI === 'function') updatePreviewUI();
               return;
             }
+
+            // Preserve legitimate token refreshes without redundant data refetch storms
+            if (event === 'TOKEN_REFRESHED' && incomingUid && state.user?.id === incomingUid && state.__initialSessionSyncStarted) {
+              _lastSyncedSessionKey = incomingKey;
+              if (session.access_token) {
+                state.userToken = session.access_token;
+                try { localStorage.setItem('taskly_user_token', session.access_token); } catch (_) {}
+              }
+              return;
+            }
+
+            if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && _lastSyncedSessionKey === incomingKey && state.__initialSessionSyncStarted) {
+              return;
+            }
+
             syncAuthSession(session);
-            if (event === 'SIGNED_IN' || event === 'USER_UPDATED' || event === 'INITIAL_SESSION') {
-              hydrateAuthenticatedProfile(session, { skipRemoteFetch: event === 'USER_UPDATED' }).catch(() => {});
+            if (event === 'SIGNED_IN' || event === 'INITIAL_SESSION' || event === 'USER_UPDATED' || event === 'TOKEN_REFRESHED') {
+              hydrateAuthenticatedProfile(session, { skipRemoteFetch: event === 'USER_UPDATED' || event === 'TOKEN_REFRESHED' }).catch(() => {});
             }
           } else {
             console.warn('[Supabase Auth State]: Session user email is not confirmed.');
@@ -1954,10 +2014,24 @@ async function saveUserProfile({ name, age } = {}) {
 
 function syncAuthSession(session) {
   const previousUserId = state.user?.id || null;
+  const previousToken = state.userToken || null;
   const nextUserId = session.user?.id || null;
   const isAccountSwitch = Boolean(previousUserId && nextUserId && previousUserId !== nextUserId);
+  const isSameInitializedSession = Boolean(
+    !isAccountSwitch &&
+    previousUserId &&
+    nextUserId === previousUserId &&
+    previousToken &&
+    session.access_token === previousToken &&
+    state.__initialSessionSyncStarted
+  );
 
   if (isAccountSwitch) {
+    if (previousUserId) {
+      _onboardingSyncAttemptedUsers.delete(previousUserId);
+      _onboardingSyncInFlight.delete(previousUserId);
+    }
+    state.__initialSessionSyncStarted = false;
     // Isolate previous user's runtime profile & data completely before binding next user
     __profileHydrationSeq++;
     __profileSaveSeq++;
@@ -2099,7 +2173,7 @@ function syncAuthSession(session) {
   );
   if (launchAnimActive) {
     TasklyLaunchAnimation.state.deferredSyncNeeded = true;
-  } else {
+  } else if (!isSameInitializedSession) {
     state.__initialSessionSyncStarted = true;
     fetchTodos();
     if (typeof SmartListsManager !== 'undefined') {
@@ -2116,6 +2190,8 @@ function syncAuthSignOut() {
   __profileSaveSeq++;
   const previousUserId = state.user?.id;
   _lastSyncedSessionKey = null;
+  _onboardingSyncAttemptedUsers.clear();
+  _onboardingSyncInFlight.clear();
   state.__initialSessionSyncStarted = false;
   state.userToken = null;
   state.isPreviewSession = false;
@@ -16438,7 +16514,9 @@ const SmartListsManager = {
       await this.syncAll().catch(err => console.warn('[SmartLists] Sync error:', err));
     }
     await this.ensureDailyReports().catch(err => console.warn('[SmartLists] ensureDailyReports error:', err));
-    await this.fetchTomorrowRoutines().catch(() => {});
+    if (isAuthenticated() && !options.skipRemoteSync) {
+      await this.fetchTomorrowRoutines().catch(() => {});
+    }
     await this.scheduleDailySummaryReminder().catch(err => console.warn('[SmartLists] Reminder schedule error:', err));
     this.state.isInitialized = true;
     this.state.hasInitialLoadAttempted = true;
@@ -16585,6 +16663,7 @@ const SmartListsManager = {
     this._reportsInFlightPromise = null;
     this._reconcileInFlightPromise = null;
     this._historyRefreshPromise = null;
+    this._tomorrowFetchPromises = new Map();
     if (this.state._historyAbortController) {
       try { this.state._historyAbortController.abort(); } catch (_) {}
       this.state._historyAbortController = null;
@@ -16640,7 +16719,10 @@ const SmartListsManager = {
       if (syncSeq !== this.state._syncSeq || (syncUserId && typeof state !== 'undefined' && state.user && state.user.id && state.user.id !== syncUserId)) {
         return;
       }
-      await this.fetchStreaksAndStats(this.state.activeDate);
+      await Promise.all([
+        this.fetchStreaksAndStats(this.state.activeDate),
+        isAuthenticated() ? this.fetchTomorrowRoutines(this.state.activeDate) : Promise.resolve([])
+      ]);
       this.state.loadError = null;
     } catch (err) {
       console.warn('[SmartLists] syncAll warning:', err);
@@ -18747,126 +18829,166 @@ const SmartListsManager = {
     nextDay.setDate(nextDay.getDate() + 1);
     const nextDayStr = (typeof toYmdString === 'function') ? toYmdString(nextDay) : nextDay.toISOString().slice(0, 10);
 
-    let items = null;
-    const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
-    const isSupabaseAuth = Boolean(supabaseClient && typeof supabaseClient.from === 'function' && state.user?.id);
+    if (!this._tomorrowFetchPromises) {
+      this._tomorrowFetchPromises = new Map();
+    }
+    const existingPromise = this._tomorrowFetchPromises.get(nextDayStr);
+    if (existingPromise) {
+      return existingPromise;
+    }
 
-    // 1. Try fetching from backend API (Web / non-Supabase environments only)
-    if (!isSupabaseAuth) {
-      try {
-        const headers = { ...getAuthHeaders() };
-        const res = await fetch(`${baseUrl}/api/smart-lists/next-day?date=${nextDayStr}`, { headers });
-        if (res.ok) {
-          const data = await res.json();
-          if (data && Array.isArray(data.routines)) {
-            items = data.routines;
-            // Sync completion state into this.state.completions
-            data.routines.forEach(r => {
-              const key = `${r.routineId}_${nextDayStr}`;
-              const isRemoved = this.isCompletionRemoved(r);
-              if (!this.state.completions[key] || r.carriedForward || isRemoved) {
-                this.state.completions[key] = {
-                  ...(this.state.completions[key] || {}),
-                  status: isRemoved ? 'removed' : (r.status || 'pending'),
-                  removed: isRemoved,
-                  completed: !isRemoved && Boolean(r.completed),
-                  carriedForward: Boolean(r.carriedForward),
-                  originalDate: r.originalDate || null
-                };
-              }
+    const runFetch = (async () => {
+      let items = null;
+      const baseUrl = (typeof getApiBaseUrl === 'function' ? getApiBaseUrl() : '') || '';
+      const authed = (typeof isAuthenticated === 'function' && isAuthenticated());
+      const isPreviewMode = (typeof isLocalPreview === 'function' && isLocalPreview() && typeof state !== 'undefined' && state?.isPreviewSession);
+      const isSupabaseAuth = Boolean(authed && supabaseClient && typeof supabaseClient.from === 'function' && state.user?.id);
+      const canUseBackendApi = Boolean(authed && !isSupabaseAuth && !isPreviewMode && state?.userToken);
+      const requestToken = (typeof state !== 'undefined' && state?.userToken) ? state.userToken : null;
+      const requestUserId = (typeof state !== 'undefined' && state?.user?.id) ? state.user.id : null;
+
+      // 1. Try fetching from backend API only when authenticated with a valid token
+      if (canUseBackendApi) {
+        try {
+          const headers = { ...getAuthHeaders() };
+          const res = await fetch(`${baseUrl}/api/smart-lists/next-day?date=${nextDayStr}`, { headers });
+          if (requestUserId && state?.user?.id !== requestUserId) {
+            return [];
+          }
+          if (res.status === 401) {
+            this.state.tomorrowError = 'Session expired. Please sign in again.';
+            if (typeof handleAuthExpiry === 'function') {
+              handleAuthExpiry();
+            }
+            return [];
+          }
+          if (!res.ok) {
+            this.state.tomorrowError = `Failed to load tomorrow's routines (HTTP ${res.status}).`;
+          } else {
+            this.state.tomorrowError = null;
+            const data = await res.json();
+            if (data && Array.isArray(data.routines)) {
+              items = data.routines;
+              // Sync completion state into this.state.completions
+              data.routines.forEach(r => {
+                const key = `${r.routineId}_${nextDayStr}`;
+                const isRemoved = this.isCompletionRemoved(r);
+                if (!this.state.completions[key] || r.carriedForward || isRemoved) {
+                  this.state.completions[key] = {
+                    ...(this.state.completions[key] || {}),
+                    status: isRemoved ? 'removed' : (r.status || 'pending'),
+                    removed: isRemoved,
+                    completed: !isRemoved && Boolean(r.completed),
+                    carriedForward: Boolean(r.carriedForward),
+                    originalDate: r.originalDate || null
+                  };
+                }
+              });
+              this.saveToStorage();
+            }
+          }
+        } catch (e) {
+          this.state.tomorrowError = 'Unable to reach server for tomorrow\'s routines.';
+        }
+      } else {
+        this.state.tomorrowError = null;
+      }
+
+      // 2. Direct Supabase query if client is authenticated
+      if (isSupabaseAuth) {
+        try {
+          const { data: compRows, error: compErr } = await supabaseClient
+            .from('smart_routine_completions')
+            .select('*')
+            .eq('user_id', state.user.id)
+            .eq('date', nextDayStr);
+
+          if (!compErr && Array.isArray(compRows)) {
+            this.state.tomorrowError = null;
+            compRows.forEach(item => {
+              const key = `${item.routine_id}_${nextDayStr}`;
+              const status = item.status || (item.completed ? 'completed' : 'pending');
+              const isRemoved = this.isCompletionRemoved({ status, cancellationReason: item.cancellation_reason });
+              const existingTitleOverride = this.state.completions[key]?.titleOverride || item.title_override || item.titleOverride || null;
+
+              this.state.completions[key] = {
+                status: isRemoved ? 'removed' : status,
+                removed: isRemoved,
+                completed: status === 'completed',
+                carriedForward: Boolean(item.carried_forward),
+                postponedToDate: item.postponed_to || null,
+                originalDate: item.original_date || null,
+                cancellationReason: item.cancellation_reason || null,
+                titleOverride: existingTitleOverride
+              };
             });
             this.saveToStorage();
           }
+        } catch (e) {
+          console.warn('[SmartLists] Supabase tomorrow completions fetch error:', e);
         }
-      } catch (e) {
-        // Backend not available
       }
-    }
 
-    // 2. Direct Supabase query if client is authenticated
-    if (isSupabaseAuth) {
-      try {
-        const { data: compRows, error: compErr } = await supabaseClient
-          .from('smart_routine_completions')
-          .select('*')
-          .eq('user_id', state.user.id)
-          .eq('date', nextDayStr);
+      // 3. Fallback / direct construction from routines & completions
+      if (!items) {
+        items = [];
+      }
+      const routines = this.state.routines || [];
+      routines.forEach(routine => {
+        // Skip routines with start dates strictly after tomorrow
+        if (routine.startDate && nextDayStr < routine.startDate) return;
+        const comp = this.getCompletion(routine.id, nextDayStr);
+        const isCarried = Boolean(comp?.carriedForward);
+        // Skip routines with end dates before tomorrow unless explicitly carried forward
+        if (routine.endDate && nextDayStr > routine.endDate && !isCarried) return;
+        if (items.some(it => it.routineId === routine.id)) return;
 
-        if (!compErr && Array.isArray(compRows)) {
-          compRows.forEach(item => {
-            const key = `${item.routine_id}_${nextDayStr}`;
-            const status = item.status || (item.completed ? 'completed' : 'pending');
-            const isRemoved = this.isCompletionRemoved({ status, cancellationReason: item.cancellation_reason });
-            const existingTitleOverride = this.state.completions[key]?.titleOverride || item.title_override || item.titleOverride || null;
-
-            this.state.completions[key] = {
-              status: isRemoved ? 'removed' : status,
-              removed: isRemoved,
-              completed: status === 'completed',
-              carriedForward: Boolean(item.carried_forward),
-              postponedToDate: item.postponed_to || null,
-              originalDate: item.original_date || null,
-              cancellationReason: item.cancellation_reason || null,
-              titleOverride: existingTitleOverride
-            };
-          });
-          this.saveToStorage();
+        if (this.isCompletionRemoved(comp)) {
+          return;
         }
-      } catch (e) {
-        console.warn('[SmartLists] Supabase tomorrow completions fetch error:', e);
-      }
-    }
-
-    // 3. Fallback / direct construction from routines & completions
-    if (!items) {
-      items = [];
-    }
-    const routines = this.state.routines || [];
-    routines.forEach(routine => {
-      // Skip routines with start dates strictly after tomorrow
-      if (routine.startDate && nextDayStr < routine.startDate) return;
-      const comp = this.getCompletion(routine.id, nextDayStr);
-      const isCarried = Boolean(comp?.carriedForward);
-      // Skip routines with end dates before tomorrow unless explicitly carried forward
-      if (routine.endDate && nextDayStr > routine.endDate && !isCarried) return;
-      if (items.some(it => it.routineId === routine.id)) return;
-
-      if (this.isCompletionRemoved(comp)) {
-        return;
-      }
-      const displayTitle = comp.titleOverride || routine.title;
-      items.push({
-        routineId: routine.id,
-        title: displayTitle,
-        date: nextDayStr,
-        status: comp.status || 'pending',
-        completed: comp.status === 'completed',
-        carriedForward: isCarried,
-        originalDate: comp.originalDate || null,
-        source: isCarried ? 'carried_forward' : 'scheduled'
+        const displayTitle = comp.titleOverride || routine.title;
+        items.push({
+          routineId: routine.id,
+          title: displayTitle,
+          date: nextDayStr,
+          status: comp.status || 'pending',
+          completed: comp.status === 'completed',
+          carriedForward: isCarried,
+          originalDate: comp.originalDate || null,
+          source: isCarried ? 'carried_forward' : 'scheduled'
+        });
       });
-    });
 
-    // Re-filter items against the latest completions (e.g. if Supabase or local state removed an item)
-    items = items.filter(it => {
-      // Must have an active parent routine in routines list
-      if (!routines.some(r => r.id === (it.routineId || it.id))) {
-        return false;
-      }
-      const comp = this.getCompletion(it.routineId, nextDayStr);
-      if (this.isCompletionRemoved(comp)) {
-        return false;
-      }
-      if (comp && comp.titleOverride) {
-        it.title = comp.titleOverride;
-      }
-      return true;
-    });
+      // Re-filter items against the latest completions (e.g. if Supabase or local state removed an item)
+      items = items.filter(it => {
+        // Must have an active parent routine in routines list
+        if (!routines.some(r => r.id === (it.routineId || it.id))) {
+          return false;
+        }
+        const comp = this.getCompletion(it.routineId, nextDayStr);
+        if (this.isCompletionRemoved(comp)) {
+          return false;
+        }
+        if (comp && comp.titleOverride) {
+          it.title = comp.titleOverride;
+        }
+        return true;
+      });
 
-    this.state.tomorrowRoutines = items;
-    this.state.tomorrowDate = nextDayStr;
-    this.renderTomorrowRoutines();
-    return items;
+      this.state.tomorrowRoutines = items;
+      this.state.tomorrowDate = nextDayStr;
+      this.renderTomorrowRoutines();
+      return items;
+    })();
+
+    this._tomorrowFetchPromises.set(nextDayStr, runFetch);
+    try {
+      return await runFetch;
+    } finally {
+      if (this._tomorrowFetchPromises && this._tomorrowFetchPromises.get(nextDayStr) === runFetch) {
+        this._tomorrowFetchPromises.delete(nextDayStr);
+      }
+    }
   },
 
   renderTomorrowRoutines() {
