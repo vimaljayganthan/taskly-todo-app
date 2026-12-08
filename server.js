@@ -52,19 +52,47 @@ function isAllowedCorsOrigin(origin) {
 
   try {
     const parsed = new URL(trimmed);
+    // Reject malformed origin components (embedded credentials, subpaths, query strings, or fragments)
+    if (parsed.username || parsed.password || (parsed.pathname && parsed.pathname !== '/') || parsed.search || parsed.hash) {
+      return false;
+    }
+
     const canonical = typeof getCanonicalAppUrl === 'function' ? getCanonicalAppUrl() : null;
     if (canonical && parsed.origin === new URL(canonical).origin) {
+      if (isProd && (parsed.protocol !== 'https:' || parsed.port !== '')) {
+        return false;
+      }
       return true;
     }
-    if (process.env.VERCEL_URL && parsed.hostname === process.env.VERCEL_URL) {
+
+    if (process.env.VERCEL_URL) {
+      const vercelUrlHost = String(process.env.VERCEL_URL).trim().replace(/^https?:\/\//i, '').split('/')[0].toLowerCase();
+      if (
+        vercelUrlHost &&
+        parsed.protocol === 'https:' &&
+        parsed.port === '' &&
+        parsed.hostname.toLowerCase() === vercelUrlHost &&
+        /^taskly-todo-app-4z1c(?:-[a-z0-9-]+)?(?:-vimaljayganthans-projects)?\.vercel\.app$/i.test(vercelUrlHost)
+      ) {
+        return true;
+      }
+    }
+
+    // Allow Vercel preview & team deployment aliases strictly for canonical project + team slug
+    if (
+      parsed.protocol === 'https:' &&
+      parsed.port === '' &&
+      /^taskly-todo-app-4z1c(?:-[a-z0-9-]+)?-vimaljayganthans-projects\.vercel\.app$/i.test(parsed.hostname)
+    ) {
       return true;
     }
-    // Allow Vercel preview deployments belonging to the Taskly project
-    if (parsed.protocol === 'https:' && /^taskly-todo(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(parsed.hostname)) {
-      return true;
-    }
+
     // Allow localhost / loopback ports in non-production environments
-    if (!isProd && (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '::1')) {
+    if (
+      !isProd &&
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      (parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1' || parsed.hostname === '[::1]')
+    ) {
       return true;
     }
   } catch (_) {
