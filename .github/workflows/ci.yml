@@ -131,6 +131,7 @@ jobs:
           curl -fsSL -o releases/taskly-v2.10.0.aab https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.10.0-b25/taskly-v2.10.0.aab
           curl -fsSL -o releases/taskly-v2.11.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.11.0-b27/taskly-v2.11.0.apk
           curl -fsSL -o releases/taskly-v2.12.0.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.0-b28/taskly-v2.12.0.apk
+          curl -fsSL -o releases/taskly-v2.12.1.apk https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.1-b28.1/taskly-v2.12.1.apk
 
       - name: Run Release Artifact Verification & Release Status
         run: |
