@@ -22,7 +22,7 @@ This document establishes the step-by-step procedures to revert any component of
 Vercel retains previous immutable deployment builds indefinitely on the Hobby plan at ₹0.
 
 **Execution Steps**:
-1. Navigate to [vercel.com/dashboard](https://vercel.com/dashboard) $\to$ Select project `taskly-todo-app`.
+1. Navigate to [vercel.com/dashboard](https://vercel.com/dashboard) $\to$ Select project `taskly-todo-app-4z1c`.
 2. Click the **Deployments** tab.
 3. Locate the previous stable production deployment (e.g. `v2.1.1` Build 12.1).
 4. Click the three dots menu (`...`) $\to$ Select **Instant Rollback**.
