@@ -139,13 +139,13 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
   // 1. Official Build Identity & Version Metadata
   // --------------------------------------------------------------------------
   describe('1. Official Build Identity & Version Configuration', () => {
-    test('package.json specifies version 2.12.0 (or previous supported releases)', () => {
-      assert.ok(['2.4.0', '2.6.0', '2.7.0', '2.8.0', '2.8.1', '2.8.2', '2.9.0', '2.10.0', '2.11.0', '2.12.0'].includes(PACKAGE_JSON.version), `Unexpected package.json version: ${PACKAGE_JSON.version}`);
+    test('package.json specifies version 2.12.1 (or previous supported releases)', () => {
+      assert.ok(['2.4.0', '2.6.0', '2.7.0', '2.8.0', '2.8.1', '2.8.2', '2.9.0', '2.10.0', '2.11.0', '2.12.0', '2.12.1'].includes(PACKAGE_JSON.version), `Unexpected package.json version: ${PACKAGE_JSON.version}`);
     });
 
-    test('android/app/build.gradle configures versionCode 280 (or previous codes) and versionName "2.12.0" (or previous versions)', () => {
-      assert.match(BUILD_GRADLE, /versionCode\s+(?:160|180|190|200|210|220|230|240|250|270|280)\b/);
-      assert.match(BUILD_GRADLE, /versionName\s+["'](?:2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0|2\.11\.0|2\.12\.0)["']/);
+    test('android/app/build.gradle configures versionCode 281 (or previous codes) and versionName "2.12.1" (or previous versions)', () => {
+      assert.match(BUILD_GRADLE, /versionCode\s+(?:160|180|190|200|210|220|230|240|250|270|280|281)\b/);
+      assert.match(BUILD_GRADLE, /versionName\s+["'](?:2\.4\.0|2\.5\.0|2\.6\.0|2\.7\.0|2\.8\.0|2\.8\.1|2\.8\.2|2\.9\.0|2\.10\.0|2\.11\.0|2\.12\.0|2\.12\.1)["']/);
       assert.match(BUILD_GRADLE, /applicationId\s+["']com\.taskly\.app["']/);
     });
 
@@ -183,9 +183,9 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
   // 2. Release History Preservation (Append-Only)
   // --------------------------------------------------------------------------
   describe('2. Permanent Release History Preservation (Append-Only)', () => {
-    test('Manifest contains 27 releases ordered strictly descending by versionCode', () => {
-      assert.strictEqual(PROD_MANIFEST.history.length, 27);
-      const expectedCodes = [280, 270, 250, 240, 230, 220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
+    test('Manifest contains 28 releases ordered strictly descending by versionCode', () => {
+      assert.strictEqual(PROD_MANIFEST.history.length, 28);
+      const expectedCodes = [281, 280, 270, 250, 240, 230, 220, 210, 200, 190, 180, 160, 153, 152, 151, 150, 140, 121, 12, 11, 10, 9, 8, 7, 6, 5, 3, 1];
       const actualCodes = PROD_MANIFEST.history.map(r => r.versionCode);
       assert.deepStrictEqual(actualCodes, expectedCodes);
     });
@@ -214,7 +214,7 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
       const select = getMockElement('select-whats-new-version');
       updateMgr.populateWhatsNewVersionSelect();
 
-      assert.strictEqual(select.children.length, 27);
+      assert.strictEqual(select.children.length, 28);
       const b16Option = select.children.find(o => o.value === '160');
       assert.ok(b16Option);
       assert.strictEqual(b16Option.textContent, 'v2.4.0 (Build 16) — The BIRTHDAY Update 🎂');
@@ -346,11 +346,11 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
   // 6. Version Modal & Release History Correction (Build 16 Fix)
   // --------------------------------------------------------------------------
   describe('6. Version Modal & Release History Correction', () => {
-    test('public/index.html static version placeholders match current baseline release (Build 28)', () => {
+    test('public/index.html static version placeholders match current baseline release (Build 28.1)', () => {
       const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
-      assert.ok(indexHtml.includes('<span class="version-meta-value" id="val-installed-version">v2.12.0 (Build 28)</span>'));
-      assert.ok(indexHtml.includes('<span class="version-meta-value" id="val-latest-version">v2.12.0 (Build 28)</span>'));
-      assert.ok(indexHtml.includes('<p class="whats-new-banner-sub" id="whats-new-banner-subtitle">Taskly v2.12.0 (Build 28)</p>'));
+      assert.ok(indexHtml.includes('<span class="version-meta-value" id="val-installed-version">v2.12.1 (Build 28.1)</span>'));
+      assert.ok(indexHtml.includes('<span class="version-meta-value" id="val-latest-version">v2.12.1 (Build 28.1)</span>'));
+      assert.ok(indexHtml.includes('<p class="whats-new-banner-sub" id="whats-new-banner-subtitle">Taskly v2.12.1 (Build 28.1)</p>'));
     });
 
     test('renderUI renders Installed Version and Latest Approved as v2.4.0 (Build 16) when running on Build 16 manifest', () => {
@@ -424,12 +424,12 @@ describe('Taskly Build 16: The Birthday Update Verification Suite', () => {
       updateMgr.renderUI();
 
       const history = updateMgr.getReleaseHistory();
-      assert.strictEqual(history.length, 27);
+      assert.strictEqual(history.length, 28);
       const b16 = history.find(h => h.versionCode === 160);
       assert.ok(b16);
 
       const historyList = getMockElement('version-history-list');
-      assert.strictEqual(historyList.children.length, 27);
+      assert.strictEqual(historyList.children.length, 28);
 
       const b16Item = historyList.children.find(c => c.textContent && c.textContent.includes('v2.4.0 (Build 16)'));
       assert.ok(b16Item);

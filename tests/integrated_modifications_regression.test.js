@@ -678,12 +678,12 @@ describe('Taskly Integrated Modifications — Full Regression & Integration Suit
     const migrationSql = fs.readFileSync(MIGRATION_011_PATH, 'utf8');
 
     assert.match(gradle, /applicationId\s+"com\.taskly\.app"/);
-    assert.match(gradle, /versionCode\s+280\b/);
-    assert.match(gradle, /versionName\s+"2\.12\.0"/);
+    assert.match(gradle, /versionCode\s+281\b/);
+    assert.match(gradle, /versionName\s+"2\.12\.1"/);
     assert.strictEqual(capCfg.appId, 'com.taskly.app');
 
-    assert.strictEqual(app.TasklyUpdateManager.config.fallbackVersionName, '2.12.0');
-    assert.strictEqual(app.TasklyUpdateManager.config.fallbackVersionCode, 280);
+    assert.strictEqual(app.TasklyUpdateManager.config.fallbackVersionName, '2.12.1');
+    assert.strictEqual(app.TasklyUpdateManager.config.fallbackVersionCode, 281);
     assert.strictEqual(typeof app.TasklyLaunchAnimation.evaluateLaunchContext, 'function');
 
     // Home completion animation & reduced motion CSS rules

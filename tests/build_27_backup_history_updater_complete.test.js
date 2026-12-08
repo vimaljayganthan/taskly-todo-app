@@ -655,10 +655,10 @@ describe('Taskly Build 27 Complete Implementation & Verification Suite', () => {
       // Banner visible with clear version and Open Update action
       const banner = h.getEl('inapp-update-banner');
       assert.strictEqual(banner.style.display, 'flex');
-      assert.ok(h.getEl('inapp-update-banner-title').textContent.includes('v2.12.0'));
+      assert.ok(h.getEl('inapp-update-banner-title').textContent.includes('v2.12.1'));
 
-      // Single Notification Center item + single LocalNotification for 280
-      assert.strictEqual(app.state.notifications.filter(n => n.sourceId === 'app_update_280').length, 1);
+      // Single Notification Center item + single LocalNotification for 281
+      assert.strictEqual(app.state.notifications.filter(n => n.sourceId === 'app_update_281').length, 1);
       assert.strictEqual(scheduledLocalNotifs.length, 1);
 
       // Simulate user dismissing announcement & banner, then app returning active again
@@ -672,7 +672,7 @@ describe('Taskly Build 27 Complete Implementation & Verification Suite', () => {
 
       assert.strictEqual(banner.style.display, 'none', 'Dismissed update banner must not repeat for same versionCode');
       assert.strictEqual(h.getEl('modal-update-announcement').classList.contains('active'), false, 'Dismissed popup must not repeat for same versionCode');
-      assert.strictEqual(app.state.notifications.filter(n => n.sourceId === 'app_update_280').length, 1);
+      assert.strictEqual(app.state.notifications.filter(n => n.sourceId === 'app_update_281').length, 1);
       assert.strictEqual(scheduledLocalNotifs.length, 1);
 
       // When an even newer version (290) arrives, notify cleanly again
@@ -707,8 +707,8 @@ describe('Taskly Build 27 Complete Implementation & Verification Suite', () => {
       delete h.win.Capacitor;
       h.win.location.protocol = 'https:';
       h.win.location.hostname = 'taskly-todo-app-4z1c.vercel.app';
-      app.TasklyUpdateManager.state.installedVersionCode = 250;
-      app.TasklyUpdateManager.state.latestVersionCode = 280;
+      app.TasklyUpdateManager.state.installedVersionCode = 280;
+      app.TasklyUpdateManager.state.latestVersionCode = 281;
       app.TasklyUpdateManager.renderInAppUpdateBanner();
       assert.strictEqual(h.getEl('inapp-update-banner').style.display, 'none');
     });

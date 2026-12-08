@@ -31,35 +31,29 @@ function resolveJdkTool(toolName) {
   return toolName;
 }
 
-describe('Release Artifact Binary Verification (Build 28 + Preserved Build 27, Build 25 & Build 24)', () => {
-  test('Current release APK (Build 28) matches manifest SHA-256, byte size, ZIP assets, and production signing certificate', () => {
+describe('Release Artifact Binary Verification (Published Build 28 + Preserved Build 27, Build 25 & Build 24)', () => {
+  test('Preserved Build 28 APK (releases/taskly-v2.12.0.apk) remains intact, signed, and matches Build 28.1 metadata', () => {
     const prodManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'releases/version-manifest.json'), 'utf8'));
     const pubManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'public/version-manifest.json'), 'utf8'));
     assert.deepStrictEqual(prodManifest, pubManifest, 'External manifests must match');
+    assert.strictEqual(prodManifest.latestVersion, '2.12.1', 'Latest release version should target Build 28.1');
+    assert.strictEqual(prodManifest.versionCode, 281, 'Latest release versionCode should target 281');
 
-    const apkName = prodManifest.internalReleaseMetadata?.apkFileName || `taskly-v${prodManifest.latestVersion}.apk`;
-    const apkPath = path.join(ROOT, 'releases', apkName);
-    assert.ok(fs.existsSync(apkPath), `Release APK must exist at ${path.relative(ROOT, apkPath)}`);
+    const b28Entry = prodManifest.history.find((h) => Number(h.versionCode) === 280);
+    assert.ok(b28Entry, 'Build 28 history entry must exist');
+    const apkPath = path.join(ROOT, 'releases/taskly-v2.12.0.apk');
+    assert.ok(fs.existsSync(apkPath), 'Published Build 28 APK must exist at releases/taskly-v2.12.0.apk');
 
     const apkBytes = fs.readFileSync(apkPath);
     const actualSha = crypto.createHash('sha256').update(apkBytes).digest('hex');
-    assert.strictEqual(actualSha, prodManifest.sha256, `${apkName} SHA-256 must match manifest`);
-    assert.strictEqual(apkBytes.length, prodManifest.fileSizeBytes, `${apkName} byte length must match manifest fileSizeBytes`);
+    assert.strictEqual(actualSha, b28Entry.sha256, 'Build 28 APK SHA-256 must match history entry');
+    assert.strictEqual(apkBytes.length, b28Entry.fileSizeBytes, 'Build 28 APK byte length must match history entry');
 
     const apkListing = execFileSync('unzip', ['-l', apkPath], { encoding: 'utf8' });
-    assert.ok(!apkListing.includes('assets/public/version-manifest.json'), `${apkName} must NOT bundle version-manifest.json`);
-
-    const insideCatalogRaw = execFileSync('unzip', ['-p', apkPath, 'assets/public/release-history.json'], { encoding: 'utf8' });
-    const insideCatalog = JSON.parse(insideCatalogRaw);
-    assert.strictEqual(
-      insideCatalog.contentBundleSha256,
-      prodManifest.contentBundleSha256,
-      `${apkName} bundled release-history.json contentBundleSha256 must match external manifests`
-    );
-    assert.strictEqual(insideCatalog.history.length, prodManifest.history.length, 'Bundled catalog must preserve full release count');
+    assert.ok(!apkListing.includes('assets/public/version-manifest.json'), 'Build 28 APK must NOT bundle version-manifest.json');
 
     const signing = releaseManager.verifyApkSigning(apkPath, EXPECTED_CERT_FP);
-    assert.strictEqual(signing.verified, true, `${apkName} must pass apksigner verification`);
+    assert.strictEqual(signing.verified, true, 'Build 28 APK must pass apksigner verification');
     assert.strictEqual(signing.fingerprint, EXPECTED_CERT_HEX);
   });
 

@@ -203,7 +203,7 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
   // --------------------------------------------------------------------------
   // Scenario 1: Vercel Preview Browser Detection & Update Protection
   // --------------------------------------------------------------------------
-  test('1. Vercel Preview browser: detects vercel_preview, blocks APK update checks, displays Preview Build v2.12.0-preview (Build 28)', async () => {
+  test('1. Vercel Preview browser: detects vercel_preview, blocks APK update checks, displays Preview Build v2.12.1-preview (Build 28.1)', async () => {
     global.window.location.hostname = 'taskly-todo-app-git-release-taskly-v220-b14.vercel.app';
     global.window.Capacitor = undefined;
 
@@ -238,8 +238,8 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
 
     assert.strictEqual(platformLabel.textContent, 'Web Browser Preview');
     assert.strictEqual(labelInstalled.textContent, 'Preview Build');
-    assert.strictEqual(valInstalled.textContent, 'v2.12.0-preview (Build 28)');
-    assert.strictEqual(statusText.textContent, 'Previewing v2.12.0-preview (Build 28)');
+    assert.strictEqual(valInstalled.textContent, 'v2.12.1-preview (Build 28.1)');
+    assert.strictEqual(statusText.textContent, 'Previewing v2.12.1-preview (Build 28.1)');
 
     // Ensure installed Android version is NOT falsely set in browser preview
     assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null);
@@ -257,7 +257,7 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
   // --------------------------------------------------------------------------
   // Scenario 2: Production Web Browser Detection & Update Protection
   // --------------------------------------------------------------------------
-  test('2. Production web browser: detects production_web on taskly-todo-app-4z1c.vercel.app, blocks APK update checks, displays v2.12.0 (Build 28)', async () => {
+  test('2. Production web browser: detects production_web on taskly-todo-app-4z1c.vercel.app, blocks APK update checks, displays v2.12.1 (Build 28.1)', async () => {
     global.window.location.hostname = 'taskly-todo-app-4z1c.vercel.app';
     global.window.Capacitor = undefined;
 
@@ -291,7 +291,7 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
 
     assert.strictEqual(platformLabel.textContent, 'Web Application');
     assert.strictEqual(labelInstalled.textContent, 'Web Version');
-    assert.strictEqual(valInstalled.textContent, 'v2.12.0 (Build 28)');
+    assert.strictEqual(valInstalled.textContent, 'v2.12.1 (Build 28.1)');
 
     // Ensure installed Android version is NOT falsely set on web
     assert.strictEqual(TasklyUpdateManager.state.installedVersionName, null);
@@ -384,7 +384,7 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
 
     assert.strictEqual(platformLabel.textContent, 'Local Development Server');
     assert.strictEqual(labelInstalled.textContent, 'Local Build');
-    assert.strictEqual(valInstalled.textContent, 'v2.12.0-dev (Build 28)');
+    assert.strictEqual(valInstalled.textContent, 'v2.12.1-dev (Build 28.1)');
   });
 
   // --------------------------------------------------------------------------
@@ -572,44 +572,46 @@ describe('Taskly v2.2.0 Build 14 — Version, Preview, and Access Test Suite', (
   // --------------------------------------------------------------------------
   // Scenario 8: Production Manifest Files Remain Completely Unchanged
   // --------------------------------------------------------------------------
-  test('8. Production manifest integrity: releases/version-manifest.json and public/version-manifest.json are synchronized at v2.12.0 (Build 28)', () => {
-    assert.strictEqual(PROD_MANIFEST.latestVersion, '2.12.0');
-    assert.strictEqual(PROD_MANIFEST.versionCode, 280);
-    assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.12.0');
-    assert.strictEqual(PUBLIC_MANIFEST.versionCode, 280);
+  test('8. Production manifest integrity: releases/version-manifest.json and public/version-manifest.json are synchronized at v2.12.1 (Build 28.1)', () => {
+    assert.strictEqual(PROD_MANIFEST.latestVersion, '2.12.1');
+    assert.strictEqual(PROD_MANIFEST.versionCode, 281);
+    assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.12.1');
+    assert.strictEqual(PUBLIC_MANIFEST.versionCode, 281);
     assert.deepStrictEqual(PROD_MANIFEST, PUBLIC_MANIFEST, 'Both manifests must remain byte-identical');
     assert.strictEqual(
       PROD_MANIFEST.apkDownloadUrl,
-      'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.0-b28/taskly-v2.12.0.apk'
+      'https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.1-b28.1/taskly-v2.12.1.apk'
     );
-    assert.strictEqual(PROD_MANIFEST.history[0].version, '2.12.0');
-    assert.strictEqual(PROD_MANIFEST.history[0].versionCode, 280);
-    assert.strictEqual(PROD_MANIFEST.history[1].version, '2.11.0');
-    assert.strictEqual(PROD_MANIFEST.history[1].versionCode, 270);
-    assert.strictEqual(PROD_MANIFEST.history[2].version, '2.10.0');
-    assert.strictEqual(PROD_MANIFEST.history[2].versionCode, 250);
+    assert.strictEqual(PROD_MANIFEST.history[0].version, '2.12.1');
+    assert.strictEqual(PROD_MANIFEST.history[0].versionCode, 281);
+    assert.strictEqual(PROD_MANIFEST.history[1].version, '2.12.0');
+    assert.strictEqual(PROD_MANIFEST.history[1].versionCode, 280);
+    assert.strictEqual(PROD_MANIFEST.history[2].version, '2.11.0');
+    assert.strictEqual(PROD_MANIFEST.history[2].versionCode, 270);
   });
 
   // --------------------------------------------------------------------------
   // Scenario 9: Preview Manifest Metadata Integrity & Safe Defaults
   // --------------------------------------------------------------------------
-  test('9. Preview metadata integrity: public/preview-manifest.json defines v2.12.0-preview Build 28 with nullified APK metadata', () => {
-    assert.strictEqual(PREVIEW_MANIFEST.previewVersion, '2.12.0-preview');
-    assert.strictEqual(PREVIEW_MANIFEST.latestVersion, '2.12.0');
-    assert.strictEqual(PREVIEW_MANIFEST.versionCode, 280);
-    assert.strictEqual(PREVIEW_MANIFEST.displayBuild, '28');
+  test('9. Preview metadata integrity: public/preview-manifest.json defines v2.12.1-preview Build 28.1 with nullified APK metadata', () => {
+    assert.strictEqual(PREVIEW_MANIFEST.previewVersion, '2.12.1-preview');
+    assert.strictEqual(PREVIEW_MANIFEST.latestVersion, '2.12.1');
+    assert.strictEqual(PREVIEW_MANIFEST.versionCode, 281);
+    assert.strictEqual(PREVIEW_MANIFEST.displayBuild, '28.1');
     assert.strictEqual(PREVIEW_MANIFEST.releaseStage, 'preview');
     assert.strictEqual(PREVIEW_MANIFEST.apkDownloadUrl, null, 'apkDownloadUrl must be null in preview manifest');
     assert.strictEqual(PREVIEW_MANIFEST.sha256, null, 'sha256 must be null in preview manifest');
     assert.strictEqual(PREVIEW_MANIFEST.fileSize, null, 'fileSize must be null in preview manifest');
     assert.strictEqual(PREVIEW_MANIFEST.fileSizeBytes, null, 'fileSizeBytes must be null in preview manifest');
 
-    // Verify release history preserves 2.12.0-preview at top, approved 2.12.0 second, and historical 2.1.1 (121) intact
+    // Verify release history preserves 2.12.1-preview at top, approved 2.12.1 second, Build 28 third, and historical 2.1.1 (121) intact
     assert.ok(Array.isArray(PREVIEW_MANIFEST.history));
-    assert.strictEqual(PREVIEW_MANIFEST.history[0].versionCode, 280);
-    assert.strictEqual(PREVIEW_MANIFEST.history[0].version, '2.12.0-preview');
-    assert.strictEqual(PREVIEW_MANIFEST.history[1].versionCode, 280);
-    assert.strictEqual(PREVIEW_MANIFEST.history[1].version, '2.12.0');
+    assert.strictEqual(PREVIEW_MANIFEST.history[0].versionCode, 281);
+    assert.strictEqual(PREVIEW_MANIFEST.history[0].version, '2.12.1-preview');
+    assert.strictEqual(PREVIEW_MANIFEST.history[1].versionCode, 281);
+    assert.strictEqual(PREVIEW_MANIFEST.history[1].version, '2.12.1');
+    const hist280 = PREVIEW_MANIFEST.history.find((item) => item.versionCode === 280);
+    assert.ok(hist280, 'Approved Build 28 (280) entry must be preserved');
     const hist121 = PREVIEW_MANIFEST.history.find((item) => item.versionCode === 121);
     assert.ok(hist121, 'Historical v2.1.1 (121) entry must be preserved');
     assert.strictEqual(hist121.version, '2.1.1');

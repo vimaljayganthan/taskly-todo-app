@@ -12758,15 +12758,15 @@ const TasklyUpdateManager = {
     bundledCatalogUrl: '/release-history.json',
     previewManifestUrl: '/preview-manifest.json',
     productionHost: 'taskly-todo-app-4z1c.vercel.app',
-    fallbackVersionName: '2.12.0',
-    fallbackVersionCode: 280,
+    fallbackVersionName: '2.12.1',
+    fallbackVersionCode: 281,
     versionMetadataUrl: '/api/version',
-    webVersionName: '2.12.0',
-    webVersionCode: 280,
-    webDisplayBuild: '28',
-    previewVersionName: '2.12.0-preview',
-    previewVersionCode: 280,
-    previewDisplayBuild: '28',
+    webVersionName: '2.12.1',
+    webVersionCode: 281,
+    webDisplayBuild: '28.1',
+    previewVersionName: '2.12.1-preview',
+    previewVersionCode: 281,
+    previewDisplayBuild: '28.1',
     expectedPackageName: 'com.taskly.app',
     expectedCertSha256: 'D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE',
     requestTimeoutMs: 8000,
@@ -12775,14 +12775,14 @@ const TasklyUpdateManager = {
   },
 
   state: {
-    installedVersionName: '2.12.0',
-    installedVersionCode: 280,
-    webVersionName: '2.12.0',
-    webVersionCode: 280,
-    webDisplayBuild: '28',
-    previewVersionName: '2.12.0-preview',
-    previewVersionCode: 280,
-    previewDisplayBuild: '28',
+    installedVersionName: '2.12.1',
+    installedVersionCode: 281,
+    webVersionName: '2.12.1',
+    webVersionCode: 281,
+    webDisplayBuild: '28.1',
+    previewVersionName: '2.12.1-preview',
+    previewVersionCode: 281,
+    previewDisplayBuild: '28.1',
     isNative: false,
     platform: 'web',
     deploymentEnvironment: 'production_web',
@@ -13153,31 +13153,32 @@ const TasklyUpdateManager = {
     isLocalInstalled: true
   },
 
-  // Locally bundled preview release entry synchronized with Taskly v2.12.0 Build 28
+  // Locally bundled preview release entry synchronized with Taskly v2.12.1 Build 28.1
   localPreviewRelease: {
-    version: '2.12.0-preview',
-    versionName: '2.12.0-preview',
-    versionCode: 280,
-    displayBuild: '28',
-    buildLabel: 'Build 28',
-    releaseDate: '2026-12-07',
+    version: '2.12.1-preview',
+    versionName: '2.12.1-preview',
+    versionCode: 281,
+    displayBuild: '28.1',
+    buildLabel: 'Build 28.1',
+    releaseDate: '2026-12-08',
     releaseStage: 'preview',
-    title: 'Taskly v2.12.0 (Build 28) – Permanent Task Removal & Smart Lists Summary (Preview)',
-    summary: 'Preview web deployment synced with Taskly v2.12.0 (Build 28). Preview builds do not distribute native APK installers.',
+    title: 'Taskly v2.12.1 (Build 28.1) — PWA Auto-Sync, Canonical URL, CORS & Auth Loop Fix (Preview)',
+    summary: 'Preview web deployment synced with Taskly v2.12.1 (Build 28.1). Preview builds do not distribute native APK installers.',
     features: [
-      'Added permanent Remove task deletion from Progress -> Todo Backup & History',
-      'Balanced responsive 2-column summary metric cards in Smart Lists'
+      'Centralized /api/version metadata and preview-isolated release channel detection with canonical URL https://taskly-todo-app-4z1c.vercel.app.'
     ],
     improvements: [
-      'Synchronized release metadata across web, preview, and Android targets',
-      'Aligned responsive layout, dark-theme contrast, and PWA auto-sync reliability'
+      'Added canonical SEO/Open Graph metadata and tightened CORS origin checks strictly to canonical production and verified preview deployments.',
+      'Synchronized PWA service worker precache and no-cache headers for automatic updates without stale cached builds.'
     ],
-    performance: [],
+    performance: [
+      'Prevented redundant auth state refetch loops and eliminated unauthenticated startup next-day API requests.'
+    ],
     fixes: [
-      'Prevented deleted backup tasks from resurrecting across reloads or offline/online sync cycles'
+      'Fixed Calendar task completion checkbox responsiveness, USER_UPDATED onboarding loops, radar SVG height, and signed-out next-day 401 requests.'
     ],
     security: [
-      'Anti-spoofing user token binding on all API endpoints'
+      'Hardened Express CORS origin allowlist against duplicate domains, unexpected ports, non-HTTPS production origins, and malformed origins.'
     ],
     apkDownloadUrl: null,
     fileSize: null,
@@ -13418,6 +13419,41 @@ const TasklyUpdateManager = {
     ]
   },
 
+  // Locally bundled clean Build 28.1 release entry (v2.12.1)
+  build28_1Release: {
+    version: '2.12.1',
+    versionName: '2.12.1',
+    versionCode: 281,
+    displayBuild: '28.1',
+    buildLabel: 'Build 28.1',
+    releaseDate: '2026-12-08',
+    title: 'Taskly v2.12.1 (Build 28.1) — PWA Auto-Sync, Canonical URL, CORS & Auth Loop Fix',
+    releaseNotes: 'Fixes authentication onboarding sync loops, unauthenticated startup requests, and Calendar task completion reliability while establishing a single canonical production URL with hardened CORS security and automatic PWA synchronization across web and Android.',
+    summary: 'Fixes authentication onboarding sync loops, unauthenticated startup requests, and Calendar task completion reliability while establishing a single canonical production URL with hardened CORS security and automatic PWA synchronization across web and Android.',
+    features: [
+      'Centralized /api/version metadata and preview-isolated release channel detection with canonical URL https://taskly-todo-app-4z1c.vercel.app.'
+    ],
+    improvements: [
+      'Added canonical SEO/Open Graph metadata and strengthened CORS origin checks strictly to the canonical production website and verified preview deployments.',
+      'Synchronized PWA service worker precache and no-cache headers for automatic updates without stale cached builds.'
+    ],
+    performance: [
+      'Prevented redundant auth state refetch loops and eliminated unauthenticated startup next-day API requests.'
+    ],
+    fixes: [
+      'Fixed Calendar task completion checkbox responsiveness and state parity with Home task views.',
+      'Fixed USER_UPDATED onboarding metadata synchronization loops, invalid Progress radar SVG height, and signed-out next-day 401 calls.'
+    ],
+    security: [
+      'Hardened Express CORS origin allowlist against duplicate domains, unexpected ports, non-HTTPS production origins, and malformed origins.'
+    ],
+    highlights: [
+      'Single canonical production website URL (https://taskly-todo-app-4z1c.vercel.app) with hardened CORS and Open Graph metadata.',
+      'Eliminated auth sync loops, signed-out 401 requests, and unreliable Calendar checkbox taps.',
+      'Automatic PWA service worker updates and preserved Build 28 release history and user data.'
+    ]
+  },
+
   // Locally bundled clean Build 28 release entry (v2.12.0)
   build28Release: {
     version: '2.12.0',
@@ -13531,6 +13567,7 @@ const TasklyUpdateManager = {
       return String(rel.webDisplayBuild || rel.displayBuild || rel.buildLabel.replace(/^Build\s+/i, ''));
     }
     const num = parseInt(code, 10);
+    if (num === 281) return '28.1';
     if (num === 280) return '28';
     if (num === 270) return '27';
     if (num === 250) return '25';
@@ -14468,6 +14505,12 @@ const TasklyUpdateManager = {
         list = [this.build28Release, ...list];
       }
     }
+    if (!this.state.manifest && installedCode >= 281 && this.build28_1Release) {
+      const exists = list.some(r => parseInt(r.versionCode, 10) === 281);
+      if (!exists) {
+        list = [this.build28_1Release, ...list];
+      }
+    }
 
     return [...list].sort((a, b) => (parseInt(b.versionCode, 10) || 0) - (parseInt(a.versionCode, 10) || 0));
   },
@@ -14482,6 +14525,7 @@ const TasklyUpdateManager = {
     if (installedCode >= 160 && installedCode < this.config.fallbackVersionCode && prodApproved && parseInt(prodApproved.versionCode, 10) >= installedCode) {
       return prodApproved;
     }
+    if (this.build28_1Release) return this.build28_1Release;
     if (this.build28Release) return this.build28Release;
     if (prodApproved) return prodApproved;
     if (approved.length > 0) return approved[0];
@@ -14489,7 +14533,7 @@ const TasklyUpdateManager = {
       version: this.state.latestVersionName || this.config.fallbackVersionName,
       versionName: this.state.latestVersionName || this.config.fallbackVersionName,
       versionCode: this.state.latestVersionCode || this.config.fallbackVersionCode,
-      displayBuild: this.config.webDisplayBuild || '28'
+      displayBuild: this.config.webDisplayBuild || '28.1'
     };
   },
 
@@ -14501,6 +14545,9 @@ const TasklyUpdateManager = {
 
     // Show currently installed version's local history entry when newer than latest approved
     if (installedCode > latestApprovedCode) {
+      if (this.build28_1Release && this.isApkUpdaterEnabled() && installedCode >= 281 && !approved.some(r => parseInt(r.versionCode, 10) === 281)) {
+        return [this.build28_1Release, ...approved];
+      }
       if (this.build28Release && this.isApkUpdaterEnabled() && installedCode >= 280 && !approved.some(r => parseInt(r.versionCode, 10) === 280)) {
         return [this.build28Release, ...approved];
       }
@@ -14554,8 +14601,8 @@ const TasklyUpdateManager = {
         }
       }
 
-      // Also check build28Release, localTestingBuild27Release and localInstalledRelease if not in history
-      for (const localRel of [this.build28Release, this.localTestingBuild27Release, this.localInstalledRelease]) {
+      // Also check build28_1Release, build28Release, localTestingBuild27Release and localInstalledRelease if not in history
+      for (const localRel of [this.build28_1Release, this.build28Release, this.localTestingBuild27Release, this.localInstalledRelease]) {
         if (!rel && localRel) {
           const localCode = parseInt(localRel.versionCode, 10);
           if (!isNaN(numVal) && (localCode === numVal)) {
@@ -16126,7 +16173,7 @@ const TasklyUpdateManager = {
       if (latestCode > installedCode) {
         targetRelease = latestApproved;
       } else {
-        targetRelease = latestApproved || this.build28Release || this.localInstalledRelease;
+        targetRelease = latestApproved || this.build28_1Release || this.build28Release || this.localInstalledRelease;
       }
     }
 

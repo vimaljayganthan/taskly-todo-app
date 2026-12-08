@@ -1,0 +1,18 @@
+# Taskly Build 28.1 (v2.12.1) — PWA Auto-Sync, Canonical URL, CORS & Auth Loop Fix
+
+## What's New
+- **Single Canonical Website URL & CORS Hardening:** Enforced `https://taskly-todo-app-4z1c.vercel.app` across production metadata, `<link rel="canonical">`, and Open Graph tags, and tightened Express CORS origin checks strictly to canonical and verified team preview domains while rejecting duplicate/lookalike hosts.
+- **PWA Auto-Sync & Auth Synchronization Loop Fix:** Eliminated `USER_UPDATED` / `TOKEN_REFRESHED` onboarding re-sync loops, removed unauthenticated `/api/smart-lists/next-day` startup `401` requests, fixed the Progress radar `<svg>` height attribute, and synced `/api/version` and Service Worker (`taskly-pwa-v2.12.1`) automatic updates.
+- **Calendar & Stability Improvements:** Preserved Calendar task completion checkbox parity with Home, Android updater redirect validation hardening, and Build 28 task removal/Smart Lists polish.
+- **Data Preservation:** All user tasks, authentication sessions, Supabase synchronization, automatic backups, offline queues, and Build 28 history remain preserved.
+
+## Release Verification Details
+- **Display Build:** `28.1`
+- **Version:** `2.12.1` (`versionCode 281`)
+- **Package ID:** `com.taskly.app`
+- **APK File Name:** `taskly-v2.12.1.apk`
+- **File Size:** 18.4 MB (19,304,815 bytes)
+- **SHA-256:** `6ca1e337c2800e76775348ec678c89f86ab157d8be5c4b035c6b338841580084`
+- **Signing Certificate SHA-256:** `D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE`
+- **Minimum Android SDK:** 24 (Android 7.0+)
+- **Canonical Production Web & PWA URL:** https://taskly-todo-app-4z1c.vercel.app

@@ -21,7 +21,7 @@ function readJsonSafe(filePath) {
 
 function getPackageVersion() {
   const pkg = readJsonSafe(PACKAGE_JSON_PATH);
-  return (pkg && typeof pkg.version === 'string' && pkg.version.trim()) ? pkg.version.trim() : '2.12.0';
+  return (pkg && typeof pkg.version === 'string' && pkg.version.trim()) ? pkg.version.trim() : '2.12.1';
 }
 
 function getAuthoritativeManifest() {
@@ -59,12 +59,12 @@ function getVersionMetadata(options = {}) {
     pkgVersion
   );
   const approvedVersionCode = Number(
-    (latestApprovedEntry && latestApprovedEntry.versionCode != null ? latestApprovedEntry.versionCode : prodManifest.versionCode) || 280
+    (latestApprovedEntry && latestApprovedEntry.versionCode != null ? latestApprovedEntry.versionCode : prodManifest.versionCode) || 281
   );
   const approvedDisplayBuild = String(
     (latestApprovedEntry && (latestApprovedEntry.displayBuild || (latestApprovedEntry.buildLabel || '').replace(/^Build\s+/i, ''))) ||
     prodManifest.displayBuild ||
-    '28'
+    '28.1'
   );
 
   const webVersionName = isPreview
