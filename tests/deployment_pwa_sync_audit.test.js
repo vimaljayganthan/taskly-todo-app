@@ -26,27 +26,27 @@ function extractTagContentById(html, id) {
 
 describe('Taskly Production Deployment, Version Consistency & PWA Auto-Sync Audit', () => {
   describe('1. Centralized Version Consistency & Build 28 Preservation', () => {
-    test('VersionService exposes consistent Build 28 metadata for production and preview without secrets', () => {
-      assert.strictEqual(PACKAGE_JSON.version, '2.12.0');
-      assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.12.0');
-      assert.strictEqual(PUBLIC_MANIFEST.versionCode, 280);
-      assert.strictEqual(RELEASE_MANIFEST.latestVersion, '2.12.0');
-      assert.strictEqual(RELEASE_MANIFEST.versionCode, 280);
+    test('VersionService exposes consistent Build 28.1 metadata for production and preview without secrets', () => {
+      assert.strictEqual(PACKAGE_JSON.version, '2.12.1');
+      assert.strictEqual(PUBLIC_MANIFEST.latestVersion, '2.12.1');
+      assert.strictEqual(PUBLIC_MANIFEST.versionCode, 281);
+      assert.strictEqual(RELEASE_MANIFEST.latestVersion, '2.12.1');
+      assert.strictEqual(RELEASE_MANIFEST.versionCode, 281);
 
-      assert.strictEqual(VersionService.getPackageVersion(), '2.12.0');
+      assert.strictEqual(VersionService.getPackageVersion(), '2.12.1');
 
       const prodMeta = VersionService.getVersionMetadata({
         vercelEnv: 'production',
         appUrl: 'https://taskly-todo-app-4z1c.vercel.app'
       });
-      assert.strictEqual(prodMeta.versionName, '2.12.0');
-      assert.strictEqual(prodMeta.versionCode, 280);
-      assert.strictEqual(prodMeta.displayBuild, '28');
+      assert.strictEqual(prodMeta.versionName, '2.12.1');
+      assert.strictEqual(prodMeta.versionCode, 281);
+      assert.strictEqual(prodMeta.displayBuild, '28.1');
       assert.strictEqual(prodMeta.releaseChannel, 'production');
       assert.strictEqual(prodMeta.isPreview, false);
-      assert.strictEqual(prodMeta.latestApproved.versionName, '2.12.0');
-      assert.strictEqual(prodMeta.latestApproved.versionCode, 280);
-      assert.strictEqual(prodMeta.latestApproved.displayBuild, '28');
+      assert.strictEqual(prodMeta.latestApproved.versionName, '2.12.1');
+      assert.strictEqual(prodMeta.latestApproved.versionCode, 281);
+      assert.strictEqual(prodMeta.latestApproved.displayBuild, '28.1');
       assert.strictEqual(prodMeta.canonicalAppUrl, 'https://taskly-todo-app-4z1c.vercel.app');
 
       const previewMeta = VersionService.getVersionMetadata({
@@ -54,14 +54,14 @@ describe('Taskly Production Deployment, Version Consistency & PWA Auto-Sync Audi
         isPreview: true,
         appUrl: 'https://taskly-todo-app-4z1c.vercel.app'
       });
-      assert.strictEqual(previewMeta.versionName, '2.12.0-preview');
-      assert.strictEqual(previewMeta.versionCode, 280);
-      assert.strictEqual(previewMeta.displayBuild, '28');
+      assert.strictEqual(previewMeta.versionName, '2.12.1-preview');
+      assert.strictEqual(previewMeta.versionCode, 281);
+      assert.strictEqual(previewMeta.displayBuild, '28.1');
       assert.strictEqual(previewMeta.releaseChannel, 'preview');
       assert.strictEqual(previewMeta.isPreview, true);
       assert.strictEqual(previewMeta.apkDownloadUrl, null);
-      assert.strictEqual(previewMeta.latestApproved.versionName, '2.12.0');
-      assert.strictEqual(previewMeta.latestApproved.versionCode, 280);
+      assert.strictEqual(previewMeta.latestApproved.versionName, '2.12.1');
+      assert.strictEqual(previewMeta.latestApproved.versionCode, 281);
 
       const serialized = JSON.stringify({ prodMeta, previewMeta });
       assert.ok(!serialized.includes('SUPABASE_SERVICE_ROLE_KEY'));
@@ -69,25 +69,25 @@ describe('Taskly Production Deployment, Version Consistency & PWA Auto-Sync Audi
       assert.ok(!serialized.includes('signingCertSha256'));
     });
 
-    test('public/preview-manifest.json and public/index.html fallback spans reflect Build 28 with zero stale Build 12/14/16 text', () => {
-      assert.strictEqual(PREVIEW_MANIFEST.previewVersion, '2.12.0-preview');
-      assert.strictEqual(PREVIEW_MANIFEST.latestVersion, '2.12.0');
-      assert.strictEqual(PREVIEW_MANIFEST.versionCode, 280);
-      assert.strictEqual(PREVIEW_MANIFEST.displayBuild, '28');
+    test('public/preview-manifest.json and public/index.html fallback spans reflect Build 28.1 with zero stale Build 12/14/16 text', () => {
+      assert.strictEqual(PREVIEW_MANIFEST.previewVersion, '2.12.1-preview');
+      assert.strictEqual(PREVIEW_MANIFEST.latestVersion, '2.12.1');
+      assert.strictEqual(PREVIEW_MANIFEST.versionCode, 281);
+      assert.strictEqual(PREVIEW_MANIFEST.displayBuild, '28.1');
       assert.strictEqual(PREVIEW_MANIFEST.apkDownloadUrl, null);
       assert.strictEqual(PREVIEW_MANIFEST.sha256, null);
 
       const nonPreviewApproved = PREVIEW_MANIFEST.history.find((item) => item.releaseStage !== 'preview');
       assert.ok(nonPreviewApproved, 'Preview manifest history must contain an approved baseline release');
-      assert.strictEqual(nonPreviewApproved.versionName || nonPreviewApproved.version, '2.12.0');
-      assert.strictEqual(nonPreviewApproved.versionCode, 280);
-      assert.strictEqual(nonPreviewApproved.displayBuild, '28');
+      assert.strictEqual(nonPreviewApproved.versionName || nonPreviewApproved.version, '2.12.1');
+      assert.strictEqual(nonPreviewApproved.versionCode, 281);
+      assert.strictEqual(nonPreviewApproved.displayBuild, '28.1');
 
-      assert.strictEqual(extractTagContentById(INDEX_HTML, 'val-installed-version'), 'v2.12.0 (Build 28)');
-      assert.strictEqual(extractTagContentById(INDEX_HTML, 'val-latest-version'), 'v2.12.0 (Build 28)');
-      assert.strictEqual(extractTagContentById(INDEX_HTML, 'whats-new-hero-version-pill'), 'Version 2.12.0 (Build 28)');
-      assert.strictEqual(extractTagContentById(INDEX_HTML, 'announcement-installed-version'), 'v2.12.0 (Build 28)');
-      assert.strictEqual(extractTagContentById(INDEX_HTML, 'announcement-available-version'), 'v2.12.0 (Build 28)');
+      assert.strictEqual(extractTagContentById(INDEX_HTML, 'val-installed-version'), 'v2.12.1 (Build 28.1)');
+      assert.strictEqual(extractTagContentById(INDEX_HTML, 'val-latest-version'), 'v2.12.1 (Build 28.1)');
+      assert.strictEqual(extractTagContentById(INDEX_HTML, 'whats-new-hero-version-pill'), 'Version 2.12.1 (Build 28.1)');
+      assert.strictEqual(extractTagContentById(INDEX_HTML, 'announcement-installed-version'), 'v2.12.1 (Build 28.1)');
+      assert.strictEqual(extractTagContentById(INDEX_HTML, 'announcement-available-version'), 'v2.12.1 (Build 28.1)');
       assert.ok(!extractTagContentById(INDEX_HTML, 'whats-new-banner-subtitle').includes('Build 16'));
       assert.ok(!extractTagContentById(INDEX_HTML, 'whats-new-banner-subtitle').includes('v2.4.0'));
     });
@@ -168,10 +168,10 @@ describe('Taskly Production Deployment, Version Consistency & PWA Auto-Sync Audi
       assert.strictEqual(apiProd.status, 200);
       assert.ok((apiProd.headers['cache-control'] || '').includes('no-store'));
       const prodJson = JSON.parse(apiProd.body);
-      assert.strictEqual(prodJson.versionName, '2.12.0');
-      assert.strictEqual(prodJson.versionCode, 280);
-      assert.strictEqual(prodJson.displayBuild, '28');
-      assert.strictEqual(prodJson.latestApproved.versionName, '2.12.0');
+      assert.strictEqual(prodJson.versionName, '2.12.1');
+      assert.strictEqual(prodJson.versionCode, 281);
+      assert.strictEqual(prodJson.displayBuild, '28.1');
+      assert.strictEqual(prodJson.latestApproved.versionName, '2.12.1');
 
       const apiPreview = await requestPath('/api/version', { Host: 'taskly-git-feature.vercel.app' });
       assert.strictEqual(apiPreview.status, 200);

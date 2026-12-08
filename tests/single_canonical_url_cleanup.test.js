@@ -130,8 +130,8 @@ describe('Taskly — Single Canonical URL Cleanup Verification Suite', () => {
     assert.deepStrictEqual(manifestWeb, manifestJson);
     assert.ok(appJs.includes(`const CANONICAL_PRODUCTION_URL = '${CANONICAL_URL}';`));
     assert.ok(appJs.includes("navigator.serviceWorker.register('/sw.js', { scope: '/' })"));
-    assert.strictEqual(versionManifest.latestVersion, '2.12.0');
-    assert.strictEqual(versionManifest.versionCode, 280);
+    assert.strictEqual(versionManifest.latestVersion, '2.12.1');
+    assert.strictEqual(versionManifest.versionCode, 281);
   });
 
   test('4. Express CORS restricts access to canonical origin, verified team previews, Capacitor, and non-prod localhost', async () => {
@@ -233,8 +233,8 @@ describe('Taskly — Single Canonical URL Cleanup Verification Suite', () => {
       assert.strictEqual(res.status, 200);
       const data = JSON.parse(res.body);
       assert.strictEqual(data.canonicalAppUrl, CANONICAL_URL);
-      assert.strictEqual(data.versionName, '2.12.0');
-      assert.strictEqual(data.versionCode, 280);
+      assert.strictEqual(data.versionName, '2.12.1');
+      assert.strictEqual(data.versionCode, 281);
       assert.strictEqual(data.releaseChannel, 'production');
     } finally {
       if (prevVercel !== undefined) process.env.VERCEL = prevVercel; else delete process.env.VERCEL;
