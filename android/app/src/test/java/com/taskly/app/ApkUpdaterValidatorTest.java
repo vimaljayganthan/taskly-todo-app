@@ -415,39 +415,31 @@ public class ApkUpdaterValidatorTest {
         assertTrue("Expected releases/version-manifest.json to exist", externalManifest.exists());
 
         String manifestJson = new String(Files.readAllBytes(externalManifest.toPath()), StandardCharsets.UTF_8);
-        java.util.regex.Matcher topApkMatcher = java.util.regex.Pattern.compile("\"apkFileName\"\\s*:\\s*\"([^\"]+\\.apk)\"").matcher(manifestJson);
-        java.util.regex.Matcher topShaMatcher = java.util.regex.Pattern.compile("\"sha256\"\\s*:\\s*\"([a-fA-F0-9]{64})\"").matcher(manifestJson);
-        java.util.regex.Matcher topSizeMatcher = java.util.regex.Pattern.compile("\"fileSizeBytes\"\\s*:\\s*(\\d+)").matcher(manifestJson);
-        assertTrue("Manifest must contain apkFileName", topApkMatcher.find());
-        assertTrue("Manifest must contain 64-hex sha256", topShaMatcher.find());
-        assertTrue("Manifest must contain fileSizeBytes", topSizeMatcher.find());
+        java.util.regex.Matcher apkNameMatcher = java.util.regex.Pattern.compile("\"apkFileName\"\\s*:\\s*\"([^\"]+\\.apk)\"").matcher(manifestJson);
+        java.util.regex.Matcher shaMatcher = java.util.regex.Pattern.compile("\"sha256\"\\s*:\\s*\"([a-fA-F0-9]{64})\"").matcher(manifestJson);
+        java.util.regex.Matcher sizeMatcher = java.util.regex.Pattern.compile("\"fileSizeBytes\"\\s*:\\s*(\\d+)").matcher(manifestJson);
+        assertTrue("Manifest must contain apkFileName", apkNameMatcher.find());
+        assertTrue("Manifest must contain 64-hex sha256", shaMatcher.find());
+        assertTrue("Manifest must contain fileSizeBytes", sizeMatcher.find());
 
-        // Validate published Build 28 APK present on CI runners while Build 28.1 release asset is pending PR merge
-        int b28Start = manifestJson.indexOf("\"versionCode\": 280");
-        int b27Start = manifestJson.indexOf("\"versionCode\": 270", Math.max(0, b28Start));
-        assertTrue("Expected Build 28 history entry in manifest", b28Start >= 0 && b27Start > b28Start);
-        String b28Slice = manifestJson.substring(b28Start, b27Start);
-        java.util.regex.Matcher shaMatcher = java.util.regex.Pattern.compile("\"sha256\"\\s*:\\s*\"([a-fA-F0-9]{64})\"").matcher(b28Slice);
-        java.util.regex.Matcher sizeMatcher = java.util.regex.Pattern.compile("\"fileSizeBytes\"\\s*:\\s*(\\d+)").matcher(b28Slice);
-        assertTrue("Build 28 history entry must contain 64-hex sha256", shaMatcher.find());
-        assertTrue("Build 28 history entry must contain fileSizeBytes", sizeMatcher.find());
-
-        String publishedApkName = "taskly-v2.12.0.apk";
-        File realPublishedApk = resolveProjectFile("releases/" + publishedApkName);
+        String currentApkName = apkNameMatcher.group(1);
+        File realCurrentApk = resolveProjectFile("releases/" + currentApkName);
+        File realBuild28Apk = resolveProjectFile("releases/taskly-v2.12.0.apk");
         File realBuild27Apk = resolveProjectFile("releases/taskly-v2.11.0.apk");
         File realBuild25Apk = resolveProjectFile("releases/taskly-v2.10.0.apk");
         File realBuild24Apk = resolveProjectFile("releases/taskly-v2.9.0.apk");
-        assertTrue("Expected releases/" + publishedApkName + " to exist", realPublishedApk.exists());
+        assertTrue("Expected releases/" + currentApkName + " to exist", realCurrentApk.exists());
+        assertTrue("Expected releases/taskly-v2.12.0.apk to remain preserved", realBuild28Apk.exists());
         assertTrue("Expected releases/taskly-v2.11.0.apk to remain preserved", realBuild27Apk.exists());
         assertTrue("Expected releases/taskly-v2.10.0.apk to remain preserved", realBuild25Apk.exists());
         assertTrue("Expected releases/taskly-v2.9.0.apk to remain preserved", realBuild24Apk.exists());
 
         String expectedSha256 = shaMatcher.group(1);
         long expectedFileSize = Long.parseLong(sizeMatcher.group(1));
-        byte[] realApkBytes = Files.readAllBytes(realPublishedApk.toPath());
+        byte[] realApkBytes = Files.readAllBytes(realCurrentApk.toPath());
         assertEquals("APK byte length must match manifest fileSizeBytes", expectedFileSize, realApkBytes.length);
 
-        String routePath = "/" + publishedApkName;
+        String routePath = "/" + currentApkName;
         routes.put(routePath, out -> writeResponse(out, 200, "application/vnd.android.package-archive", realApkBytes));
 
         File dest = new File(tmpFolder.getRoot(), "downloaded-current.apk");
