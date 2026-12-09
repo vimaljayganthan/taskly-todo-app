@@ -167,12 +167,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 5. Strict Bypass: Release manifests, version history, service worker, and downloadable APK binaries
+  // 5. Strict Bypass: Release manifests, version history, service worker, SEO pages/files, and downloadable APK binaries
   if (
     url.pathname.startsWith('/releases/') ||
     url.pathname.includes('-manifest.json') ||
     url.pathname.endsWith('/release-history.json') ||
     url.pathname === '/sw.js' ||
+    url.pathname === '/robots.txt' ||
+    url.pathname === '/sitemap.xml' ||
+    url.pathname.startsWith('/daily-planner') ||
+    url.pathname.startsWith('/routine-tracker') ||
+    url.pathname.startsWith('/todo-list') ||
     url.pathname.toLowerCase().endsWith('.apk')
   ) {
     return;
