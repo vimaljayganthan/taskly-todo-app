@@ -438,19 +438,33 @@ class SupabaseStorageAdapter {
     try {
       const q = this.client.from(this.tombstoneTable);
       if (q && typeof q.upsert === 'function') {
-        const { data, error } = await q
-          .select('todo_id, deleted_at, user_id')
-          .eq('user_id', validUserId);
-        if (error) {
-          if (!this._isMissingTableError(error, this.tombstoneTable)) {
-            throw error;
+        const PAGE_SIZE = 1000;
+        let offset = 0;
+        while (true) {
+          let query = q
+            .select('todo_id, deleted_at, user_id')
+            .eq('user_id', validUserId);
+          const supportsRange = Boolean(query && typeof query.range === 'function');
+          if (supportsRange) {
+            query = query.range(offset, offset + PAGE_SIZE - 1);
           }
-        } else if (Array.isArray(data)) {
-          for (const row of data) {
+          const { data, error } = await query;
+          if (error) {
+            if (!this._isMissingTableError(error, this.tombstoneTable)) {
+              throw error;
+            }
+            break;
+          }
+          const rows = Array.isArray(data) ? data : [];
+          for (const row of rows) {
             if (row && row.todo_id && (!row.user_id || row.user_id === validUserId)) {
               results.set(row.todo_id, { id: row.todo_id, deletedAt: row.deleted_at || null });
             }
           }
+          if (!supportsRange || rows.length < PAGE_SIZE) {
+            break;
+          }
+          offset += PAGE_SIZE;
         }
       }
     } catch (err) {
@@ -472,16 +486,32 @@ class SupabaseStorageAdapter {
   async getAllTasks(userId) {
     const validUserId = this._validateUserId(userId, 'getAllTasks');
     try {
-      const { data, error } = await this.client
-        .from(this.tableName)
-        .select('*')
-        .eq('user_id', validUserId)
-        .order('created_at', { ascending: false });
+      const PAGE_SIZE = 1000;
+      const allRows = [];
+      let offset = 0;
+      while (true) {
+        let query = this.client
+          .from(this.tableName)
+          .select('*')
+          .eq('user_id', validUserId)
+          .order('created_at', { ascending: false });
+        const supportsRange = Boolean(query && typeof query.range === 'function');
+        if (supportsRange) {
+          query = query.range(offset, offset + PAGE_SIZE - 1);
+        }
+        const { data, error } = await query;
 
-      if (error) {
-        throw error;
+        if (error) {
+          throw error;
+        }
+        const page = Array.isArray(data) ? data : [];
+        allRows.push(...page);
+        if (!supportsRange || page.length < PAGE_SIZE) {
+          break;
+        }
+        offset += PAGE_SIZE;
       }
-      return (data || []).map(row => this._mapFromDb(row));
+      return allRows.map(row => this._mapFromDb(row));
     } catch (err) {
       console.error('[SupabaseStorageAdapter] Error fetching tasks:', err.message || err);
       throw new Error(`Supabase query failed: ${err.message || err}`);

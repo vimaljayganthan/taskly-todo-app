@@ -575,16 +575,38 @@ class SupabaseSmartListAdapter {
     const validUserId = this._validateUserId(userId, 'getRoutines');
     const cleanDate = date ? toYmdString(date) : null;
 
-    const [rows, markers] = await Promise.all([
-      this._exec(
+    const fetchActiveRoutines = async () => {
+      const baseQuery = this.client
+        .from(this.tables.routines)
+        .select('*')
+        .eq('user_id', validUserId);
+      const supportsIsFilter = Boolean(baseQuery && typeof baseQuery.is === 'function');
+      if (supportsIsFilter) {
+        try {
+          return await this._exec(
+            baseQuery
+              .is('deleted_at', null)
+              .order('order_index', { ascending: true })
+              .order('created_at', { ascending: true }),
+            'getRoutines'
+          );
+        } catch (err) {
+          if (!this._isMissingColumnError(err)) throw err;
+        }
+      }
+      return this._exec(
         this.client
           .from(this.tables.routines)
           .select('*')
           .eq('user_id', validUserId)
           .order('order_index', { ascending: true })
           .order('created_at', { ascending: true }),
-        'getRoutines'
-      ),
+        'getRoutinesFallback'
+      );
+    };
+
+    const [rows, markers] = await Promise.all([
+      fetchActiveRoutines(),
       this._fetchMarkerCompletions(validUserId)
     ]);
 
