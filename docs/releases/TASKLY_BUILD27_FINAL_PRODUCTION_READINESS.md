@@ -24,11 +24,11 @@
   - `npm run test:release-artifacts` (`APKSIGNER_BIN` 36.0.0): **`3/3` passed**.
   - Android `:app:testDebugUnitTest`: **`13/13` passed** (`ExampleUnitTest`: `1`, `ApkUpdaterValidatorTest`: `12`).
   - `docker build -t taskly-app:test .`: **passed**.
-- **Stage A Build 27 APK ([android/app/build/outputs/apk/release/app-release.apk](../../android/app/build/outputs/apk/release/app-release.apk)):**
+- **Stage A Build 27 APK (`android/app/build/outputs/apk/release/app-release.apk`, published to `releases/taskly-v2.11.0.apk`):**
   - `com.taskly.app`, `versionName "2.11.0"`, `versionCode 270`, `minSdkVersion 24`, `targetSdkVersion 36`, `19,260,774` bytes (`18.4 MB`).
   - **APK SHA-256:** `81fe5c4b6f7692c636888f961db84999a3ce8e73e10aea24343ba46cfe449ebb`.
   - **Signer Cert SHA-256:** `d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce`.
-  - Capacitor Android & iOS web bundles match `public/`; Stage A [releases/draft-release.json](../../releases/draft-release.json) and [releases/v2110_notes.txt](../../releases/v2110_notes.txt) prepared cleanly; Build 1–25 baseline untouched.
+  - Capacitor Android & iOS web bundles match `public/`; Stage A `releases/draft-release.json` (consumed upon Stage B release) and [releases/v2110_notes.txt](../../releases/v2110_notes.txt) prepared cleanly; Build 1–25 baseline untouched.
 
 ---
 
@@ -86,7 +86,7 @@
 2. **Backup & PITR State Unverified:** Production Database → Backups (latest timestamp, PITR status, recovery window, plan restrictions) must be verified and a snapshot/dump taken before any DDL.
 3. **Missing Production Migrations:** Migration **`011`** ([scripts/prod_011_todo_backup_completed_at.sql](../../scripts/prod_011_todo_backup_completed_at.sql)) and Migration **`012`** ([scripts/prod_012_todo_tombstones.sql](../../scripts/prod_012_todo_tombstones.sql)) are missing in `liucmamlownxfshnaxtc` (and conditional Migration `010` must be confirmed clean or applied if constraints/indexes are missing).
 4. **Physical-Device Verification Pending:** None of the 8 hardware checks in [BUILD_27_FINAL_RELEASE_READINESS.md](BUILD_27_FINAL_RELEASE_READINESS.md#5-physical-device-manual-test-report) have been executed on real Android/Web devices.
-5. **Git Branch Merge & Stage B Promotion Pending:** Build 27 changes sit on `ci/build-27-validation` (`42c0b37`) rather than `main`, and Stage A ([releases/draft-release.json](../../releases/draft-release.json)) awaits owner approval for Stage B publication & PWA/Vercel deployment alignment.
+5. **Git Branch Merge & Stage B Promotion Pending:** Build 27 changes sit on `ci/build-27-validation` (`42c0b37`) rather than `main`, and Stage A (`releases/draft-release.json`, consumed upon Stage B release) awaits owner approval for Stage B publication & PWA/Vercel deployment alignment.
 
 ---
 
@@ -101,7 +101,7 @@
    - Run [scripts/prod_012_todo_tombstones.sql](../../scripts/prod_012_todo_tombstones.sql).
    - Re-run [scripts/prod_remaining_read_only_audit.sql](../../scripts/prod_remaining_read_only_audit.sql) to verify `PRESENT` across all `010`–`012` checks.
 3. **Physical-Device Sideload Validation:**
-   - Install signed Stage A [app-release.apk](../../android/app/build/outputs/apk/release/app-release.apk) on physical Android hardware and verify all 8 manual checks against production `liucmamlownxfshnaxtc` post-migration.
+   - Install signed Stage A `android/app/build/outputs/apk/release/app-release.apk` on physical Android hardware and verify all 8 manual checks against production `liucmamlownxfshnaxtc` post-migration.
 4. **Code Merge, Production Web Deploy & Stage B Publication:**
    - Merge PR to `main` (preserving CI pass on `main`).
    - Deploy updated web/PWA backend & frontend to Vercel (`taskly-todo-app-4z1c.vercel.app`) so browser clients also write `todo_tombstones` via `delete_todo_with_tombstone` and enforce `410 TODO_DELETED`.

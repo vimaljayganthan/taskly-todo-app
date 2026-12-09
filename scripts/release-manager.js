@@ -20,6 +20,7 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
 const { execSync } = require('child_process');
@@ -59,8 +60,7 @@ function findApksigner() {
   const possibleHomes = [
     process.env.ANDROID_HOME,
     process.env.ANDROID_SDK_ROOT,
-    path.join(process.env.HOME || '', 'Library', 'Android', 'sdk'),
-    '/Users/vimaljayganthan/Library/Android/sdk'
+    path.join(process.env.HOME || os.homedir() || '', 'Library', 'Android', 'sdk')
   ].filter(Boolean);
 
   for (const home of possibleHomes) {
