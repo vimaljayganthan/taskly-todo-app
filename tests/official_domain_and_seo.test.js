@@ -155,6 +155,21 @@ describe('Taskly — Official Domain & Google SEO Regression Suite', () => {
     assert.strictEqual(homeRes.status, 200);
     assert.ok(homeRes.body.includes('<title>Taskly — To-Do List &amp; Task Manager</title>'));
     assert.ok(homeRes.body.includes('<meta name="robots" content="index, follow'));
+    const gscTag = '<meta name="google-site-verification" content="WGfp0HkqmrjEhujs8Tyw7bi5Hu3Y2wfO8Y7OZVgoKwQ" />';
+    const gscMatches = homeRes.body.match(/<meta\s+name="google-site-verification"[^>]*>/g) || [];
+    assert.strictEqual(gscMatches.length, 1, 'Expected exactly one google-site-verification meta tag');
+    assert.ok(homeRes.body.includes(gscTag));
+    const headEndIdx = homeRes.body.indexOf('</head>');
+    assert.ok(headEndIdx > 0 && homeRes.body.indexOf(gscTag) < headEndIdx, 'Expected verification tag inside <head>');
+
+    const androidIndexPath = path.join(ROOT_DIR, 'android', 'app', 'src', 'main', 'assets', 'public', 'index.html');
+    const iosIndexPath = path.join(ROOT_DIR, 'ios', 'App', 'App', 'public', 'index.html');
+    if (fs.existsSync(androidIndexPath)) {
+      assert.strictEqual(fs.readFileSync(androidIndexPath, 'utf8'), homeRes.body, 'Android Capacitor index.html mirror must match public/index.html');
+    }
+    if (fs.existsSync(iosIndexPath)) {
+      assert.strictEqual(fs.readFileSync(iosIndexPath, 'utf8'), homeRes.body, 'iOS Capacitor index.html mirror must match public/index.html');
+    }
     assert.ok(homeRes.body.includes(`<link rel="canonical" href="${OFFICIAL_WEB_URL}/">`));
     assert.ok(homeRes.body.includes(`<meta property="og:url" content="${OFFICIAL_WEB_URL}/">`));
     assert.ok(homeRes.body.includes(`<meta property="og:image" content="${OFFICIAL_WEB_URL}/icon-512.png">`));
