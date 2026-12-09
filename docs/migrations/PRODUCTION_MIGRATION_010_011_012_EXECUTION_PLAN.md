@@ -14,12 +14,12 @@
    > [!IMPORTANT]
    > `SET LOCAL taskly.target_project_ref = 'liucmamlownxfshnaxtc'` inside each `scripts/prod_*.sql` script is a PostgreSQL custom-setting **operator assertion only** — PostgreSQL settings do **not** authoritatively detect which Supabase project a SQL editor tab is connected to. Still, each production script fails closed if any staging ref (`dhuxdiqtxdogsmdbgpzd`, `mbmqybxwibvqzomssopw`) or `staging` env setting is active.
 2. **Never Use Staging Scripts Against Production:**
-   Do **not** execute [scripts/010_smart_lists_adapter_columns.sql](scripts/010_smart_lists_adapter_columns.sql), [scripts/011_todo_backup_completed_at.sql](scripts/011_todo_backup_completed_at.sql), or [scripts/012_todo_tombstones.sql](scripts/012_todo_tombstones.sql) on production; they remain locked to staging `dhuxdiqtxdogsmdbgpzd` and reject `liucmamlownxfshnaxtc`.
+   Do **not** execute [scripts/010_smart_lists_adapter_columns.sql](../../scripts/010_smart_lists_adapter_columns.sql), [scripts/011_todo_backup_completed_at.sql](../../scripts/011_todo_backup_completed_at.sql), or [scripts/012_todo_tombstones.sql](../../scripts/012_todo_tombstones.sql) on production; they remain locked to staging `dhuxdiqtxdogsmdbgpzd` and reject `liucmamlownxfshnaxtc`.
 3. **Production-Authorized Files to Use (Separate, Per-Migration):**
-   - Step 0 (Read-Only Check): [scripts/prod_010_011_012_read_only_check.sql](scripts/prod_010_011_012_read_only_check.sql)
-   - Step 1 (Conditional on `010` Check): [scripts/prod_010_smart_lists_adapter_columns.sql](scripts/prod_010_smart_lists_adapter_columns.sql)
-   - Step 2: [scripts/prod_011_todo_backup_completed_at.sql](scripts/prod_011_todo_backup_completed_at.sql)
-   - Step 3: [scripts/prod_012_todo_tombstones.sql](scripts/prod_012_todo_tombstones.sql)
+   - Step 0 (Read-Only Check): [scripts/prod_010_011_012_read_only_check.sql](../../scripts/prod_010_011_012_read_only_check.sql)
+   - Step 1 (Conditional on `010` Check): [scripts/prod_010_smart_lists_adapter_columns.sql](../../scripts/prod_010_smart_lists_adapter_columns.sql)
+   - Step 2: [scripts/prod_011_todo_backup_completed_at.sql](../../scripts/prod_011_todo_backup_completed_at.sql)
+   - Step 3: [scripts/prod_012_todo_tombstones.sql](../../scripts/prod_012_todo_tombstones.sql)
 
 ---
 
@@ -39,7 +39,7 @@
 
 Before executing any DDL:
 1. Complete the Supabase Dashboard backup/snapshot procedure documented in [PRODUCTION_MIGRATION_010_011_012_ROLLBACK_PLAN.md](PRODUCTION_MIGRATION_010_011_012_ROLLBACK_PLAN.md).
-2. Open Supabase Dashboard → Project **`liucmamlownxfshnaxtc`** → SQL Editor and run the entire [scripts/prod_010_011_012_read_only_check.sql](scripts/prod_010_011_012_read_only_check.sql) script verbatim (contains `SELECT` queries only).
+2. Open Supabase Dashboard → Project **`liucmamlownxfshnaxtc`** → SQL Editor and run the entire [scripts/prod_010_011_012_read_only_check.sql](../../scripts/prod_010_011_012_read_only_check.sql) script verbatim (contains `SELECT` queries only).
 3. Inspect and record:
    - **Query 1A/1B:** Whether any of the 10 expected `010` columns (`start_date`, `end_date`, `recurrence`, `deleted_at`, `is_reconciled`, `routines_snapshot`, `status_badge`, `closing_statement`, `deleted_report_dates`, `timezone`) or `003`–`005` predecessor columns are missing, and whether `authenticated` holds any unexpected grant (such as `MAINTAIN`) on Smart Lists tables.
    - **Query 2A/2B/2C:** Confirms `todos` columns (`user_id uuid NOT NULL`, `completed bool`, `created_at timestamptz`, `updated_at timestamptz`), `todos.relrowsecurity = true`, **`todos.relforcerowsecurity = true`**, and row counts for `completed = true` vs `completed = false`.
@@ -51,7 +51,7 @@ Before executing any DDL:
 
 ### Step 1 (Conditional): Migration `010` — Smart Lists Adapter Columns
 Execute **only if Step 0 (`1A`/`1B`) shows missing `010` columns, missing constraints (`chk_smart_routines_recurrence`, `chk_smart_routines_date_range`), or missing `idx_smart_routines_user_active`**.
-- **Script:** [scripts/prod_010_smart_lists_adapter_columns.sql](scripts/prod_010_smart_lists_adapter_columns.sql) (`BEGIN; ... COMMIT;`)
+- **Script:** [scripts/prod_010_smart_lists_adapter_columns.sql](../../scripts/prod_010_smart_lists_adapter_columns.sql) (`BEGIN; ... COMMIT;`)
 - **Preconditions:**
   - Base `smart_routines`, `smart_routine_completions`, `smart_routine_reports`, `smart_routine_settings` tables exist (`002`).
   - Predecessor columns `smart_routine_completions.status` (`003`), `smart_routine_reports.is_streak_qualified` (`003`), `smart_routine_completions.original_date` (`004`), `smart_routine_settings.streak_reset_at` (`004`), `smart_routine_completions.title_override` (`005`) exist.
@@ -63,14 +63,14 @@ Execute **only if Step 0 (`1A`/`1B`) shows missing `010` columns, missing constr
   - Safely inspects and drops redundant `idx_smart_completions_user_routine_date` only if verified non-unique, non-constraint-owned, and covered by `uq_smart_completions_user_routine_date`.
   - Re-asserts `ENABLE ROW LEVEL SECURITY`, revokes `anon`/`PUBLIC` and `REFERENCES, TRIGGER, TRUNCATE` from `authenticated`, verifies 4-table ACLs + all 16 policies, emits `NOTIFY pgrst, 'reload schema'`, and `COMMIT`s.
 - **Expected Result:** Clean `COMMIT` with zero exceptions.
-- **Post-Execution Verification:** Re-run Queries `1A`, `1B`, `2C`, and `3B` from [scripts/prod_010_011_012_read_only_check.sql](scripts/prod_010_011_012_read_only_check.sql) (`10/10` `PRESENT`, 16 policies, `idx_smart_routines_user_active` `indisvalid = true`, `auth` privs `{DELETE,INSERT,SELECT,UPDATE}`).
+- **Post-Execution Verification:** Re-run Queries `1A`, `1B`, `2C`, and `3B` from [scripts/prod_010_011_012_read_only_check.sql](../../scripts/prod_010_011_012_read_only_check.sql) (`10/10` `PRESENT`, 16 policies, `idx_smart_routines_user_active` `indisvalid = true`, `auth` privs `{DELETE,INSERT,SELECT,UPDATE}`).
 - **Failure Conditions (Atomic Rollback on Any Error):** Missing predecessor columns (`42703`/`42P01`), conflicting column type/default, `FORCE RLS = true`, unexpected policy name/expression, or unexpected `authenticated` table privilege (e.g. `MAINTAIN`).
 - **Rollback Reference:** See [PRODUCTION_MIGRATION_010_011_012_ROLLBACK_PLAN.md](PRODUCTION_MIGRATION_010_011_012_ROLLBACK_PLAN.md#21-migration-010-rollback-analysis) *(not safely reversible without data loss once new `010` field data or ACL/index state must be restored)*.
 
 ---
 
 ### Step 2: Migration `011` — Persistent Todo Backup Completion Timestamp
-- **Script:** [scripts/prod_011_todo_backup_completed_at.sql](scripts/prod_011_todo_backup_completed_at.sql) (`BEGIN; ... COMMIT;`)
+- **Script:** [scripts/prod_011_todo_backup_completed_at.sql](../../scripts/prod_011_todo_backup_completed_at.sql) (`BEGIN; ... COMMIT;`)
 - **Preconditions:**
   - `public.todos` exists with `user_id` (`uuid`, `NOT NULL`), `completed` (`bool`), `created_at` (`timestamptz`), `updated_at` (`timestamptz`).
   - `public.todos` has **both** `ENABLE ROW LEVEL SECURITY` (`true`) and `FORCE ROW LEVEL SECURITY` (`true`) (from Migration `001`).
@@ -83,14 +83,14 @@ Execute **only if Step 0 (`1A`/`1B`) shows missing `010` columns, missing constr
   - Fail-closed post-check verifies column definition, index validity/readiness/non-uniqueness/`btree`/`[user_id ASC, completed_at DESC]`, and preserved `ENABLE` + `FORCE RLS`; emits `NOTIFY pgrst, 'reload schema'`, and `COMMIT`s.
 - **Expected Result:** Clean `COMMIT` with zero exceptions.
 - **Locking Consideration:** `ALTER TABLE ... ADD COLUMN ... DEFAULT NULL` is metadata-only in PostgreSQL 14+, while `UPDATE public.todos` locks matching completed rows and `CREATE INDEX` acquires `SHARE` lock (blocks writes briefly while building index; execute during low-traffic window).
-- **Post-Execution Verification:** Re-run Queries `2A`, `2C`, and `2D` from [scripts/prod_010_011_012_read_only_check.sql](scripts/prod_010_011_012_read_only_check.sql), plus verify zero `completed = true AND completed_at IS NULL` and zero `completed = false AND completed_at IS NOT NULL` rows remain.
+- **Post-Execution Verification:** Re-run Queries `2A`, `2C`, and `2D` from [scripts/prod_010_011_012_read_only_check.sql](../../scripts/prod_010_011_012_read_only_check.sql), plus verify zero `completed = true AND completed_at IS NULL` and zero `completed = false AND completed_at IS NOT NULL` rows remain.
 - **Failure Conditions (Atomic Rollback):** Missing `001` columns (`42703`), `FORCE RLS` not enabled (`42501`), pre-existing conflicting `completed_at` or `idx_todos_user_completed_at` definition.
 - **Rollback Reference:** See [PRODUCTION_MIGRATION_010_011_012_ROLLBACK_PLAN.md](PRODUCTION_MIGRATION_010_011_012_ROLLBACK_PLAN.md#22-migration-011-rollback-analysis) *(safe schema drop only before clients write post-011 `completed_at` values; destructive to new `completed_at` timestamps afterward)*.
 
 ---
 
 ### Step 3: Migration `012` — Persistent Server-Side Todo Tombstones
-- **Script:** [scripts/prod_012_todo_tombstones.sql](scripts/prod_012_todo_tombstones.sql) (`BEGIN; ... COMMIT;`)
+- **Script:** [scripts/prod_012_todo_tombstones.sql](../../scripts/prod_012_todo_tombstones.sql) (`BEGIN; ... COMMIT;`)
 - **Preconditions:**
   - `auth.users(id)` and `public.todos` exist.
   - Role `postgres` exists with `rolbypassrls = true`, `SELECT`/`DELETE` privileges on `public.todos`, and `SELECT`/`INSERT`/`UPDATE` on `public.todo_tombstones`.
@@ -105,7 +105,7 @@ Execute **only if Step 0 (`1A`/`1B`) shows missing `010` columns, missing constr
     2. `public.clear_completed_todos_with_tombstones() RETURNS INTEGER`
   - Fail-closed Section `9` validates both RPCs (signatures, return types, `postgres` ownership, `BYPASSRLS`, `SECURITY DEFINER`, `search_path`, exact `proacl` via `aclexplode`), index, RLS (`ENABLE` + `NO FORCE`), policy count (`1`), and `aclexplode` table privileges (`ARRAY['SELECT']` for `authenticated` only), emits `NOTIFY pgrst, 'reload schema'`, and `COMMIT`s.
 - **Expected Result:** Clean `COMMIT` with zero exceptions.
-- **Post-Execution Verification:** Re-run Queries `2C` and `3A`–`3D` from [scripts/prod_010_011_012_read_only_check.sql](scripts/prod_010_011_012_read_only_check.sql).
+- **Post-Execution Verification:** Re-run Queries `2C` and `3A`–`3D` from [scripts/prod_010_011_012_read_only_check.sql](../../scripts/prod_010_011_012_read_only_check.sql).
 - **Failure Conditions (Atomic Rollback):** Existing conflicting `todo_tombstones` table/PK/FK/index, `postgres` lacking `rolbypassrls`, extra RLS policy, pre-existing default grants remaining in `relacl`/`proacl` (e.g. `service_role` or `MAINTAIN`).
 - **Rollback Reference:** See [PRODUCTION_MIGRATION_010_011_012_ROLLBACK_PLAN.md](PRODUCTION_MIGRATION_010_011_012_ROLLBACK_PLAN.md#23-migration-012-rollback-analysis) *(safe to drop before cross-device deletes populate tombstones; removes tombstone records written after `012` if dropped later)*.
 
@@ -113,7 +113,7 @@ Execute **only if Step 0 (`1A`/`1B`) shows missing `010` columns, missing constr
 
 ## 5. Application Compatibility During Staged Migration Rollout
 
-Verified against [storage/taskStore.js](storage/taskStore.js), [storage/supabaseSmartListAdapter.js](storage/supabaseSmartListAdapter.js), [public/app.js](public/app.js), and [server.js](server.js):
+Verified against [storage/taskStore.js](../../storage/taskStore.js), [storage/supabaseSmartListAdapter.js](../../storage/supabaseSmartListAdapter.js), [public/app.js](../../public/app.js), and [server.js](../../server.js):
 
 1. **Before `010`, `011`, `012` are applied (`liucmamlownxfshnaxtc` current baseline):**
    - **PWA (`v2.10.0` / Build 25):** Works normally.

@@ -23,13 +23,20 @@ import subprocess
 import getpass
 from datetime import datetime
 
-KEYSTORE_PATH = os.path.expanduser("/Users/vimaljayganthan/taskly.jks")
-GRADLE_PROPS_PATH = os.path.expanduser("~/.gradle/gradle.properties")
+KEYSTORE_PATH = os.path.expanduser(
+    os.environ.get("TASKLY_STORE_FILE", "~/taskly.jks")
+)
+GRADLE_PROPS_PATH = os.path.expanduser(
+    os.environ.get("GRADLE_PROPS_PATH", "~/.gradle/gradle.properties")
+)
 EXPECTED_SHA256 = "D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE"
-JAVA_HOME = "/Users/vimaljayganthan/Library/Java/JavaVirtualMachines/jbr-21.0.11/Contents/Home"
-KEYTOOL_BIN = os.path.join(JAVA_HOME, "bin", "keytool")
-APKSIGNER_BIN = "/Users/vimaljayganthan/Library/Android/sdk/build-tools/35.0.0/apksigner"
-AAPT2_BIN = "/Users/vimaljayganthan/Library/Android/sdk/build-tools/35.0.0/aapt2"
+JAVA_HOME = os.environ.get("JAVA_HOME") or os.path.expanduser(
+    "~/Library/Java/JavaVirtualMachines/jbr-21.0.11/Contents/Home"
+)
+KEYTOOL_BIN = shutil.which("keytool") or os.path.join(JAVA_HOME, "bin", "keytool")
+ANDROID_SDK_ROOT = os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or os.path.expanduser("~/Library/Android/sdk")
+APKSIGNER_BIN = shutil.which("apksigner") or os.path.join(ANDROID_SDK_ROOT, "build-tools", "36.0.0", "apksigner")
+AAPT2_BIN = shutil.which("aapt2") or os.path.join(ANDROID_SDK_ROOT, "build-tools", "36.0.0", "aapt2")
 REPO_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 

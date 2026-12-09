@@ -10,7 +10,7 @@
 ## 1. Completed Blockers & Verified Evidence
 
 1. **Linux CI Pipeline & 10 Live PostgreSQL 16 Integration Tests (RESOLVED)**
-   - **Fix Applied:** Added `/usr/lib/postgresql/16/bin` lookup to [tests/support_ticket_security_hardening.test.js](tests/support_ticket_security_hardening.test.js), fixed CI checkout handling when gitignored `.env.staging` is absent in [tests/staging_env_isolation.test.js](tests/staging_env_isolation.test.js), and configured [.github/workflows/ci.yml](.github/workflows/ci.yml) on dedicated branch `ci/build-27-validation` (`main` untouched).
+   - **Fix Applied:** Added `/usr/lib/postgresql/16/bin` lookup to [tests/support_ticket_security_hardening.test.js](../../tests/support_ticket_security_hardening.test.js), fixed CI checkout handling when gitignored `.env.staging` is absent in [tests/staging_env_isolation.test.js](../../tests/staging_env_isolation.test.js), and configured [.github/workflows/ci.yml](../../.github/workflows/ci.yml) on dedicated branch `ci/build-27-validation` (`main` untouched).
    - **CI Run Result (All Steps Green):**
      - `npm test` (with `postgresql-16` live cluster): **`1,446` tests, `352` suites, `1,446` passed, `0` failed, `0` skipped** (including `PostgreSQL 16 local test cluster is running and migrations 007 + 009 applied cleanly` and all 10 live security/XSS/RPC tests).
      - `npm run test:release-artifacts` (with `APKSIGNER_BIN=/usr/local/lib/android/sdk/build-tools/36.0.0/apksigner`): **`3` passed, `0` failed, `0` skipped**.
@@ -20,11 +20,11 @@
 2. **Production SQL Scripts & Diagnostic Prepared Safely (RESOLVED — DRY PREPARATION ONLY)**
    - Preserved staging-locked scripts (`scripts/010_smart_lists_adapter_columns.sql`, `scripts/011_todo_backup_completed_at.sql`, `scripts/012_todo_tombstones.sql`) strictly pinned to `dhuxdiqtxdogsmdbgpzd` with production-ref rejection intact.
    - Created production-authorized scripts strictly locked to `liucmamlownxfshnaxtc` (rejecting staging refs `dhuxdiqtxdogsmdbgpzd` and `mbmqybxwibvqzomssopw`, preserving all schema/PK/FK/RLS/index/ownership/ACL checks):
-     - [scripts/prod_010_011_012_read_only_check.sql](scripts/prod_010_011_012_read_only_check.sql) (strictly read-only diagnostic)
-     - [scripts/prod_010_smart_lists_adapter_columns.sql](scripts/prod_010_smart_lists_adapter_columns.sql)
-     - [scripts/prod_011_todo_backup_completed_at.sql](scripts/prod_011_todo_backup_completed_at.sql)
-     - [scripts/prod_012_todo_tombstones.sql](scripts/prod_012_todo_tombstones.sql)
-   - Verified guard separation & read-only invariants via [tests/prod_migration_readiness.test.js](tests/prod_migration_readiness.test.js) (**`3/3` pass** locally and in Linux CI).
+     - [scripts/prod_010_011_012_read_only_check.sql](../../scripts/prod_010_011_012_read_only_check.sql) (strictly read-only diagnostic)
+     - [scripts/prod_010_smart_lists_adapter_columns.sql](../../scripts/prod_010_smart_lists_adapter_columns.sql)
+     - [scripts/prod_011_todo_backup_completed_at.sql](../../scripts/prod_011_todo_backup_completed_at.sql)
+     - [scripts/prod_012_todo_tombstones.sql](../../scripts/prod_012_todo_tombstones.sql)
+   - Verified guard separation & read-only invariants via [tests/prod_migration_readiness.test.js](../../tests/prod_migration_readiness.test.js) (**`3/3` pass** locally and in Linux CI).
 
 3. **Capacitor Asset Parity, Signed Stage A APK, & Release Integrity (VERIFIED)**
    - Web assets in `public/` match `android/app/src/main/assets/public/` and `ios/App/App/public/`.
@@ -33,7 +33,7 @@
      - **File Size:** `19,260,774` bytes (`18.4 MB`)
      - **APK SHA-256:** `81fe5c4b6f7692c636888f961db84999a3ce8e73e10aea24343ba46cfe449ebb`
      - **Signing Cert SHA-256 (`apksigner verify --print-certs`):** `d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce`
-   - **Stage A Draft & Notes:** [releases/draft-release.json](releases/draft-release.json) & [releases/v2110_notes.txt](releases/v2110_notes.txt). Published Builds 1–25 history (`releases/version-manifest.json`, `public/version-manifest.json`, `public/release-history.json`, `releases/taskly-v2.9.0.apk`, `releases/taskly-v2.10.0.apk`, `releases/taskly-v2.10.0.aab`) untouched.
+   - **Stage A Draft & Notes:** [releases/draft-release.json](../../releases/draft-release.json) & [releases/v2110_notes.txt](../../releases/v2110_notes.txt). Published Builds 1–25 history (`releases/version-manifest.json`, `public/version-manifest.json`, `public/release-history.json`, `releases/taskly-v2.9.0.apk`, `releases/taskly-v2.10.0.apk`, `releases/taskly-v2.10.0.aab`) untouched.
    - **Cross-Platform Version Compatibility Confirmed:** Android `2.11.0/270`, PWA `2.10.0/250`, and iOS `2.4.0/160` remain fully compatible with OAuth callbacks (`com.taskly.app://auth/callback` for native; canonical HTTPS/preview origins for web/PWA), `TasklyUpdateManager`, and all platform tests.
 
 ---
@@ -75,12 +75,12 @@ Probed via live production `https://taskly-todo-app-4z1c.vercel.app/api/config` 
 
 ### Production SQL Deployment Plan (Execute Only With Owner Approval)
 1. **Backup:** Create a manual backup/snapshot in Supabase Dashboard for project `liucmamlownxfshnaxtc`.
-2. **Read-Only Audit:** Run [scripts/prod_010_011_012_read_only_check.sql](scripts/prod_010_011_012_read_only_check.sql) in Supabase Dashboard → `liucmamlownxfshnaxtc` → SQL Editor and record missing `010` columns alongside `011` and `012`.
+2. **Read-Only Audit:** Run [scripts/prod_010_011_012_read_only_check.sql](../../scripts/prod_010_011_012_read_only_check.sql) in Supabase Dashboard → `liucmamlownxfshnaxtc` → SQL Editor and record missing `010` columns alongside `011` and `012`.
 3. **Apply Missing Migrations in Order:**
-   - If any `010` columns/constraints are missing: run [scripts/prod_010_smart_lists_adapter_columns.sql](scripts/prod_010_smart_lists_adapter_columns.sql).
-   - Run [scripts/prod_011_todo_backup_completed_at.sql](scripts/prod_011_todo_backup_completed_at.sql).
-   - Run [scripts/prod_012_todo_tombstones.sql](scripts/prod_012_todo_tombstones.sql).
-4. **Post-Apply Verification:** Re-run [scripts/prod_010_011_012_read_only_check.sql](scripts/prod_010_011_012_read_only_check.sql) to confirm all `010`, `011`, and `012` checks report `PRESENT` with expected RLS/ACL/RPC ownership.
+   - If any `010` columns/constraints are missing: run [scripts/prod_010_smart_lists_adapter_columns.sql](../../scripts/prod_010_smart_lists_adapter_columns.sql).
+   - Run [scripts/prod_011_todo_backup_completed_at.sql](../../scripts/prod_011_todo_backup_completed_at.sql).
+   - Run [scripts/prod_012_todo_tombstones.sql](../../scripts/prod_012_todo_tombstones.sql).
+4. **Post-Apply Verification:** Re-run [scripts/prod_010_011_012_read_only_check.sql](../../scripts/prod_010_011_012_read_only_check.sql) to confirm all `010`, `011`, and `012` checks report `PRESENT` with expected RLS/ACL/RPC ownership.
 
 ### Rollback SQL Plan (Emergency Only)
 *(Note: Rolling back `011` removes the `completed_at` column values; snapshot backup is primary recovery.)*

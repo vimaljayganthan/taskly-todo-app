@@ -2,10 +2,13 @@ name: Continuous Integration
 
 on:
   push:
-    branches: [ main, 'ci/**' ]
+    branches: [ main ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   validate-and-test:

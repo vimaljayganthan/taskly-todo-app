@@ -1,294 +1,211 @@
-# Taskly — Production-Ready Task Manager
+# Taskly
 
-Taskly is a modern, responsive, and minimalist task management web application designed for high-focus daily productivity. Built with Node.js and vanilla web technologies, Taskly delivers a lightweight, zero-bloat user experience alongside clean RESTful backend APIs and multi-environment data persistence:
-- **Local Development**: Zero-setup local JSON file storage (`data/todos.json`) with atomic write protection.
-- **Vercel Production**: High-performance, serverless PostgreSQL persistence via **Supabase**.
-- **Container / GCP Cloud Run**: Cloud Firestore Native support.
+**A full-stack daily task manager, habit tracker, and Progressive Web App with cross-platform Android & iOS builds.**
+
+[![Continuous Integration](https://github.com/vimaljayganthan/taskly-todo-app/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/vimaljayganthan/taskly-todo-app/actions/workflows/ci.yml)
+
+- **Production Web App & PWA:** https://taskly-todo-app-4z1c.vercel.app
+- **Latest Android Release:** [Taskly Build 28.1 (`v2.12.1`, `versionCode 281`)](https://github.com/vimaljayganthan/taskly-todo-app/releases/tag/v2.12.1-b28.1)
+
+<p align="center">
+  <img src="public/landing-hero.png" alt="Taskly Hero Preview" width="420" />
+</p>
+
+<p align="center">
+  <img src="public/assets/welcome/scene-1-welcome.webp" alt="Welcome Scene" width="150" />
+  <img src="public/assets/welcome/scene-2-organize.webp" alt="Organize Scene" width="150" />
+  <img src="public/assets/welcome/scene-3-focus.webp" alt="Focus Scene" width="150" />
+  <img src="public/assets/welcome/scene-4-complete.webp" alt="Complete Scene" width="150" />
+  <img src="public/assets/welcome/scene-5-ready.webp" alt="Ready Scene" width="150" />
+</p>
 
 ---
 
-## Features
+## Key Features
 
-- 📝 **Task Management**: Create, view, update, and delete tasks with real-time UI feedback.
-- 📊 **Interactive Statistics Dashboard**: Real-time 4-card overview metrics (Total, Completed with %, Pending, and Overdue) with an interactive segmented progress bar.
-- 🔍 **Dynamic Filtering**: Filter tasks by All, Pending, Overdue, and Done states with bidirectional synchronization between stat cards and filter tabs.
-- ⏰ **Deadline & Due Date Tracking**: Assign due dates with automatic detection of overdue, due-today, and upcoming tasks.
-- 🔤 **Live Character Counter**: Real-time title character counter that warns in bold red when titles exceed 50 characters.
-- 🌓 **Adaptive Light & Dark Themes**: Modern White & Brightened Green light theme and a high-contrast Midnight Obsidian & Neon Green dark theme with persistent local storage.
-- ⚡ **Lightweight Architecture**: Zero frontend bundle overhead—pure HTML5, modern CSS custom properties, and native ES6+ JavaScript.
-- 🛡️ **Vercel Serverless & Supabase Ready**: Engineered for serverless environments where local filesystems are read-only (`/var/task`). Automatically routes through Supabase PostgreSQL over HTTPS.
+- **Task & Priority Management:** Create, edit, filter, prioritize (`High`, `Medium`, `Low`), and categorize tasks with custom categories, search, and offline mutation queuing.
+- **Smart Lists & Daily Habit Streaks:** Recurring daily routines with completion tracking, carry-forward/postpone/cancel workflows, four-state habit status, and automated daily summary reports.
+- **Calendar & Workload Visualization:** Monthly calendar heatmap by priority/category with interactive daily task drill-down and completion parity.
+- **Quick Notes & Productivity Analytics:** Fast reminder capture with custom notification sounds (`public/assets/sounds/`) and multi-metric productivity charts.
+- **Cross-Device Sync & Tombstones:** Per-user Supabase PostgreSQL isolation with Row Level Security (RLS) and deletion tombstone tracking across devices.
+- **PWA Auto-Sync:** Versioned Service Worker (`public/sw.js`), strict `Cache-Control` revalidation headers (`vercel.json`), and centralized `/api/version` release metadata so web and installed PWAs stay synchronized without reinstalling.
+- **Multi-Theme UI & Pet Companions:** Supports four themes (`Pet`, `Day`, `Night`, `Dark`) with illustrated pet companions (`public/assets/pets/`) and accessible high-contrast tokens.
+- **Native Android App (Capacitor):** Signed production APK (`com.taskly.app`) with custom native APK updater (`ApkInstaller` / `ApkUpdaterValidator.java`) validating GitHub Release SHA-256 checksums and signing certificate fingerprints before installation.
 
 ---
 
 ## Technology Stack
 
-- **Runtime**: Node.js (v20+ / v24+)
-- **Backend Framework**: Express.js (v5.3.0)
-- **Frontend**: Vanilla HTML5, CSS3 (Custom Design Tokens), JavaScript (ES6+ Fetch & DOM APIs)
-- **Production Database**: Supabase PostgreSQL (via `@supabase/supabase-js`)
-- **Local Database**: Local JSON (`data/todos.json`) with atomic write protection
-- **Hosting & Serverless**: Vercel Serverless Functions (`api/index.js`, `vercel.json`) / Docker & Google Cloud Run ready
-- **CI/CD**: GitHub Actions automated lint, syntax validation, and test runner
+| Layer | Technology |
+| :--- | :--- |
+| **Frontend & PWA** | Vanilla HTML5, CSS3, ES6+ JavaScript (`public/`), Service Worker (`public/sw.js`), Web App Manifest |
+| **Backend API** | Node.js (v20/v22), Express 5 (`server.js`), Vercel Serverless (`api/index.js`) |
+| **Production Database & Auth** | Supabase PostgreSQL with Row Level Security & Supabase Auth (Email + Google OAuth + PKCE) |
+| **Local / Fallback Storage** | Atomic local JSON stores (`storage/taskStore.js`, `storage/smartListStore.js`) and Firestore adapter option |
+| **Mobile Runtime** | Capacitor 8 (`@capacitor/core`, `@capacitor/android`, `@capacitor/ios`) |
+| **CI/CD & Hosting** | Vercel (Web & API), GitHub Actions (Node + PostgreSQL 16 + Android Gradle + APK/Docker verification), GitHub Releases |
+
+---
+
+## Architecture Overview
+
+```text
+Browser / Installed PWA / Capacitor Android & iOS
+        │
+        ├── Static & PWA Shell ──► vercel.json (no-store on /sw.js, manifests; revalidated app shell)
+        ├── REST & Version API ──► api/index.js ──► server.js (Express 5 + CORS allowlist)
+        │                                               │
+        │                                               ├── services/versionService.js (/api/version)
+        │                                               ├── services/habitStreakService.js
+        │                                               ├── services/dailyReportScheduler.js
+        │                                               ├── storage/taskStore.js
+        │                                               └── storage/supabaseSmartListAdapter.js
+        │
+        └── Persistence ─────────► Supabase PostgreSQL (RLS)  [or Local JSON / Firestore]
+```
 
 ---
 
 ## Project Structure
 
-```
-ToDo/
-├── .env.example                     # Environment variable template
-├── .github/
-│   └── workflows/
-│       ├── ci.yml                   # CI pipeline (lint, automated test suite, Docker verify)
-│       └── deploy-gcp.yml           # CD pipeline for Google Cloud Run
-├── .gitignore                       # Git exclusion rules for node_modules, secrets, and backups
-├── api/
-│   └── index.js                     # Vercel Serverless Function entrypoint
-├── vercel.json                      # Vercel URL rewrite rules for /api and static routes
-├── Dockerfile                       # Multi-stage production container definition
-├── .dockerignore                    # Container build exclusion rules
-├── data/
-│   ├── todos.json                   # Local development task storage (git-ignored)
-│   └── todos.backup.json            # Permanent backup of initial tasks
-├── public/
-│   ├── index.html                   # Semantic single-page application markup
-│   ├── styles.css                   # Theme variables, responsive styles, and animations
-│   └── app.js                       # Client-side reactivity, optimistic UI, and API sync
-├── scripts/
-│   ├── supabase-schema.sql          # Copy-pasteable SQL schema for Supabase
-│   ├── migrate-to-supabase.js       # Safe, idempotent Supabase migration utility
-│   └── migrate-to-firestore.js      # Safe, idempotent Firestore migration utility
-├── storage/
-│   └── taskStore.js                 # Unified storage adapter (File, Supabase, Firestore)
-├── tests/
-│   ├── api.test.js                  # Production API & health check test suite (File & Supabase)
-│   ├── storage.test.js              # Unit tests for all storage adapters
-│   ├── supabase_migration.test.js   # Supabase migration test suite
-│   └── migration.test.js            # Firestore migration idempotency test suite
-├── server.js                        # Hardened Express.js REST API and static asset server
-├── package.json                     # Dependencies, metadata, and lifecycle scripts
-├── package-lock.json                # Deterministic dependency tree
-└── README.md                        # Project documentation
+```text
+.
+├── api/                         # Vercel Serverless entrypoint (api/index.js)
+├── android/                     # Capacitor Android native project & Gradle tests
+├── ios/                         # Capacitor iOS project wrapper
+├── docs/                        # Organized documentation (architecture, migrations, releases)
+├── public/                      # Frontend SPA, PWA manifest, sw.js, version manifests, assets
+├── releases/                    # Version manifests (version-manifest.json) & release notes
+├── reports/                     # Deployment, CORS, and real-browser PWA audit reports
+├── scripts/                     # SQL migrations (001–012), seed/backfill & release scripts
+├── services/                    # Backend domain logic (version, env config, habit streaks, cron)
+├── storage/                     # Task & Smart Lists persistence adapters
+├── tests/                       # Node.js test suite & release binary verification
+├── .github/workflows/           # CI pipeline (ci.yml) and optional manual GCP workflow
+├── server.js                    # Express API & static asset server
+├── vercel.json                  # Canonical headers & routing configuration
+└── Dockerfile                   # Non-root production Alpine container build
 ```
 
 ---
 
-## Getting Started
+## Getting Started (Local Development)
 
 ### Prerequisites
 
-- [Node.js](https://nodejs.org/) (version 20.0.0 or higher)
-- [npm](https://www.npmjs.com/) (version 9.0.0 or higher)
-- [Git](https://git-scm.com/)
+- **Node.js** `>= 20` (`22` used in CI) & **npm**
+- **Git**
+- Optional (for Android builds/tests): **Java 21 (JDK 21)** & **Android SDK** (`compileSdk 36`)
+- Optional (for local DB tests): **PostgreSQL 16**
 
-### Local Installation
+### Setup
 
-1. **Clone the repository:**
+1. **Clone and install dependencies:**
    ```bash
    git clone https://github.com/vimaljayganthan/taskly-todo-app.git
    cd taskly-todo-app
-   ```
-
-2. **Install project dependencies:**
-   ```bash
    npm install
    ```
 
-3. **Configure Environment Variables:**
+2. **Create your local environment file:**
    ```bash
    cp .env.example .env
    ```
+   By default, local development runs with `DATA_STORE=file` and `ENABLE_LOCAL_PREVIEW=true` without requiring live Supabase credentials.
 
-4. **Start the local development server:**
+3. **Run the development server:**
    ```bash
    npm run dev
    ```
-   Navigate to [http://localhost:3000](http://localhost:3000) in your browser. Tasks are saved locally to `data/todos.json`.
+   Open http://localhost:3000 in your browser.
 
 ---
 
-## Deploying to Vercel with Supabase PostgreSQL
+## Environment Variables
 
-### Step 1: Set Up Supabase Database
+See [`.env.example`](.env.example) for the complete annotated template. Do **not** commit `.env`, `.env.staging`, keystores, or service account files.
 
-1. Sign in to [Supabase](https://supabase.com/) and create a new project.
-2. In the Supabase Dashboard, open the **SQL Editor** from the left sidebar.
-3. Open [`scripts/supabase-schema.sql`](scripts/supabase-schema.sql), copy its contents, paste them into the SQL Editor, and click **Run**.
-4. Navigate to **Project Settings** -> **API** in Supabase and copy:
-   - **Project URL** (`https://<project-ref>.supabase.co`)
-   - **anon / public key** (`eyJhbGciOi...`)
-
-### Step 2: Configure Environment Variables in Vercel
-
-In your [Vercel Project Dashboard](https://vercel.com/dashboard):
-1. Navigate to **Settings** -> **Environment Variables**.
-2. Add the following variables:
-
-| Variable Name | Scope | Value | Purpose |
-| :--- | :--- | :--- | :--- |
-| `SUPABASE_URL` | Production, Preview, Development | `https://<your-project-ref>.supabase.co` | Supabase API URL |
-| `SUPABASE_ANON_KEY` | Production, Preview, Development | `eyJhbGciOiJIUzI1Ni...` | Supabase Public / Anon API Key |
-| `APP_URL` | Production | `https://taskly-todo-app-4z1c.vercel.app` | Canonical production URL for auth email redirects |
-
-#### Environment Configuration Guidelines:
-- **Production**: Configure `APP_URL` to your canonical production domain (e.g., `https://taskly-todo-app-4z1c.vercel.app`).
-- **Preview Deployments**: Do not set `APP_URL` for Preview environments. Taskly automatically prioritizes the deployment-specific `VERCEL_URL` (e.g., `https://<branch>-<team>.vercel.app`) on preview branches.
-- **Local Development**: Automatically defaults to `http://localhost:3000`. No `APP_URL` configuration is required.
-- **Security Rule**: Deployed environments must use an absolute `https://` URL. Localhost (`http://localhost:*`, `127.0.0.1`) and plain HTTP URLs are rejected in production to prevent mobile confirmation failure.
-
-### Step 3: Configure Supabase Authentication Redirect Allowlist
-
-In your [Supabase Dashboard](https://supabase.com/dashboard) under **Authentication** -> **URL Configuration**:
-1. **Site URL**:
-   Set to your canonical production domain:
-   `https://taskly-todo-app-4z1c.vercel.app`
-2. **Redirect URLs (Allowlist)**:
-   Add the following patterns so the browser confirmation success page, Android native deep linking, local development, and deployed previews/production are permitted:
-   - `https://taskly-todo-app-4z1c.vercel.app/auth/confirmed`
-   - `https://*-<team-slug>.vercel.app/auth/confirmed`
-   - `https://taskly-todo-app-4z1c.vercel.app/**`
-   - `http://localhost:3000/auth/confirmed`
-   - `http://localhost:3000/**`
-   - `http://localhost:3000`
-   - `com.taskly.app://auth/callback`
-
-3. **Email Templates (Cross-Context Android APK -> Browser Confirmation)**:
-   Under **Authentication** -> **Email Templates** -> **Confirm signup**:
-   To allow users who registered in the Android APK to verify their email in any mobile or desktop browser without PKCE storage mismatch:
-   ```html
-   <h2>Confirm your signup</h2>
-   <p>Follow this link to confirm your account:</p>
-   <p><a href="{{ .SiteURL }}/auth/confirmed?token_hash={{ .TokenHash }}&type=signup">Confirm your email</a></p>
-   ```
-
-> [!WARNING]
-> Supabase strictly rejects authentication redirects if `emailRedirectTo` is not on this allowlist. Never use localhost for deployed applications.
-
-### Step 4: (Optional) Migrate Local Tasks to Supabase
-
-To copy your initial tasks from `data/todos.json` into your Supabase database:
-
-```bash
-# Preview actions without writing (dry-run)
-SUPABASE_URL="https://<ref>.supabase.co" SUPABASE_ANON_KEY="..." npm run migrate:supabase -- --dry-run
-
-# Execute idempotent migration
-SUPABASE_URL="https://<ref>.supabase.co" SUPABASE_ANON_KEY="..." npm run migrate:supabase
-```
-
-*Note: The migration script checks document IDs before inserting and never overwrites existing records.*
-
-### Step 5: Deploy to Vercel
-
-Push your code to your GitHub repository connected to Vercel, or deploy using the Vercel CLI:
-
-```bash
-vercel --prod
-```
-
-Vercel will build the project using [`vercel.json`](vercel.json) and serve API requests through [`api/index.js`](api/index.js).
-
----
-
-## Environment Variable Reference
-
-| Variable | Default Value | Description |
+| Variable | Purpose | Typical Scope |
 | :--- | :--- | :--- |
-| `PORT` | `3000` | Port for local HTTP server (Cloud Run automatically sets `8080`) |
-| `NODE_ENV` | `development` | Runtime environment (`development` or `production`) |
-| `DATA_STORE` | `file` | Storage adapter mode: `file`, `supabase`, or `firestore` |
-| `SUPABASE_URL` | None | Supabase project URL (Required in Vercel production) |
-| `SUPABASE_ANON_KEY` | None | Supabase anon key (Required in Vercel production) |
-| `APP_URL` | None (Local: `http://localhost:3000`) | Canonical HTTPS production domain for Supabase email confirmation redirects |
-| `GOOGLE_CLOUD_PROJECT` | `taskly-prod-202611` | GCP Project ID (Only needed if using Cloud Run) |
+| `PORT` | HTTP server port (defaults to `3000`) | Local / Container |
+| `NODE_ENV` | `development` or `production` | All |
+| `DATA_STORE` | `file`, `supabase`, or `firestore` | All |
+| `ENABLE_LOCAL_PREVIEW` | Explicit localhost inspection flag (ignored in production) | Local only |
+| `SUPABASE_URL` | Supabase project URL (`https://<ref>.supabase.co`) | Production / Preview |
+| `SUPABASE_ANON_KEY` | Supabase public anon API key | Production / Preview |
+| `APP_URL` | Canonical HTTPS URL (`https://taskly-todo-app-4z1c.vercel.app`) for auth callbacks | Production |
+| `CRON_SECRET` | Bearer secret authorizing `/api/cron/daily-reports` triggers | Production |
+
+---
+
+## Supabase & Production Deployment
+
+### Supabase Database & Auth Setup
+1. Create a Supabase project and apply schema & migrations in order from `scripts/`:
+   - `scripts/supabase-schema.sql`
+   - Sequential numbered migrations `scripts/001_*.sql` through `scripts/012_*.sql`
+2. In **Supabase Dashboard → Authentication → URL Configuration**:
+   - **Site URL:** `https://taskly-todo-app-4z1c.vercel.app`
+   - **Redirect Allowlist:** Include `https://taskly-todo-app-4z1c.vercel.app/auth/confirmed`, verified preview callbacks, `http://localhost:3000/auth/confirmed`, and Android deep link `com.taskly.app://auth/callback`.
+
+### Web & PWA Production (Vercel)
+Production deployments promote commits from `main` directly to the canonical production alias:
+- **Live Website & PWA:** https://taskly-todo-app-4z1c.vercel.app
+- **Version Endpoint:** https://taskly-todo-app-4z1c.vercel.app/api/version
+
+---
+
+## Android APK & Latest Release
+
+### Current Approved Production Release: **Build 28.1 (`v2.12.1`)**
+- **Tag:** [`v2.12.1-b28.1`](https://github.com/vimaljayganthan/taskly-todo-app/releases/tag/v2.12.1-b28.1)
+- **APK Download:** [`taskly-v2.12.1.apk`](https://github.com/vimaljayganthan/taskly-todo-app/releases/download/v2.12.1-b28.1/taskly-v2.12.1.apk) (`versionCode 281`, `19,304,815` bytes)
+- **APK SHA-256:** `6ca1e337c2800e76775348ec678c89f86ab157d8be5c4b035c6b338841580084`
+- **Signing Certificate SHA-256:** `D1:36:70:0B:CF:B2:85:28:FF:3B:83:56:60:4B:3F:06:8C:A6:2F:F7:80:EA:22:24:E1:DC:7E:CD:7A:3F:4F:CE`
+
+### Previous Preserved Release: **Build 28 (`v2.12.0`)**
+- **Tag:** [`v2.12.0-b28`](https://github.com/vimaljayganthan/taskly-todo-app/releases/tag/v2.12.0-b28) (`versionCode 280`, retained for rollback parity)
+
+### Building Locally via Capacitor
+```bash
+npm run cap:sync
+./android/gradlew -p android :app:testDebugUnitTest
+```
+Unsigned debug or signed release builds require local Gradle signing configuration outside version control (`~/.gradle/gradle.properties` and local keystore).
 
 ---
 
 ## Testing & Verification
 
-Run the complete automated test suite across all storage adapters (File, Supabase, Firestore) and API routes:
-
+Run the Node.js automated test suite:
 ```bash
 npm test
 ```
 
-Validate JavaScript syntax across all files:
-
+Run release manifest & binary verification (requires baseline release binaries in `releases/`):
 ```bash
-node -c server.js
-node -c api/index.js
-node -c public/app.js
-node -c storage/taskStore.js
-node -c scripts/migrate-to-supabase.js
+npm run test:release-artifacts
+```
+
+Run Android JUnit tests:
+```bash
+./android/gradlew -p android :app:testDebugUnitTest
+```
+
+Verify JS syntax on entrypoints:
+```bash
+node -c server.js && node -c api/index.js && node -c public/app.js && node -c public/sw.js
 ```
 
 ---
 
-## REST API Specification
+## Documentation & Contribution
 
-| Method | Endpoint | Description | Request Body | Response |
-| :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/healthz` | Health check probe | None | `200 OK` `{"status":"UP", ...}` |
-| `GET` | `/api/todos` | Retrieve all tasks | None | `Array<Todo>` |
-| `POST` | `/api/todos` | Create a new task | `{"title": "string", "dueDate": "YYYY-MM-DD"}` | `201 Created` with new Todo |
-| `PATCH` | `/api/todos/:id` | Update task status or fields | `{"completed": boolean, "title": "string", "dueDate": "string"}` | `200 OK` with updated Todo |
-| `DELETE` | `/api/todos/:id` | Delete an individual task | None | `200 OK` `{"success": true, "id": "..."}` |
-| `DELETE` | `/api/todos` | Bulk-delete completed tasks | None | `200 OK` `{"success": true, "count": N}` |
-
----
-
-## Mobile Applications (Android & iOS with Capacitor)
-
-Taskly can be built and run as native **Android** and **iOS** mobile applications using Capacitor. The mobile apps reuse the identical frontend and communicate directly with the live production backend (`https://taskly-todo-app-4z1c.vercel.app`), preserving all CRUD functionality and Supabase persistence without exposing any database secrets inside the client apps.
-
-### Mobile Features
-- **App Name**: `Taskly`
-- **Application ID**: `com.taskly.app`
-- **Branded App Icon & Splash Screen**: Emerald Green checkmark branding (`#10b981`) on Midnight Obsidian (`#0f172a`).
-- **Safe Area Inset Support**: Full notch and dynamic island compatibility for iPhone and modern Android devices (`viewport-fit=cover`).
-- **Dynamic Status Bar Styling**: Automatically switches between dark and light status bar themes to match the in-app theme toggle.
-- **Native Android Back Button**: Navigates back in browser history or cleanly exits app.
-
-### Building & Running on Android
-
-1. **Prerequisites**: Install [Android Studio](https://developer.android.com/studio) and ensure the Android SDK is installed.
-2. **Sync Web Assets & Plugins**:
-   ```bash
-   npm run cap:sync
-   ```
-3. **Open Android Project in Android Studio**:
-   ```bash
-   npm run cap:open:android
-   ```
-4. **Build & Run**:
-   - In Android Studio, connect a physical device via USB or start an Android Virtual Device (AVD).
-   - Click the green **Run (▶)** button or build an APK via **Build** -> **Build Bundle(s) / APK(s)** -> **Build APK(s)**.
-
-### Building & Running on iOS
-
-1. **Prerequisites**: macOS with [Xcode](https://developer.apple.com/xcode/) installed.
-2. **Sync Web Assets & Plugins**:
-   ```bash
-   npm run cap:sync
-   ```
-3. **Open iOS Project in Xcode**:
-   ```bash
-   npm run cap:open:ios
-   ```
-4. **Build & Run**:
-   - In Xcode, select your target simulator (e.g. iPhone 16 Pro) or your connected iPhone.
-   - Select your Development Team under **Signing & Capabilities** in the target settings.
-   - Click **Run (⌘ + R)**.
-
-### Regenerating App Icons & Splash Screens
-To recreate all multi-density native icons and splash screens:
-```bash
-npm run cap:assets
-npm run cap:sync
-```
-
----
+- [Documentation Index](docs/README.md) — Architecture, migrations, and historical release reports
+- [Changelog](CHANGELOG.md) — Release history summary
+- [Contributing Guide](CONTRIBUTING.md) — Branching, commit conventions, and PR validation
+- [Security Policy](SECURITY.md) — Vulnerability reporting and security architecture
 
 ## License
 
-ISC License. See [package.json](package.json) for details.
+Metadata in [`package.json`](package.json) declares `ISC`.

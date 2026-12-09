@@ -1,0 +1,38 @@
+# Normalize line endings across macOS, Linux CI, and Windows
+* text=auto eol=lf
+
+# Shell & Gradle scripts must use LF
+*.sh text eol=lf
+gradlew text eol=lf
+
+# Source, SQL, Docs & Config
+*.js text eol=lf
+*.mjs text eol=lf
+*.cjs text eol=lf
+*.json text eol=lf
+*.webmanifest text eol=lf
+*.html text eol=lf
+*.css text eol=lf
+*.md text eol=lf
+*.sql text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.py text eol=lf
+*.java text eol=lf
+*.kt text eol=lf
+*.xml text eol=lf
+*.gradle text eol=lf
+*.txt text eol=lf
+
+# Binary assets
+*.png binary
+*.webp binary
+*.jpg binary
+*.jpeg binary
+*.ico binary
+*.wav binary
+*.mp4 binary
+*.apk binary
+*.aab binary
+*.jks binary
+*.keystore binary
