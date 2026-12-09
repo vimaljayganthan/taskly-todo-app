@@ -10,6 +10,7 @@ const DUPLICATE_DOMAINS = [
   'taskly-todo-app-pi.vercel.app',
   'taskly-todo-rho.vercel.app'
 ];
+const OFFICIAL_WEB_URL = 'https://tasklyplanner.vercel.app';
 const CANONICAL_URL = 'https://taskly-todo-app-4z1c.vercel.app';
 
 const SCAN_EXTENSIONS = new Set([
@@ -106,17 +107,17 @@ describe('Taskly — Single Canonical URL Cleanup Verification Suite', () => {
     assert.deepStrictEqual(matches, [], `Unexpected duplicate Vercel URLs found: ${matches.join(', ')}`);
   });
 
-  test('2. HTML canonical link, Open Graph metadata, and confirmation link point strictly to primary URL', () => {
+  test('2. HTML canonical link, Open Graph metadata, and confirmation link point strictly to official web URL', () => {
     const indexHtml = fs.readFileSync(path.join(ROOT_DIR, 'public', 'index.html'), 'utf8');
     const confirmedHtml = fs.readFileSync(path.join(ROOT_DIR, 'public', 'auth', 'confirmed.html'), 'utf8');
 
-    assert.ok(indexHtml.includes(`<link rel="canonical" href="${CANONICAL_URL}/">`));
-    assert.ok(indexHtml.includes(`<meta property="og:url" content="${CANONICAL_URL}/">`));
-    assert.ok(indexHtml.includes(`<meta property="og:image" content="${CANONICAL_URL}/icon-512.png">`));
+    assert.ok(indexHtml.includes(`<link rel="canonical" href="${OFFICIAL_WEB_URL}/">`));
+    assert.ok(indexHtml.includes(`<meta property="og:url" content="${OFFICIAL_WEB_URL}/">`));
+    assert.ok(indexHtml.includes(`<meta property="og:image" content="${OFFICIAL_WEB_URL}/icon-512.png">`));
 
-    assert.ok(confirmedHtml.includes(`<link rel="canonical" href="${CANONICAL_URL}/auth/confirmed">`));
-    assert.ok(confirmedHtml.includes(`<meta property="og:url" content="${CANONICAL_URL}/auth/confirmed">`));
-    assert.ok(confirmedHtml.includes(`href="${CANONICAL_URL}/#profile-setup"`));
+    assert.ok(confirmedHtml.includes(`<link rel="canonical" href="${OFFICIAL_WEB_URL}/auth/confirmed">`));
+    assert.ok(confirmedHtml.includes(`<meta property="og:url" content="${OFFICIAL_WEB_URL}/auth/confirmed">`));
+    assert.ok(confirmedHtml.includes(`href="${OFFICIAL_WEB_URL}/#profile-setup"`));
   });
 
   test('3. PWA manifests and service worker registration preserve canonical origin and Build 28 integrity', () => {
