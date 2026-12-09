@@ -153,7 +153,8 @@ describe('Taskly — Official Domain & Google SEO Regression Suite', () => {
 
     const homeRes = await dispatchExpressGet(expressApp, '/', { Host: 'tasklyplanner.vercel.app' });
     assert.strictEqual(homeRes.status, 200);
-    assert.ok(homeRes.body.includes('<title>Taskly — To-Do List &amp; Task Manager</title>'));
+    assert.ok(homeRes.body.includes('<title>Taskly Planner — Daily Planner &amp; To-Do List App</title>'));
+    assert.ok(homeRes.body.includes('<meta name="description" content="Plan daily tasks, organise routines, set deadlines and reminders, and review your productivity with Taskly Planner.">'));
     assert.ok(homeRes.body.includes('<meta name="robots" content="index, follow'));
     const gscTag = '<meta name="google-site-verification" content="WGfp0HkqmrjEhujs8Tyw7bi5Hu3Y2wfO8Y7OZVgoKwQ" />';
     const gscMatches = homeRes.body.match(/<meta\s+name="google-site-verification"[^>]*>/g) || [];
@@ -171,18 +172,33 @@ describe('Taskly — Official Domain & Google SEO Regression Suite', () => {
       assert.strictEqual(fs.readFileSync(iosIndexPath, 'utf8'), homeRes.body, 'iOS Capacitor index.html mirror must match public/index.html');
     }
     assert.ok(homeRes.body.includes(`<link rel="canonical" href="${OFFICIAL_WEB_URL}/">`));
+    assert.ok(homeRes.body.includes(`<meta property="og:site_name" content="Taskly Planner">`));
     assert.ok(homeRes.body.includes(`<meta property="og:url" content="${OFFICIAL_WEB_URL}/">`));
     assert.ok(homeRes.body.includes(`<meta property="og:image" content="${OFFICIAL_WEB_URL}/icon-512.png">`));
     assert.ok(homeRes.body.includes('<meta name="twitter:card" content="summary_large_image">'));
     assert.ok(homeRes.body.includes(`<meta name="twitter:image" content="${OFFICIAL_WEB_URL}/icon-512.png">`));
 
-    const ldMatch = homeRes.body.match(/<script type="application\/ld\+json">\s*([\s\S]*?)\s*<\/script>/i);
-    assert.ok(ldMatch, 'Expected WebSite JSON-LD script block in public/index.html');
-    const jsonLd = JSON.parse(ldMatch[1]);
-    assert.strictEqual(jsonLd['@context'], 'https://schema.org');
-    assert.strictEqual(jsonLd['@type'], 'WebSite');
-    assert.strictEqual(jsonLd.name, 'Taskly');
-    assert.strictEqual(jsonLd.url, `${OFFICIAL_WEB_URL}/`);
+    // Visible crawlable <a href="..."> links on homepage to all three SEO landing pages
+    for (const slug of ['/daily-planner/', '/routine-tracker/', '/todo-list/']) {
+      assert.ok(new RegExp(`<a\\b[^>]*href="${slug}"[^>]*>`).test(homeRes.body), `Homepage must contain crawlable <a> link to ${slug}`);
+    }
+
+    const ldMatches = Array.from(homeRes.body.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)\s*<\/script>/gi));
+    assert.strictEqual(ldMatches.length >= 2, true, 'Expected WebSite and SoftwareApplication JSON-LD blocks on homepage');
+    const parsedSchemas = ldMatches.map((m) => JSON.parse(m[1]));
+    const webSiteLd = parsedSchemas.find((s) => s['@type'] === 'WebSite');
+    const softwareLd = parsedSchemas.find((s) => s['@type'] === 'SoftwareApplication');
+    assert.ok(webSiteLd, 'Expected WebSite JSON-LD');
+    assert.strictEqual(webSiteLd['@context'], 'https://schema.org');
+    assert.strictEqual(webSiteLd.name, 'Taskly Planner');
+    assert.strictEqual(webSiteLd.url, `${OFFICIAL_WEB_URL}/`);
+    assert.ok(softwareLd, 'Expected SoftwareApplication JSON-LD');
+    assert.strictEqual(softwareLd['@context'], 'https://schema.org');
+    assert.strictEqual(softwareLd.name, 'Taskly Planner');
+    assert.strictEqual(softwareLd.applicationCategory, 'ProductivityApplication');
+    assert.strictEqual(softwareLd.operatingSystem, 'Web, Android');
+    assert.strictEqual('aggregateRating' in softwareLd, false, 'Must not include fabricated ratings');
+    assert.strictEqual('offers' in softwareLd, false, 'Must not include fabricated offers/pricing');
 
     const robotsRes = await dispatchExpressGet(expressApp, '/robots.txt', { Host: 'tasklyplanner.vercel.app' });
     assert.strictEqual(robotsRes.status, 200);
@@ -197,12 +213,99 @@ describe('Taskly — Official Domain & Google SEO Regression Suite', () => {
     assert.strictEqual(sitemapRes.status, 200);
     assert.ok(sitemapRes.body.startsWith('<?xml version="1.0" encoding="UTF-8"?>'));
     assert.ok(sitemapRes.body.includes('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'));
-    assert.ok(sitemapRes.body.includes(`<loc>${OFFICIAL_WEB_URL}/</loc>`));
+    for (const locPath of ['/', '/daily-planner/', '/routine-tracker/', '/todo-list/']) {
+      assert.ok(sitemapRes.body.includes(`<loc>${OFFICIAL_WEB_URL}${locPath}</loc>`), `Sitemap must include ${locPath}`);
+    }
     assert.ok(sitemapRes.body.includes('</urlset>'));
     assert.strictEqual(sitemapRes.body.includes('/api/'), false);
     assert.strictEqual(sitemapRes.body.includes('/auth/'), false);
     assert.strictEqual(sitemapRes.body.includes('/releases/'), false);
     assert.strictEqual(sitemapRes.body.includes('-manifest.json'), false);
+  });
+
+  test('3b. Dedicated SEO landing pages (/daily-planner/, /routine-tracker/, /todo-list/) meet technical SEO, design, linking, and SW safety checks', async () => {
+    const expressApp = require(path.join(ROOT_DIR, 'server.js'));
+    const pages = [
+      {
+        path: '/daily-planner/',
+        title: 'Daily Planner App for Tasks and Routines | Taskly Planner',
+        description: 'Plan your day with Taskly Planner. Organise tasks, set deadlines and reminders, view scheduled work in a calendar, and review your progress.',
+        siblings: ['/routine-tracker/', '/todo-list/']
+      },
+      {
+        path: '/routine-tracker/',
+        title: 'Daily Routine Tracker and Planner | Taskly Planner',
+        description: 'Organise your daily routines with Taskly. Manage scheduled activities, track routine completion and review your progress.',
+        siblings: ['/daily-planner/', '/todo-list/']
+      },
+      {
+        path: '/todo-list/',
+        title: 'Online To-Do List and Task Manager | Taskly Planner',
+        description: 'Create, organise and complete everyday tasks with Taskly Planner. Manage deadlines, reminders, notes and productivity in one place.',
+        siblings: ['/daily-planner/', '/routine-tracker/']
+      }
+    ];
+
+    const seenTitles = new Set();
+    const seenDescriptions = new Set();
+    const seenCanonicals = new Set();
+
+    for (const page of pages) {
+      const res = await dispatchExpressGet(expressApp, page.path, { Host: 'tasklyplanner.vercel.app' });
+      assert.strictEqual(res.status, 200, `${page.path} must return HTTP 200`);
+      const html = res.body;
+
+      // Unique title, description, canonical, and indexable robots
+      assert.ok(html.includes(`<title>${page.title}</title>`), `${page.path} title mismatch`);
+      assert.ok(html.includes(`<meta name="description" content="${page.description}">`), `${page.path} description mismatch`);
+      const expectedCanonical = `${OFFICIAL_WEB_URL}${page.path}`;
+      assert.ok(html.includes(`<link rel="canonical" href="${expectedCanonical}">`), `${page.path} canonical mismatch`);
+      assert.ok(html.includes('<meta name="robots" content="index, follow'), `${page.path} must be indexable`);
+      assert.strictEqual(/noindex/i.test(html), false, `${page.path} must not contain noindex`);
+
+      assert.strictEqual(seenTitles.has(page.title), false);
+      assert.strictEqual(seenDescriptions.has(page.description), false);
+      assert.strictEqual(seenCanonicals.has(expectedCanonical), false);
+      seenTitles.add(page.title);
+      seenDescriptions.add(page.description);
+      seenCanonicals.add(expectedCanonical);
+
+      // Exactly one H1 and logical H2 hierarchy
+      const h1Matches = html.match(/<h1\b[^>]*>[\s\S]*?<\/h1>/gi) || [];
+      assert.strictEqual(h1Matches.length, 1, `${page.path} must have exactly one <h1>`);
+      assert.ok(/<h2\b/i.test(html), `${page.path} must contain <h2> headings`);
+
+      // OpenGraph, Twitter, breadcrumb, alt text, and sky-blue branding (#0284C7)
+      assert.ok(html.includes(`<meta property="og:url" content="${expectedCanonical}">`));
+      assert.ok(html.includes('<meta name="twitter:card" content="summary_large_image">'));
+      assert.ok(html.includes('aria-label="Breadcrumb"'));
+      assert.ok(html.includes('#0284C7'));
+      assert.ok(!/<img\b(?![^>]*\balt="[^"]+")[^>]*>/i.test(html), `${page.path} images must have descriptive alt text`);
+
+      // Crawlable HTML links to homepage and sibling landing pages (no JS dependency)
+      assert.ok(/<a\b[^>]*href="\/"[^>]*>/.test(html), `${page.path} must link back to homepage /`);
+      for (const sibling of page.siblings) {
+        assert.ok(new RegExp(`<a\\b[^>]*href="${sibling}"[^>]*>`).test(html), `${page.path} must cross-link to ${sibling}`);
+      }
+
+      // Valid JSON-LD with no invented offers/ratings
+      const ldMatches = Array.from(html.matchAll(/<script type="application\/ld\+json">\s*([\s\S]*?)\s*<\/script>/gi));
+      assert.ok(ldMatches.length >= 1, `${page.path} must include JSON-LD structured data`);
+      for (const m of ldMatches) {
+        const parsed = JSON.parse(m[1]);
+        const serialized = JSON.stringify(parsed);
+        assert.strictEqual(serialized.includes('aggregateRating'), false);
+      }
+
+      // Standalone without application JS
+      assert.strictEqual(html.includes('/app.js'), false, `${page.path} must be standalone without app.js`);
+    }
+
+    // Verify service worker bypasses SEO routes so PWA /index.html cache stays uncorrupted
+    const swContent = fs.readFileSync(path.join(ROOT_DIR, 'public', 'sw.js'), 'utf8');
+    for (const bypassPath of ['/daily-planner', '/routine-tracker', '/todo-list', '/robots.txt', '/sitemap.xml']) {
+      assert.ok(swContent.includes(bypassPath), `sw.js must bypass ${bypassPath}`);
+    }
   });
 
   test('4. Browser client treats tasklyplanner.vercel.app as production_web and preserves native Android endpoints', async () => {

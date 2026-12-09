@@ -16935,3 +16935,60 @@ html.taskly-launch-gate-active #taskly-launch-animation:not(.active) .taskly-lau
   align-items: center;
   justify-content: center;
 }
+
+/* Public SEO Feature Guides Navigation inside Onboarding Shell */
+.public-guides-nav {
+  margin-top: 12px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.public-guides-label {
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: 0.02em;
+}
+
+.public-guides-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.public-guide-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  min-height: 34px;
+  border-radius: 9999px;
+  background: #F0F9FF;
+  border: 1px solid #BAE6FD;
+  color: #0369A1;
+  font-size: 0.75rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.public-guide-link:hover,
+.public-guide-link:focus-visible {
+  background: #E0F2FE;
+  border-color: #0284C7;
+  color: #0C4A6E;
+  outline: 2px solid #0284C7;
+  outline-offset: 2px;
+}
+
+[data-theme="dark"] .public-guide-link {
+  background: #0C4A6E;
+  border-color: #0284C7;
+  color: #E0F2FE;
+}
