@@ -156,18 +156,37 @@ class DailyReportScheduler {
       //    or malformed response means the user list cannot be reliably established and
       //    must fail closed rather than fabricating a partial or zero-user success result.
       const requiredDiscoveryTables = ['smart_routine_settings', 'smart_routines', 'todos'];
+      const PAGE_SIZE = 1000;
       for (const tableName of requiredDiscoveryTables) {
         try {
-          const res = await supabase.from(tableName).select('user_id');
-          if (res && res.error) {
-            const msg = res.error.message || res.error.details || res.error.code || String(res.error);
-            discoveryErrors.push(`${tableName}: ${msg}`);
-          } else if (res && Array.isArray(res.data)) {
-            res.data.forEach(r => {
-              if (r && r.user_id) discoveredUserIds.add(r.user_id);
-            });
-          } else {
-            discoveryErrors.push(`${tableName}: unexpected empty or non-array response`);
+          let offset = 0;
+          let fetchedAny = false;
+          while (true) {
+            let query = supabase.from(tableName).select('user_id');
+            const supportsRange = Boolean(query && typeof query.range === 'function');
+            if (supportsRange) {
+              query = query.range(offset, offset + PAGE_SIZE - 1);
+            }
+            const res = await query;
+            if (res && res.error) {
+              const msg = res.error.message || res.error.details || res.error.code || String(res.error);
+              discoveryErrors.push(`${tableName}: ${msg}`);
+              break;
+            } else if (res && Array.isArray(res.data)) {
+              fetchedAny = true;
+              res.data.forEach(r => {
+                if (r && r.user_id) discoveredUserIds.add(r.user_id);
+              });
+              if (!supportsRange || res.data.length < PAGE_SIZE) {
+                break;
+              }
+              offset += PAGE_SIZE;
+            } else {
+              if (!fetchedAny) {
+                discoveryErrors.push(`${tableName}: unexpected empty or non-array response`);
+              }
+              break;
+            }
           }
         } catch (err) {
           discoveryErrors.push(`${tableName}: ${err && err.message ? err.message : String(err)}`);
@@ -354,11 +373,59 @@ class DailyReportScheduler {
       const userReconciledReports = [];
       let cursor = startDate;
 
+      // Collect missing dates first so completions can be fetched in one bounded range query (avoiding N+1 roundtrips)
+      const missingDates = [];
       while (cursor <= maxEndDate) {
         if (!existingDates.has(cursor) && !deletedDates.has(cursor)) {
-          // Fetch completions for this date; skip date on transient DB error instead of writing a false 0% report
-          let completions = [];
-          let completionFetchFailed = false;
+          missingDates.push(cursor);
+        }
+        cursor = addDays(cursor, 1);
+      }
+
+      let prefetchedCompletionsByDate = null;
+      let rangeFetchFailed = false;
+      if (missingDates.length > 1) {
+        try {
+          const baseCompQuery = supabase
+            .from('smart_routine_completions')
+            .select('*')
+            .eq('user_id', targetUserId);
+          if (baseCompQuery && typeof baseCompQuery.gte === 'function' && typeof baseCompQuery.lte === 'function') {
+            const { data: rangeRows, error: rangeErr } = await baseCompQuery
+              .gte('date', missingDates[0])
+              .lte('date', missingDates[missingDates.length - 1]);
+            if (rangeErr) {
+              console.warn(`[DailyReportScheduler] Range completions fetch failed for user ${targetUserId}:`, rangeErr.message || rangeErr);
+              rangeFetchFailed = true;
+            } else if (Array.isArray(rangeRows)) {
+              prefetchedCompletionsByDate = new Map();
+              for (const row of rangeRows) {
+                const rowDate = typeof row.date === 'string' ? row.date.slice(0, 10) : row.date;
+                if (!rowDate) continue;
+                if (!prefetchedCompletionsByDate.has(rowDate)) {
+                  prefetchedCompletionsByDate.set(rowDate, []);
+                }
+                prefetchedCompletionsByDate.get(rowDate).push(row);
+              }
+            }
+          }
+        } catch (rangeCatchErr) {
+          console.warn(`[DailyReportScheduler] Range completions exception for user ${targetUserId}:`, rangeCatchErr.message);
+          rangeFetchFailed = true;
+        }
+      }
+
+      for (const targetDate of missingDates) {
+        cursor = targetDate;
+        if (rangeFetchFailed && prefetchedCompletionsByDate === null && missingDates.length > 1) {
+          continue;
+        }
+        let completions = [];
+        let completionFetchFailed = false;
+        if (prefetchedCompletionsByDate !== null) {
+          completions = prefetchedCompletionsByDate.get(cursor) || [];
+        } else {
+          // Single-day lookup or fallback when minimal mock client lacks .gte()/.lte()
           try {
             const { data: completionRows, error: compErr } = await supabase
               .from('smart_routine_completions')
@@ -375,13 +442,13 @@ class DailyReportScheduler {
             console.warn(`[DailyReportScheduler] Skipping ${cursor} for user ${targetUserId} due to exception:`, compCatchErr.message);
             completionFetchFailed = true;
           }
+        }
 
-          if (completionFetchFailed) {
-            cursor = addDays(cursor, 1);
-            continue;
-          }
+        if (completionFetchFailed) {
+          continue;
+        }
 
-          const compMap = new Map();
+        const compMap = new Map();
           completions.forEach(c => {
             const rId = c.routine_id || c.routineId;
             if (rId) compMap.set(rId, c);
@@ -508,8 +575,6 @@ class DailyReportScheduler {
           } catch (insertErr) {
             console.error(`[DailyReportScheduler] Error upserting report for user ${targetUserId} date ${cursor}:`, insertErr.message);
           }
-        }
-        cursor = addDays(cursor, 1);
       }
 
       // Enforce strict 10-day rolling history limit in Supabase (Build 16)
