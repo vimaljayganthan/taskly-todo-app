@@ -33,19 +33,44 @@ app.use((req, res, next) => {
   next();
 });
 
-// Explicit CORS Origin Allowlist (Capacitor mobile apps, production domain, and local dev)
+// Approved Production Website Hostnames (Primary Free Domain + Legacy Canonical Origin)
+const OFFICIAL_WEB_HOST = 'tasklyplanner.vercel.app';
+const LEGACY_PRODUCTION_HOST = 'taskly-todo-app-4z1c.vercel.app';
+const APPROVED_PRODUCTION_HOSTS = new Set([
+  LEGACY_PRODUCTION_HOST,
+  OFFICIAL_WEB_HOST
+]);
+
+/**
+ * Validates and extracts an explicitly approved production hostname from an HTTP request.
+ * Never trusts arbitrary, spoofed, multi-value, or non-standard-port Host headers.
+ */
+function getApprovedRequestHost(req) {
+  if (!req || !req.headers && !req.hostname) return null;
+  const rawHost = String((req.headers && req.headers.host) || req.hostname || '').trim().toLowerCase();
+  if (!rawHost || /[\s/@?#,\\]/.test(rawHost)) return null;
+  const parts = rawHost.split(':');
+  if (parts.length > 2) return null;
+  const hostWithoutPort = parts[0];
+  const portPart = parts[1] || '';
+  if (portPart && portPart !== '443') return null;
+  return APPROVED_PRODUCTION_HOSTS.has(hostWithoutPort) ? hostWithoutPort : null;
+}
+
+// Explicit CORS Origin Allowlist (Capacitor mobile apps, production domains, and local dev)
 function isAllowedCorsOrigin(origin) {
   if (!origin || typeof origin !== 'string') return false;
   const trimmed = origin.trim();
   const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
 
-  // Capacitor & production origins
+  // Capacitor & approved production origins
   if (
     trimmed === 'capacitor://localhost' ||
     trimmed === 'ionic://localhost' ||
     trimmed === 'https://localhost' ||
     trimmed === 'http://localhost' ||
-    trimmed === 'https://taskly-todo-app-4z1c.vercel.app'
+    trimmed === 'https://taskly-todo-app-4z1c.vercel.app' ||
+    trimmed === 'https://tasklyplanner.vercel.app'
   ) {
     return true;
   }
@@ -199,9 +224,9 @@ app.get(['/', '/healthz', '/api/health'], (req, res) => {
 });
 
 // ==========================================================================
-// Canonical Application URL Discovery (Environment-Aware)
+// Canonical Application URL Discovery (Environment & Approved-Host Aware)
 // ==========================================================================
-function getCanonicalAppUrl() {
+function getCanonicalAppUrl(req = null) {
   const isVercel = Boolean(process.env.VERCEL || process.env.VERCEL_ENV);
   const isProduction = process.env.NODE_ENV === 'production' || isVercel;
   const vercelEnv = process.env.VERCEL_ENV; // 'production' | 'preview' | 'development'
@@ -241,20 +266,27 @@ function getCanonicalAppUrl() {
     return null;
   }
 
-  // 2. Explicitly configured APP_URL or SITE_URL environment variable (Production & Development)
+  // 2. Validate explicitly configured APP_URL or SITE_URL environment variable first so production still fails closed if misconfigured
   const rawExplicit = process.env.APP_URL || process.env.SITE_URL;
+  let validatedExplicit = null;
   if (rawExplicit) {
-    const validated = validateUrl(rawExplicit, isProduction);
-    if (validated) {
-      return validated;
-    }
-    // In production, reject invalid, malformed, non-HTTPS, or localhost APP_URL
-    if (isProduction) {
+    validatedExplicit = validateUrl(rawExplicit, isProduction);
+    if (!validatedExplicit && isProduction) {
       return null;
     }
   }
 
-  // 3. Vercel Production environment detection
+  // 3. Request-aware canonical URL resolution strictly for approved production hostnames (never trust arbitrary Host headers)
+  const approvedRequestHost = getApprovedRequestHost(req);
+  if (approvedRequestHost) {
+    return `https://${approvedRequestHost}`;
+  }
+
+  if (validatedExplicit) {
+    return validatedExplicit;
+  }
+
+  // 4. Vercel Production environment detection fallback
   if (isVercel) {
     // In Vercel Production: Prioritize VERCEL_PROJECT_PRODUCTION_URL
     if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
@@ -267,13 +299,13 @@ function getCanonicalAppUrl() {
     }
   }
 
-  // 4. For deployed production environments, do NOT derive from untrusted Host headers.
+  // 5. For deployed production environments, do NOT derive from untrusted Host headers.
   // If no canonical APP_URL is configured in production, fail closed by returning null.
   if (isProduction) {
     return null;
   }
 
-  // 5. For local development, default to local server URL
+  // 6. For local development, default to local server URL
   const port = process.env.PORT || 3000;
   return `http://localhost:${port}`;
 }
@@ -315,12 +347,12 @@ app.isLocalPreviewAllowed = isLocalPreviewAllowed;
 app.get('/api/version', (req, res) => {
   res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
   const reqHost = String(req.headers.host || req.hostname || '').split(':')[0].toLowerCase();
-  const isVercelPreviewHost = reqHost.endsWith('.vercel.app') && reqHost !== 'taskly-todo-app-4z1c.vercel.app';
+  const isVercelPreviewHost = reqHost.endsWith('.vercel.app') && !APPROVED_PRODUCTION_HOSTS.has(reqHost);
   const meta = VersionService.getVersionMetadata({
     vercelEnv: process.env.VERCEL_ENV,
     nodeEnv: process.env.NODE_ENV,
     isPreview: isVercelPreviewHost || process.env.VERCEL_ENV === 'preview',
-    appUrl: getCanonicalAppUrl()
+    appUrl: getCanonicalAppUrl(req)
   });
   res.json(meta);
 });
@@ -332,7 +364,7 @@ app.get('/api/config', (req, res) => {
   res.json({
     supabaseUrl: typeof rawUrl === 'string' ? rawUrl.trim() : '',
     supabaseAnonKey: typeof rawAnon === 'string' ? rawAnon.trim() : '',
-    appUrl: getCanonicalAppUrl(),
+    appUrl: getCanonicalAppUrl(req),
     previewModeAllowed: isLocalPreviewAllowed(req)
   });
 });

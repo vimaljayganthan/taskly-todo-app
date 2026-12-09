@@ -1,0 +1,8 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /auth/
+Disallow: /releases/
+Disallow: /healthz
+
+Sitemap: https://tasklyplanner.vercel.app/sitemap.xml

@@ -389,10 +389,16 @@ function getAuthRedirectUrl() {
   // 2. Standard Web Browser Environment
   if (typeof window !== 'undefined' && window.location && window.location.origin) {
     const origin = window.location.origin;
+    const normalizedHost = (window.location.hostname || '').toLowerCase();
     const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
 
     // Local development web: use localhost /auth/confirmed route
     if (isLocal) {
+      return `${origin.replace(/\/+$/, '')}/auth/confirmed`;
+    }
+
+    // Approved production web hostnames: always return their own HTTPS origin
+    if (APPROVED_PRODUCTION_HOSTS.includes(normalizedHost) && origin.startsWith('https://')) {
       return `${origin.replace(/\/+$/, '')}/auth/confirmed`;
     }
 
@@ -538,6 +544,11 @@ function applyPlatformUpdateUI() {
 }
 
 const CANONICAL_PRODUCTION_URL = 'https://taskly-todo-app-4z1c.vercel.app';
+const OFFICIAL_WEB_PRODUCTION_URL = 'https://tasklyplanner.vercel.app';
+const APPROVED_PRODUCTION_HOSTS = [
+  'taskly-todo-app-4z1c.vercel.app',
+  'tasklyplanner.vercel.app'
+];
 
 function getOAuthRedirectUrl() {
   // 1. Native Android / iOS: Use deep-link callback intercepted by AndroidManifest intent filter
@@ -548,22 +559,29 @@ function getOAuthRedirectUrl() {
   // 2. Web Browser: Return origin / root URL
   if (typeof window !== 'undefined' && window.location && window.location.origin) {
     const origin = window.location.origin;
-    const hostname = window.location.hostname || '';
+    const hostname = (window.location.hostname || '').toLowerCase();
     const isLocal = origin.includes('localhost') || origin.includes('127.0.0.1');
     if (isLocal) {
       return origin;
     }
+    const isApprovedProdHost = APPROVED_PRODUCTION_HOSTS.includes(hostname);
     // Preserve Vercel preview origin so PKCE code_verifier remains accessible on return
     const isVercelPreviewHost = (
       hostname.endsWith('.vercel.app') &&
-      hostname !== 'taskly-todo-app-4z1c.vercel.app'
+      !isApprovedProdHost
     );
     if (isVercelPreviewHost && origin.startsWith('https://')) {
       return origin.replace(/\/+$/, '');
     }
-    // Recognized canonical production host (Desktop Web & iPhone PWA)
+    // Recognized production hosts (Desktop Web & iPhone PWA): preserve each approved HTTPS origin
+    if (isApprovedProdHost && origin.startsWith('https://')) {
+      return `https://${hostname}`;
+    }
     if (origin.includes('taskly-todo-app-4z1c.vercel.app')) {
       return CANONICAL_PRODUCTION_URL;
+    }
+    if (origin.includes('tasklyplanner.vercel.app')) {
+      return OFFICIAL_WEB_PRODUCTION_URL;
     }
     // Prefer canonical appUrl from server config if present
     if (state.config && typeof state.config.appUrl === 'string' && state.config.appUrl.trim()) {
@@ -13820,11 +13838,13 @@ const TasklyUpdateManager = {
     );
     if (isLocal) return 'local_dev';
 
-    // 3. Canonical Production Web Deployment (Explicitly Whitelisted)
+    // 3. Canonical Production Web Deployments (Explicitly Whitelisted)
     const CANONICAL_PROD_HOST = 'taskly-todo-app-4z1c.vercel.app';
+    const OFFICIAL_WEB_HOST = 'tasklyplanner.vercel.app';
     const prodHost = (this.config.productionHost || CANONICAL_PROD_HOST).toLowerCase();
     const TRUSTED_PROD_HOSTS = [
       CANONICAL_PROD_HOST,
+      OFFICIAL_WEB_HOST,
       prodHost,
       'app.taskly.com',
       'taskly.app'
@@ -22990,6 +23010,7 @@ function escapeHtml(str) {
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     state,
+    getApiBaseUrl,
     isAuthenticated,
     isOnboardingCompleted,
     setOnboardingCompleted,
