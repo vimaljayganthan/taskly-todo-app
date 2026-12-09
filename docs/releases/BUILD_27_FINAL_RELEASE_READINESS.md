@@ -33,7 +33,7 @@
      - **File Size:** `19,260,774` bytes (`18.4 MB`)
      - **APK SHA-256:** `81fe5c4b6f7692c636888f961db84999a3ce8e73e10aea24343ba46cfe449ebb`
      - **Signing Cert SHA-256 (`apksigner verify --print-certs`):** `d136700bcfb28528ff3b8356604b3f068ca62ff780ea2224e1dc7ecd7a3f4fce`
-   - **Stage A Draft & Notes:** [releases/draft-release.json](../../releases/draft-release.json) & [releases/v2110_notes.txt](../../releases/v2110_notes.txt). Published Builds 1–25 history (`releases/version-manifest.json`, `public/version-manifest.json`, `public/release-history.json`, `releases/taskly-v2.9.0.apk`, `releases/taskly-v2.10.0.apk`, `releases/taskly-v2.10.0.aab`) untouched.
+   - **Stage A Draft & Notes:** `releases/draft-release.json` (consumed upon Stage B release) & [releases/v2110_notes.txt](../../releases/v2110_notes.txt). Published Builds 1–25 history (`releases/version-manifest.json`, `public/version-manifest.json`, `public/release-history.json`, `releases/taskly-v2.9.0.apk`, `releases/taskly-v2.10.0.apk`, `releases/taskly-v2.10.0.aab`) untouched.
    - **Cross-Platform Version Compatibility Confirmed:** Android `2.11.0/270`, PWA `2.10.0/250`, and iOS `2.4.0/160` remain fully compatible with OAuth callbacks (`com.taskly.app://auth/callback` for native; canonical HTTPS/preview origins for web/PWA), `TasklyUpdateManager`, and all platform tests.
 
 ---

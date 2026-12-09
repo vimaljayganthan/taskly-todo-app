@@ -11,3 +11,9 @@ tests/
 data/*.json
 data/*.backup.json
 coverage/
+backups/
+scratch/
+android/
+ios/
+*.apk
+*.aab
